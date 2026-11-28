@@ -24,10 +24,10 @@ jobs:
           name: Plan release of deploy release
           command: |
             circleci run release plan  \
-              --environment-name=${ENVIRONMENT_NAME} \
-              --namespace=${NAMESPACE} \
-              --component-name=${COMPONENT_NAME} \
-              --target-version=${TARGET_VERSION}
+              --environment-name="${ENVIRONMENT_NAME}" \
+              --namespace="${NAMESPACE}" \
+              --component-name="${COMPONENT_NAME}" \
+              --target-version="${TARGET_VERSION}"
 
       - run:
           name: Perform deployment
