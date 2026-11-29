@@ -1,4 +1,7 @@
-use egui::{RichText, TextEdit, Ui};
+use egui::{
+    text::{CCursor, CCursorRange},
+    RichText, TextEdit, Ui,
+};
 use std::ops::Range;
 
 const HISTORY_LIMIT: usize = 100;
@@ -11,6 +14,7 @@ pub struct MarkdownEditor {
     text: String,
     search: String,
     selection: Range<usize>,
+    selection_needs_sync: bool,
     undo: Vec<String>,
     redo: Vec<String>,
     id: String,
@@ -22,6 +26,7 @@ impl MarkdownEditor {
             text: text.into(),
             search: String::new(),
             selection: 0..0,
+            selection_needs_sync: false,
             undo: Vec::new(),
             redo: Vec::new(),
             id: id.into(),
@@ -36,6 +41,7 @@ impl MarkdownEditor {
     pub fn set_text(&mut self, text: impl Into<String>) {
         self.text = text.into();
         self.selection = 0..0;
+        self.selection_needs_sync = true;
         self.undo.clear();
         self.redo.clear();
     }
@@ -44,6 +50,7 @@ impl MarkdownEditor {
     pub fn set_search(&mut self, search: impl Into<String>) {
         self.search = search.into();
         self.selection = 0..0;
+        self.selection_needs_sync = true;
     }
 
     pub fn selected_range(&self) -> Range<usize> {
@@ -63,6 +70,7 @@ impl MarkdownEditor {
             push_history(&mut self.redo, self.text.clone());
             self.text = previous;
             self.clamp_selection();
+            self.selection_needs_sync = true;
         }
     }
 
@@ -71,6 +79,7 @@ impl MarkdownEditor {
             push_history(&mut self.undo, self.text.clone());
             self.text = next;
             self.clamp_selection();
+            self.selection_needs_sync = true;
         }
     }
 
@@ -144,6 +153,20 @@ impl MarkdownEditor {
 
         let before = self.text.clone();
 
+        let text_edit_id = ui.make_persistent_id(&self.id);
+        if self.selection_needs_sync {
+            let mut text_edit_state =
+                TextEdit::load_state(ui.ctx(), text_edit_id).unwrap_or_default();
+            let selection = self.normalized_selection();
+            text_edit_state
+                .cursor
+                .set_char_range(Some(CCursorRange::two(
+                    CCursor::new(selection.start),
+                    CCursor::new(selection.end),
+                )));
+            TextEdit::store_state(ui.ctx(), text_edit_id, text_edit_state);
+        }
+
         let output = TextEdit::multiline(&mut self.text)
             .id_source(&self.id)
             .desired_width(f32::INFINITY)
@@ -155,6 +178,8 @@ impl MarkdownEditor {
             self.selection = cursor_range.as_sorted_char_range();
             self.clamp_selection();
         }
+        output.state.store(ui.ctx(), output.response.id);
+        self.selection_needs_sync = false;
 
         if self.text != before {
             push_history(&mut self.undo, before);
@@ -181,6 +206,7 @@ impl MarkdownEditor {
             let start = range.start + before_len;
             start..start + selected_len
         };
+        self.selection_needs_sync = true;
     }
 
     /// Toggle a Markdown prefix on the selected lines, or the current line.
@@ -188,21 +214,25 @@ impl MarkdownEditor {
         let range = self.line_selection();
         let selected = char_slice(&self.text, range.clone()).to_owned();
         if selected.is_empty() {
+            self.push_undo();
+            replace_chars(&mut self.text, range.clone(), prefix);
+            let replacement_len = prefix.chars().count();
+            self.selection = range.start + replacement_len..range.start + replacement_len;
             return;
         }
 
         let lines: Vec<&str> = selected.split_inclusive('\n').collect();
-        let all_prefixed = lines
+        let mut non_empty_lines = lines
             .iter()
-            .filter(|line| !line.trim_end_matches('\n').is_empty())
-            .all(|line| line.trim_end_matches('\n').starts_with(prefix));
+            .filter(|line| !line.trim_end_matches('\n').is_empty());
+        let all_prefixed = non_empty_lines.clone().next().is_some_and(|_| {
+            non_empty_lines.all(|line| line.trim_end_matches('\n').starts_with(prefix))
+        });
 
         let mut replacement = String::new();
         for line in lines {
             if all_prefixed {
                 replacement.push_str(&remove_prefix_from_line(line, prefix));
-            } else if line.trim_end_matches('\n').is_empty() {
-                replacement.push_str(line);
             } else {
                 replacement.push_str(prefix);
                 replacement.push_str(line);
@@ -213,6 +243,7 @@ impl MarkdownEditor {
         let replacement_len = replacement.chars().count();
         replace_chars(&mut self.text, range.clone(), &replacement);
         self.selection = range.start..range.start + replacement_len;
+        self.selection_needs_sync = true;
     }
 
     /// Replace the current selection with arbitrary text.
@@ -223,6 +254,7 @@ impl MarkdownEditor {
         let replacement_len = replacement.chars().count();
         replace_chars(&mut self.text, range.clone(), replacement);
         self.selection = range.start + replacement_len..range.start + replacement_len;
+        self.selection_needs_sync = true;
     }
 
     /// Select the next occurrence of the search text after the current selection.
@@ -242,6 +274,7 @@ impl MarkdownEditor {
             let start = self.text[..byte_start].chars().count();
             let end = self.text[..byte_end].chars().count();
             self.selection = start..end;
+            self.selection_needs_sync = true;
             true
         } else {
             false
