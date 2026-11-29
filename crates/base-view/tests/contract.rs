@@ -179,7 +179,8 @@ fn malformed_delimiter_and_non_string_key_are_not_silently_accepted() {
 fn rejects_symlink_escape() {
     use std::os::unix::fs::symlink;
     let root = test_vault();
-    let outside = root.parent().unwrap().join("base-view-outside.md");
+    let root_name = root.file_name().unwrap().to_string_lossy();
+    let outside = root.parent().unwrap().join(format!("{root_name}.outside.md"));
     fs::write(&outside, "outside").unwrap();
     symlink(&outside, root.join("Projects/link.md")).unwrap();
     let mut base = BaseView::open(&root, "project.base.json").unwrap();
