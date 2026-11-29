@@ -315,7 +315,10 @@ impl BaseView {
             }
 
             ViewKind::Kanban => {
-                let group_by = view.group_by.clone().unwrap_or_default();
+                let group_by = view
+                    .group_by
+                    .clone()
+                    .unwrap_or_else(|| "status".to_owned());
                 let mut groups: BTreeMap<String, Vec<Card>> = BTreeMap::new();
 
                 for record in &records {
