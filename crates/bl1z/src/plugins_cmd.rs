@@ -50,6 +50,20 @@ fn is_managed_install(entry: &PluginEntry, store: &Path, id: &str) -> bool {
     entry.managed && Path::new(&entry.path) == store.join(id).join("plugin.json")
 }
 
+fn insert_scanned_plugin(
+    state: &mut BTreeMap<String, PluginEntry>,
+    id: &str,
+    manifest: &Path,
+) -> Result<(), FormulaError> {
+    let safe_id = sanitize_plugin_id(id)?;
+    state.entry(safe_id).or_insert(PluginEntry {
+        enabled: true,
+        path: manifest.display().to_string(),
+        managed: true,
+    });
+    Ok(())
+}
+
 fn is_transient_store_dir(path: &Path) -> bool {
     path.file_name()
         .is_some_and(|name| name.to_string_lossy().starts_with('.'))
@@ -636,11 +650,10 @@ fn sub_reload(args: &[String]) -> std::process::ExitCode {
             if manifest.is_file() {
                 match load_json_plugin(manifest.to_str().expect("path")) {
                     Ok(p) => {
-                        state.entry(p.id.clone()).or_insert(PluginEntry {
-                            enabled: true,
-                            path: manifest.display().to_string(),
-                            managed: false,
-                        });
+                        if let Err(e) = insert_scanned_plugin(&mut state, &p.id, &manifest) {
+                            eprintln!("  scan: {} BROKEN: {e}", manifest.display());
+                            scan_broken += 1;
+                        }
                     }
                     Err(e) => {
                         eprintln!("  scan: {} BROKEN: {e}", manifest.display());
@@ -901,6 +914,29 @@ mod tests {
             ..managed
         };
         assert!(!is_managed_install(&linked, store, "demo"));
+    }
+
+    #[test]
+    fn scanned_plugin_ids_are_sanitized_and_marked_managed() {
+        let mut state = BTreeMap::new();
+        let manifest = Path::new("/tmp/bl1z-store/demo/plugin.json");
+
+        insert_scanned_plugin(&mut state, "demo", manifest).unwrap();
+
+        let entry = state.get("demo").unwrap();
+        assert!(entry.managed);
+        assert_eq!(entry.path, manifest.display().to_string());
+    }
+
+    #[test]
+    fn invalid_scanned_plugin_id_is_not_inserted() {
+        let mut state = BTreeMap::new();
+        let manifest = Path::new("/tmp/bl1z-store/demo/plugin.json");
+
+        let err = insert_scanned_plugin(&mut state, "../outside", manifest).unwrap_err();
+
+        assert_eq!(err.code, "E804");
+        assert!(state.is_empty());
     }
 
     #[test]
