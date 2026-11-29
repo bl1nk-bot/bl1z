@@ -41,7 +41,7 @@ bl1z = "0.2.16"
 
 ```toml
 [dependencies]
-bl1z = { path = "./path/to/bl1z" }
+bl1z = { path = "./path/to/bl1z/crates/bl1z" }
 ```
 
 ใช้เป็น CLI (โปรแกรมคำสั่ง):

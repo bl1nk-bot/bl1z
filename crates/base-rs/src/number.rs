@@ -8,8 +8,12 @@ pub fn number_method(n: f64, method: &str, args: &[Value]) -> Result<Value> {
         ("round", []) => Value::Number(n.round()),
         ("round", [digits]) => {
             let digits = checked_precision(digits.as_num()?)?;
-            let f = 10f64.powi(digits);
-            Value::Number((n * f).round() / f)
+            if n.is_finite() && n.fract() == 0.0 {
+                Value::Number(n)
+            } else {
+                let f = 10f64.powi(digits);
+                Value::Number((n * f).round() / f)
+            }
         }
         ("toFixed", [precision]) => {
             let precision = checked_precision(precision.as_num()?)? as usize;

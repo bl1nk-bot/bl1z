@@ -202,8 +202,7 @@ impl BaseView {
             fs::create_dir_all(parent)?;
         }
         let bytes = serde_json::to_vec_pretty(&self.config)?;
-        fs::write(&self.config_path, bytes)?;
-        Ok(())
+        atomic_write(&self.config_path, &bytes)
     }
 
     /// อ่านไฟล์จาก disk ใหม่ทุกครั้ง เพื่อให้เห็นการแก้ไขจาก Base หรือภายนอก
@@ -315,10 +314,7 @@ impl BaseView {
             }
 
             ViewKind::Kanban => {
-                let group_by = view
-                    .group_by
-                    .clone()
-                    .unwrap_or_else(|| "status".to_owned());
+                let group_by = view.group_by.clone().unwrap_or_else(|| "status".to_owned());
                 let mut groups: BTreeMap<String, Vec<Card>> = BTreeMap::new();
 
                 for record in &records {
@@ -418,10 +414,18 @@ fn parse_markdown(path: String, source: &str) -> Result<Record> {
         .strip_prefix("---\n")
         .or_else(|| source.strip_prefix("---\r\n"));
     if let Some(rest) = rest {
-        let mut closing = ["\n---\n", "\n---\r\n"]
+        // A closing delimiter may sit at offset zero (empty frontmatter).
+        let at_start = ["---\n", "---\r\n"]
             .iter()
-            .filter_map(|delimiter| rest.find(delimiter).map(|index| (index, *delimiter)))
-            .min_by_key(|(index, _)| *index);
+            .find(|delimiter| rest.starts_with(**delimiter))
+            .map(|delimiter| (0, *delimiter))
+            .or_else(|| (rest == "---").then_some((0, "---")));
+        let mut closing = at_start.or_else(|| {
+            ["\n---\n", "\n---\r\n"]
+                .iter()
+                .filter_map(|delimiter| rest.find(delimiter).map(|index| (index, *delimiter)))
+                .min_by_key(|(index, _)| *index)
+        });
         if closing.is_none() && rest.ends_with("\n---") {
             closing = Some((rest.len() - 4, "\n---"));
         }
@@ -539,18 +543,28 @@ fn safe_path(root: &Path, relative_path: &str) -> Result<PathBuf> {
     validate_relative_path(relative)?;
     let canonical_root = fs::canonicalize(root)?;
     let candidate = canonical_root.join(relative);
-    let resolved = if candidate.exists() {
-        fs::canonicalize(&candidate)?
-    } else {
-        let parent = candidate
-            .parent()
-            .ok_or_else(|| BaseViewError::InvalidPath(relative_path.to_owned()))?;
-        let canonical_parent = fs::canonicalize(parent)?;
-        canonical_parent.join(
-            candidate
-                .file_name()
-                .ok_or_else(|| BaseViewError::InvalidPath(relative_path.to_owned()))?,
-        )
+    let invalid = || BaseViewError::InvalidPath(relative_path.to_owned());
+    // `symlink_metadata` does not follow links, so a dangling symlink is seen
+    // as present and then rejected when it cannot be canonicalized.
+    let resolved = match fs::symlink_metadata(&candidate) {
+        Ok(_) => fs::canonicalize(&candidate).map_err(|_| invalid())?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            // Resolve the nearest existing ancestor, then re-append the
+            // components that do not exist yet.
+            let mut existing = candidate.as_path();
+            let mut missing = Vec::new();
+            loop {
+                if fs::symlink_metadata(existing).is_ok() {
+                    break;
+                }
+                missing.push(existing.file_name().ok_or_else(invalid)?);
+                existing = existing.parent().ok_or_else(invalid)?;
+            }
+            let mut resolved = fs::canonicalize(existing).map_err(|_| invalid())?;
+            resolved.extend(missing.iter().rev());
+            resolved
+        }
+        Err(error) => return Err(error.into()),
     };
     if !resolved.starts_with(&canonical_root) {
         return Err(BaseViewError::InvalidPath(relative_path.to_owned()));
@@ -580,18 +594,54 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
         .ok_or_else(|| BaseViewError::InvalidPath(path.display().to_string()))?
         .to_string_lossy();
     let temporary = parent.join(format!(".{name}.tmp-{suffix}"));
-    if let Err(error) = fs::write(&temporary, bytes) {
+    if let Err(error) = write_new_private(&temporary, bytes) {
         let _ = fs::remove_file(&temporary);
         return Err(error.into());
     }
-    if let Ok(metadata) = fs::metadata(path) {
-        fs::set_permissions(&temporary, metadata.permissions())?;
+    let permissions = match fs::metadata(path) {
+        Ok(metadata) => Some(metadata.permissions()),
+        Err(_) => default_file_permissions(),
+    };
+    if let Some(permissions) = permissions {
+        if let Err(error) = fs::set_permissions(&temporary, permissions) {
+            let _ = fs::remove_file(&temporary);
+            return Err(error.into());
+        }
     }
     if let Err(error) = fs::rename(&temporary, path) {
         let _ = fs::remove_file(&temporary);
         return Err(error.into());
     }
     Ok(())
+}
+
+/// Exclusively create `path` with owner-only permissions, then write `bytes`.
+fn write_new_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
+/// Permissions for newly created files (the previous `fs::write` default).
+fn default_file_permissions() -> Option<fs::Permissions> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        Some(fs::Permissions::from_mode(0o644))
+    }
+    #[cfg(not(unix))]
+    {
+        None
+    }
 }
 
 #[cfg(test)]
@@ -611,6 +661,65 @@ mod tests {
             Some(&Value::String("Example".into()))
         );
         assert_eq!(record.content, "Some content\n");
+    }
+
+    #[test]
+    fn parses_empty_frontmatter() {
+        for source in ["---\n---\nBody\n", "---\r\n---\r\nBody\n"] {
+            let record = parse_markdown("a.md".into(), source).unwrap();
+            assert!(record.properties.is_empty());
+            assert_eq!(record.content, "Body\n");
+        }
+        let record = parse_markdown("a.md".into(), "---\n---").unwrap();
+        assert!(record.properties.is_empty());
+        assert_eq!(record.content, "");
+    }
+
+    #[test]
+    fn set_property_keeps_body_for_empty_frontmatter() {
+        for (name, source) in [
+            ("lf.md", "---\n---\nBody\n"),
+            ("crlf.md", "---\r\n---\r\nBody\n"),
+            ("eof.md", "---\n---"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            fs::write(dir.path().join(name), source).unwrap();
+            let base = BaseView::open(dir.path(), "base.json").unwrap();
+            base.set_property(name, "status", Value::String("Todo".into()))
+                .unwrap();
+            let record = base.read_record(name).unwrap();
+            let expected = source
+                .trim_start_matches("---\r\n")
+                .trim_start_matches("---\n")
+                .trim_start_matches("---\r\n")
+                .trim_start_matches("---\n")
+                .trim_start_matches("---");
+            assert_eq!(record.content, expected);
+            assert_eq!(
+                record.properties.get("status"),
+                Some(&Value::String("Todo".into()))
+            );
+        }
+    }
+
+    #[test]
+    fn resolves_config_under_missing_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut base = BaseView::open(dir.path(), "views/project.base.json").unwrap();
+        base.set_files(Vec::<String>::new()).unwrap();
+        assert!(dir.path().join("views/project.base.json").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_dangling_and_escaping_symlinks() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(outside.path().join("nope"), dir.path().join("dangling"))
+            .unwrap();
+        std::os::unix::fs::symlink(outside.path(), dir.path().join("escape")).unwrap();
+        assert!(safe_path(dir.path(), "dangling").is_err());
+        assert!(safe_path(dir.path(), "escape/new.md").is_err());
     }
 
     #[test]

@@ -56,10 +56,17 @@ fn insert_scanned_plugin(
     manifest: &Path,
 ) -> Result<(), FormulaError> {
     let safe_id = sanitize_plugin_id(id)?;
+    // Same ownership rule as uninstall (`is_managed_install`): only a manifest
+    // living in `<store>/<id>/` is managed; other layouts are tracked unmanaged
+    // so uninstall never deletes a directory the id does not own.
+    let canonical_layout = manifest
+        .parent()
+        .and_then(Path::file_name)
+        .is_some_and(|name| name == std::ffi::OsStr::new(&safe_id));
     state.entry(safe_id).or_insert(PluginEntry {
         enabled: true,
         path: manifest.display().to_string(),
-        managed: true,
+        managed: canonical_layout,
     });
     Ok(())
 }
@@ -926,6 +933,22 @@ mod tests {
         let entry = state.get("demo").unwrap();
         assert!(entry.managed);
         assert_eq!(entry.path, manifest.display().to_string());
+    }
+
+    #[test]
+    fn scanned_manifest_in_mismatched_directory_is_not_managed() {
+        let mut state = BTreeMap::new();
+        let manifest = Path::new("/tmp/bl1z-store/other-dir/plugin.json");
+
+        insert_scanned_plugin(&mut state, "demo", manifest).unwrap();
+
+        let entry = state.get("demo").unwrap();
+        assert!(!entry.managed);
+        assert!(!is_managed_install(
+            entry,
+            Path::new("/tmp/bl1z-store"),
+            "demo"
+        ));
     }
 
     #[test]

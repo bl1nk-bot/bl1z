@@ -1,7 +1,7 @@
 use base_view::{BaseView, Record, View, ViewKind};
 use eframe::egui;
 use serde_yaml::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 struct BaseViewApp {
@@ -11,6 +11,34 @@ struct BaseViewApp {
     selected_record: Option<usize>,
     new_property: String,
     status: String,
+    /// Raw text being edited, keyed by (file path, property). Kept separate
+    /// from parsed YAML so partial input survives reloads and failed saves.
+    drafts: HashMap<(String, String), String>,
+}
+
+/// Draw a single-line draft editor. Returns the text when the user confirms
+/// with Enter; otherwise the draft stays in `drafts`.
+fn draft_edit(
+    ui: &mut egui::Ui,
+    drafts: &mut HashMap<(String, String), String>,
+    path: &str,
+    key: &str,
+    current: &str,
+    width: f32,
+) -> Option<String> {
+    let id = (path.to_owned(), key.to_owned());
+    let text = drafts
+        .entry(id.clone())
+        .or_insert_with(|| current.to_owned());
+    let response = ui.add(egui::TextEdit::singleline(text).desired_width(width));
+    if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+        return Some(text.clone());
+    }
+    // Drop untouched drafts so external changes show up after a reload.
+    if !response.has_focus() && text.as_str() == current {
+        drafts.remove(&id);
+    }
+    None
 }
 
 impl BaseViewApp {
@@ -23,6 +51,7 @@ impl BaseViewApp {
             selected_record: None,
             new_property: String::new(),
             status: String::new(),
+            drafts: HashMap::new(),
         };
         app.reload()?;
         Ok(app)
@@ -54,6 +83,8 @@ impl BaseViewApp {
         self.base
             .set_property(&path, &key, parsed)
             .map_err(|error| error.to_string())?;
+        // Saved: the draft is no longer needed. On failure it is kept for retry.
+        self.drafts.remove(&(path, key));
         self.reload()
     }
 
@@ -133,15 +164,19 @@ impl BaseViewApp {
                             self.selected_record = Some(record_index);
                         }
                         for column in &columns {
-                            let mut text = record
+                            let current = record
                                 .properties
                                 .get(column)
                                 .map(value_to_string)
                                 .unwrap_or_default();
-                            if ui
-                                .add(egui::TextEdit::singleline(&mut text).desired_width(130.0))
-                                .changed()
-                            {
+                            if let Some(text) = draft_edit(
+                                ui,
+                                &mut self.drafts,
+                                &record.path,
+                                column,
+                                &current,
+                                130.0,
+                            ) {
                                 edits.push((record_index, column.clone(), text));
                             }
                         }
@@ -158,15 +193,17 @@ impl BaseViewApp {
     }
 
     fn show_list(&mut self, ui: &mut egui::Ui, view: &View) {
-        for (index, record) in self.records.iter().enumerate() {
-            let title = record_title(record, view);
-            if ui
-                .selectable_label(self.selected_record == Some(index), title)
-                .clicked()
-            {
-                self.selected_record = Some(index);
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for (index, record) in self.records.iter().enumerate() {
+                let title = record_title(record, view);
+                if ui
+                    .selectable_label(self.selected_record == Some(index), title)
+                    .clicked()
+                {
+                    self.selected_record = Some(index);
+                }
             }
-        }
+        });
     }
 
     fn show_cards(&mut self, ui: &mut egui::Ui, view: &View) {
@@ -215,7 +252,7 @@ impl BaseViewApp {
                 .unwrap_or_else(|| "ไม่ระบุ".into());
             groups.entry(group).or_default().push(index);
         }
-        egui::ScrollArea::horizontal().show(ui, |ui| {
+        egui::ScrollArea::both().show(ui, |ui| {
             ui.horizontal_top(|ui| {
                 for (group, indexes) in groups {
                     egui::Frame::group(ui.style()).show(ui, |ui| {
@@ -316,8 +353,9 @@ impl BaseViewApp {
             self.selected_record = None;
             return;
         };
+        let record_path = record.path.clone();
         ui.heading("แก้ไขไฟล์จริง");
-        ui.small(&record.path);
+        ui.small(&record_path);
         ui.separator();
         let properties: Vec<(String, String)> = record
             .properties
@@ -326,14 +364,13 @@ impl BaseViewApp {
             .collect();
         let mut edits = Vec::new();
         let mut remove = None;
-        for (key, mut text) in properties {
+        for (key, current) in properties {
             ui.horizontal(|ui| {
                 ui.label(&key);
-                if ui
-                    .add(egui::TextEdit::singleline(&mut text).desired_width(160.0))
-                    .changed()
+                if let Some(text) =
+                    draft_edit(ui, &mut self.drafts, &record_path, &key, &current, 160.0)
                 {
-                    edits.push((key.clone(), text.clone()));
+                    edits.push((key.clone(), text));
                 }
                 if ui.small_button("ลบ").clicked() {
                     remove = Some(key.clone());
@@ -396,7 +433,9 @@ impl eframe::App for BaseViewApp {
         if let Some(view) = view {
             egui::SidePanel::right("inspector")
                 .default_width(320.0)
-                .show(ctx, |ui| self.show_inspector(ui));
+                .show(ctx, |ui| {
+                    egui::ScrollArea::vertical().show(ui, |ui| self.show_inspector(ui));
+                });
             egui::CentralPanel::default().show(ctx, |ui| {
                 ui.heading(&view.name);
                 ui.separator();

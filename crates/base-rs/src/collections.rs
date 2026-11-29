@@ -112,6 +112,26 @@ fn compare(a: &Value, b: &Value) -> Ordering {
     match (a, b) {
         (Value::Number(x), Value::Number(y)) => x.total_cmp(y),
         (Value::Date(x), Value::Date(y)) => x.cmp(y),
-        _ => a.to_string().cmp(&b.to_string()),
+        _ => {
+            let (ra, rb) = (type_rank(a), type_rank(b));
+            if ra == rb {
+                a.to_string().cmp(&b.to_string())
+            } else {
+                ra.cmp(&rb)
+            }
+        }
+    }
+}
+
+/// Stable rank used to order values of different variants consistently.
+fn type_rank(v: &Value) -> u8 {
+    match v {
+        Value::Null => 0,
+        Value::Bool(_) => 1,
+        Value::Number(_) => 2,
+        Value::String(_) => 3,
+        Value::Date(_) => 4,
+        Value::Duration(_) => 5,
+        _ => 6,
     }
 }

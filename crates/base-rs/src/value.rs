@@ -184,7 +184,7 @@ impl Value {
                 Value::Date(datetime::shift(*d, datetime::parse_duration(s)?, -1)?)
             }
             (Value::Duration(a), Value::Duration(b)) => {
-                Value::Duration(datetime::add_durations(*a, datetime::scale(*b, -1.0)?)?)
+                Value::Duration(datetime::sub_durations(*a, *b)?)
             }
             _ => {
                 return Err(Error::Invalid(format!(

@@ -162,26 +162,56 @@ pub fn add_durations(a: Duration, b: Duration) -> Result<Duration> {
     Ok(Duration { months, span })
 }
 
+/// `a - b`, subtracting both components directly with checked arithmetic.
+pub fn sub_durations(a: Duration, b: Duration) -> Result<Duration> {
+    let months = a
+        .months
+        .checked_sub(b.months)
+        .ok_or_else(|| invalid("duration too large"))?;
+    let span = a
+        .span
+        .checked_sub(&b.span)
+        .ok_or_else(|| invalid("duration too large"))?;
+    Ok(Duration { months, span })
+}
+
+/// Total nanoseconds of a span, without truncating to milliseconds.
+fn span_nanos(span: &TimeDelta) -> i128 {
+    i128::from(span.num_seconds()) * 1_000_000_000 + i128::from(span.subsec_nanos())
+}
+
+/// Total milliseconds of a span as a float, preserving submillisecond precision.
+fn span_millis_f64(span: &TimeDelta) -> f64 {
+    span_nanos(span) as f64 / 1_000_000.0
+}
+
 /// Multiply a duration by a factor (used for `duration * n`).
 pub fn scale(d: Duration, k: f64) -> Result<Duration> {
     if !k.is_finite() {
         return Err(invalid("duration scale must be finite"));
     }
     let months = (f64::from(d.months) * k).round();
-    let millis = (d.span.num_milliseconds() as f64 * k).round();
-    if !months.is_finite()
-        || months < f64::from(i32::MIN)
-        || months > f64::from(i32::MAX)
-        || !millis.is_finite()
-        || millis < i64::MIN as f64
-        || millis > i64::MAX as f64
-    {
+    if !months.is_finite() || months < f64::from(i32::MIN) || months > f64::from(i32::MAX) {
         return Err(invalid("duration too large"));
     }
+    let span = if k == 1.0 {
+        d.span
+    } else {
+        let nanos = (span_nanos(&d.span) as f64 * k).round();
+        if !nanos.is_finite() || nanos.abs() >= (i64::MAX as f64) * 1_000_000_000.0 {
+            return Err(invalid("duration too large"));
+        }
+        let nanos = nanos as i128;
+        let secs =
+            i64::try_from(nanos / 1_000_000_000).map_err(|_| invalid("duration too large"))?;
+        let sub = (nanos % 1_000_000_000) as i64;
+        TimeDelta::try_seconds(secs)
+            .and_then(|t| t.checked_add(&TimeDelta::nanoseconds(sub)))
+            .ok_or_else(|| invalid("duration too large"))?
+    };
     Ok(Duration {
         months: months as i32,
-        span: TimeDelta::try_milliseconds(millis as i64)
-            .ok_or_else(|| invalid("duration too large"))?,
+        span,
     })
 }
 
@@ -207,7 +237,7 @@ pub fn date_field(dt: &NaiveDateTime, name: &str) -> Result<Value> {
 
 /// `duration.days`, `duration.hours`, ... (total, may be fractional).
 pub fn duration_field(d: &Duration, name: &str) -> Result<Value> {
-    let ms = d.span.num_milliseconds() as f64;
+    let ms = span_millis_f64(&d.span);
     let n = match name {
         "days" => ms / DAY as f64,
         "hours" => ms / HOUR as f64,
@@ -244,26 +274,27 @@ pub fn date_method(dt: &NaiveDateTime, method: &str, args: &[Value]) -> Result<V
 
 /// Moment.js-style formatting. Supports common tokens and `[literal]` escapes.
 pub fn format_moment(dt: &NaiveDateTime, pattern: &str) -> String {
-    let chars: Vec<char> = pattern.chars().collect();
     let mut out = String::new();
     let mut i = 0;
-    while i < chars.len() {
-        if chars[i] == '[' {
-            if let Some(len) = chars[i + 1..].iter().position(|&c| c == ']') {
-                out.extend(&chars[i + 1..i + 1 + len]);
+    while i < pattern.len() {
+        let rest = &pattern[i..];
+        if let Some(inner) = rest.strip_prefix('[') {
+            if let Some(len) = inner.find(']') {
+                out.push_str(&inner[..len]);
                 i += len + 2;
                 continue;
             }
         }
-        let rest: String = chars[i..].iter().collect();
-        match format_token(dt, &rest) {
+        match format_token(dt, rest) {
             Some((consumed, text)) => {
                 out.push_str(&text);
                 i += consumed;
             }
             None => {
-                out.push(chars[i]);
-                i += 1;
+                // `rest` is non-empty, so there is always a next character.
+                let ch = rest.chars().next().unwrap_or_default();
+                out.push(ch);
+                i += ch.len_utf8();
             }
         }
     }

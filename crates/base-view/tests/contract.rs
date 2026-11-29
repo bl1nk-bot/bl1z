@@ -180,7 +180,10 @@ fn rejects_symlink_escape() {
     use std::os::unix::fs::symlink;
     let root = test_vault();
     let root_name = root.file_name().unwrap().to_string_lossy();
-    let outside = root.parent().unwrap().join(format!("{root_name}.outside.md"));
+    let outside = root
+        .parent()
+        .unwrap()
+        .join(format!("{root_name}.outside.md"));
     fs::write(&outside, "outside").unwrap();
     symlink(&outside, root.join("Projects/link.md")).unwrap();
     let mut base = BaseView::open(&root, "project.base.json").unwrap();

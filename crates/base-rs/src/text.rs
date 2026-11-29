@@ -17,7 +17,10 @@ pub fn string_method(s: &str, method: &str, args: &[Value]) -> Result<Value> {
         ("replace", [from, to]) => Value::String(s.replace(from.as_str()?, to.as_str()?)),
         ("repeat", [n]) => {
             let count = checked_count(n.as_num()?)?;
-            Value::String(s.repeat(count))
+            match s.len().checked_mul(count) {
+                Some(total) if total <= isize::MAX as usize => Value::String(s.repeat(count)),
+                _ => return Err(Error::Invalid("repeated string is too large".into())),
+            }
         }
         ("reverse", []) => Value::String(s.chars().rev().collect()),
         ("slice", [start]) => slice_str(s, start.as_num()?, None),

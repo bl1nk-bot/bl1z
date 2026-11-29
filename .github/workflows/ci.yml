@@ -297,9 +297,21 @@ jobs:
 
       - name: Publish to crates.io
         if: github.ref == 'refs/heads/main'
-        run: cargo publish -p bl1z --token "${{ secrets.CRATES_IO_TOKEN }}"
         env:
           CRATES_IO_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
+        run: |
+          set +e
+          output=$(cargo publish -p bl1z --token "$CRATES_IO_TOKEN" 2>&1)
+          status=$?
+          set -e
+          echo "$output"
+          if [ "$status" -ne 0 ]; then
+            if echo "$output" | grep -Eqi 'already (exists|uploaded)'; then
+              echo "Version already published to crates.io. Continuing."
+            else
+              exit "$status"
+            fi
+          fi
 
       - name: Create Release
         env:

@@ -1,4 +1,5 @@
 set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
+set positional-arguments
 
 # Run the complete workspace quality gate.
 default: verify
@@ -32,11 +33,11 @@ build:
 
 # Run the bl1z CLI.
 run-bl1z *args:
-    cargo run -p bl1z -- {{args}}
+    cargo run -p bl1z -- "$@"
 
 # Run the base-view desktop application.
 run-base-view *args:
-    cargo run -p base-view -- {{args}}
+    cargo run -p base-view -- "$@"
 
 # Publish only the crates.io package owned by this repository.
 publish-bl1z:
