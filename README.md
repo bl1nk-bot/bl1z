@@ -346,3 +346,8 @@ cargo test --doc
 ## 📞 ติดต่อ
 
 หากมีคำถามหรือต้องการความช่วยเหลือ กรุณาเปิด Issue ใน GitHub repository นี้
+## Cargo workspace integration
+
+This repository is organized as a Cargo workspace. The original `bl1z` formula engine lives in `crates/bl1z`, while the Base value layer, filesystem-backed view, and Markdown editor live in `crates/base-rs`, `crates/base-view`, and `crates/markdown-editor`.
+
+Formula parsing and evaluation remain owned by `bl1z`. The `base-rs` crate exposes the engine through `base_rs::formula` without duplicating the parser, evaluator, built-in registry, or formula cache. See [`docs/function-ownership.md`](docs/function-ownership.md) and [`docs/bl1z-integration.md`](docs/bl1z-integration.md) for the ownership boundary and verification contract.
