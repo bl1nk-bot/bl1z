@@ -27,7 +27,7 @@ This project follows a code of conduct to ensure a welcoming environment for all
 
 ### Prerequisites
 
-- **Rust**: Version 1.70 or higher (check with `rustc --version`)
+- **Rust**: Version 1.90 or higher (check with `rustc --version`)
 - **Cargo**: Comes with Rust (check with `cargo --version`)
 - **Git**: For version control
 
@@ -41,8 +41,8 @@ This project follows a code of conduct to ensure a welcoming environment for all
 
 2. **Set up development environment**:
    ```bash
-   cargo check  # Verify everything compiles
-   cargo test   # Run the test suite
+   cargo check --workspace --all-targets  # Verify all four crates compile
+   cargo test --workspace               # Run all workspace tests
    ```
 
 ## Development Setup
@@ -108,11 +108,18 @@ git checkout -b fix/issue-number-description
 ### 4. Run Checks
 
 ```bash
-cargo check                    # Type checking
-cargo fmt --all -- --check     # Code formatting
-cargo clippy                   # Linting
-cargo test --verbose           # Testing
-cargo bench                    # Benchmarks (if applicable)
+just verify
+
+# Equivalent explicit workspace checks
+cargo check --workspace --all-targets
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --verbose
+
+# bl1z-only examples and benchmarks
+cargo run -p bl1z --example basic
+cargo run -p bl1z --example advanced
+cargo bench -p bl1z
 ```
 
 ### 5. Submit Pull Request
@@ -177,17 +184,17 @@ pub fn example_function(param: i32) -> i32 {
 ### Running Tests
 
 ```bash
-# All tests
-cargo test
+# All four workspace crates
+cargo test --workspace
 
 # Specific test
-cargo test test_name
+cargo test -p bl1z test_name
 
 # Tests with output
-cargo test -- --nocapture
+cargo test -p bl1z -- --nocapture
 
 # Doc tests
-cargo test --doc
+cargo test -p bl1z --doc
 ```
 
 ### Writing Tests

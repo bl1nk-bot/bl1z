@@ -4,6 +4,7 @@
 - Imported source revision: `f82231d`
 - Imported package version: `0.2.16`
 - Workspace location: `crates/bl1z`
+- Workspace packages: `bl1z`, `base-rs`, `base-view`, `markdown-editor`
 
 ## Integrated capabilities
 
@@ -20,7 +21,13 @@ Formula runtime code must be added to `bl1z` or accessed through `base_rs::formu
 The imported crate was first checked standalone, then checked as a workspace member. The workspace quality gate is:
 
 ```bash
+# All four workspace crates
 just verify
+
+# bl1z-only commands
+cargo test -p bl1z
+cargo test -p bl1z --doc
+cargo run -p bl1z --example basic
 ```
 
 This runs formatting, workspace checking, all tests and clippy with warnings denied.

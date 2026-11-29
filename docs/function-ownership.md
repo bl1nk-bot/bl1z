@@ -1,6 +1,6 @@
 # Function ownership
 
-Workspace นี้ใช้ `bl1z` เป็น implementation กลางของ formula runtime และใช้ `base-rs` เป็น typed Base/Dataview value layer
+Workspace นี้มี 4 crates และใช้ `bl1z` เป็น implementation กลางของ formula runtime โดย `base-rs` เป็น typed Base/Dataview value layer
 
 ## Ownership boundaries
 
@@ -9,6 +9,8 @@ Workspace นี้ใช้ `bl1z` เป็น implementation กลางข�
 - `crates/base-rs/src/lib.rs`: `base_rs::formula` facade ที่ re-export API จาก `bl1z`; ห้ามสร้าง parser/evaluator/built-ins ชุดที่สองใน facade
 - `crates/base-view`: filesystem-backed view and editor adapter; ไม่เป็นเจ้าของ formula evaluation
 - `crates/markdown-editor`: in-memory egui editing state; ไม่อ่าน/เขียนไฟล์และไม่เป็นเจ้าของ formula evaluation
+
+การตรวจสอบระดับ workspace ใช้ `cargo check --workspace --all-targets`, `cargo test --workspace` และ `cargo clippy --workspace --all-targets --all-features -- -D warnings`; การตรวจสอบ engine โดยตรงใช้ `cargo test -p bl1z`.
 
 ## Integration rule
 

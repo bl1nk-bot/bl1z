@@ -50,7 +50,7 @@ bl1z = { path = "./path/to/bl1z" }
 # ติดตั้งจาก source ในเครื่อง
 ./scripts/install.sh        # Termux: ลง $PREFIX/bin / อื่น ๆ: ลง ~/.cargo/bin
 # หรือติดตั้งเอง:
-# cargo install --path . --root "$HOME/.cargo" --force
+# cargo install --path crates/bl1z --root "$HOME/.cargo" --force
 ```
 
 ---
@@ -217,30 +217,16 @@ bl1z ใช้สถาปัตยกรรมแบบ layered architecture:
 └─────────────────┘
 ```
 
-### โครงสร้างโปรเจกต์
+### โครงสร้าง workspace
 
 ```
 bl1z/
-├── src/
-│   ├── lib.rs           # จุดเข้าใช้งานหลักและ re-export
-│   ├── lexer.rs         # Lexer: แปลง string → tokens
-│   ├── parser.rs        # Parser: แปลง tokens → AST
-│   ├── ast.rs           # นิยามโครงสร้าง AST
-│   ├── eval.rs          # Evaluator: ประเมินค่า AST
-│   ├── value.rs         # นิยามชนิดข้อมูล Value
-│   ├── context.rs       # Context: จัดการตัวแปร
-│   ├── functions.rs     # Function Registry
-│   ├── error.rs         # นิยามข้อผิดพลาด
-│   ├── span.rs          # ข้อมูลตำแหน่ง (บรรทัด/คอลัมน์)
-│   ├── diagnostics.rs   # ระบบวินิจฉัยข้อผิดพลาด
-│   └── builtins/        # ฟังก์ชันพื้นฐาน
-│       ├── mod.rs
-│       ├── string.rs    # ฟังก์ชันข้อความ
-│       ├── math.rs      # ฟังก์ชันคณิตศาสตร์
-│       ├── logic.rs     # ฟังก์ชันตรรกะ
-│       ├── date.rs      # ฟังก์ชันวันที่
-│       └── collection.rs # ฟังก์ชันคอลเลกชัน
-├── docs/                # เอกสารประกอบ
+├── crates/
+│   ├── bl1z/             # formula engine และ CLI (package: bl1z)
+│   ├── base-rs/          # typed Base/Dataview values (package: base-rs)
+│   ├── base-view/        # filesystem-backed views (package: base-view)
+│   └── markdown-editor/  # in-memory egui editor (package: markdown-editor)
+├── docs/                 # เอกสารประกอบ
 ├── Cargo.toml
 ├── LICENSE
 ├── README.md
@@ -286,24 +272,25 @@ bl1z/
 
 ## 🧪 การทดสอบ
 
-รันการทดสอบทั้งหมด:
+รัน quality gate ของทั้งสี่ crates:
 
 ```bash
-cargo test
+just verify
 ```
 
-รันการทดสอบเฉพาะโมดูล:
+รันการทดสอบเฉพาะ package:
 
 ```bash
-cargo test lexer
-cargo test parser
-cargo test eval
+cargo test -p bl1z
+cargo test -p base-rs
+cargo test -p base-view
+cargo test -p markdown-editor
 ```
 
 รัน doc-tests:
 
 ```bash
-cargo test --doc
+cargo test -p bl1z --doc
 ```
 
 ---
