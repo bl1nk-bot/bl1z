@@ -9,8 +9,8 @@ fn base_rs_formula_facade_uses_bl1z_engine() {
     let ast = parse(&tokens).unwrap();
     let mut context = Context::new();
     context.set("score", Value::Number(95.0));
-    context.set("name", Value::String("ผ่าน".into()));
+    context.set("name", Value::String("ผ่าน abc".into()));
 
     let result = evaluate(&ast, &context, &registry).unwrap();
-    assert_eq!(result, Value::String("ผ่าน".into()));
+    assert_eq!(result, Value::String("ผ่าน ABC".into()));
 }

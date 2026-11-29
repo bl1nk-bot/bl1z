@@ -38,7 +38,7 @@ pub fn list_method(items: &[Value], method: &str, args: &[Value]) -> Result<Valu
             return Err(Error::UnknownMethod {
                 ty: "list",
                 method: method.to_string(),
-            })
+            });
         }
     };
     Ok(value)
@@ -53,7 +53,7 @@ pub fn object_method(map: &BTreeMap<String, Value>, method: &str, args: &[Value]
             return Err(Error::UnknownMethod {
                 ty: "object",
                 method: method.to_string(),
-            })
+            });
         }
     };
     Ok(value)
@@ -110,7 +110,7 @@ fn slice_items(items: &[Value], start: f64, end: Option<f64>) -> Vec<Value> {
 
 fn compare(a: &Value, b: &Value) -> Ordering {
     match (a, b) {
-        (Value::Number(x), Value::Number(y)) => x.partial_cmp(y).unwrap_or(Ordering::Equal),
+        (Value::Number(x), Value::Number(y)) => x.total_cmp(y),
         (Value::Date(x), Value::Date(y)) => x.cmp(y),
         _ => a.to_string().cmp(&b.to_string()),
     }

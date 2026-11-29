@@ -75,14 +75,24 @@ pub fn parse_duration(input: &str) -> Result<Duration> {
         let (unit, tail) = after_num.split_at(unit_end);
         let (m, ms) =
             unit_factor(unit).ok_or_else(|| invalid(format!("unknown duration unit `{unit}`")))?;
-        months += n * m;
-        millis += n * ms;
+        months = months
+            .checked_add(
+                n.checked_mul(m)
+                    .ok_or_else(|| invalid("duration too large"))?,
+            )
+            .ok_or_else(|| invalid("duration too large"))?;
+        millis = millis
+            .checked_add(
+                n.checked_mul(ms)
+                    .ok_or_else(|| invalid("duration too large"))?,
+            )
+            .ok_or_else(|| invalid("duration too large"))?;
         rest = tail.trim_start();
     }
 
     Ok(Duration {
         months: i32::try_from(months).map_err(|_| invalid("duration too large"))?,
-        span: TimeDelta::milliseconds(millis),
+        span: TimeDelta::try_milliseconds(millis).ok_or_else(|| invalid("duration too large"))?,
     })
 }
 
@@ -118,31 +128,61 @@ fn unit_factor(unit: &str) -> Option<(i64, i64)> {
 
 /// `date ± duration`. `sign` is `1` for addition and `-1` for subtraction.
 pub fn shift(dt: NaiveDateTime, dur: Duration, sign: i64) -> Result<NaiveDateTime> {
-    let months = i64::from(dur.months) * sign;
+    let months = i64::from(dur.months)
+        .checked_mul(sign)
+        .ok_or_else(|| invalid("duration too large"))?;
+    let month_count =
+        u32::try_from(months.unsigned_abs()).map_err(|_| invalid("duration too large"))?;
     let shifted = if months >= 0 {
-        dt.checked_add_months(Months::new(months as u32))
+        dt.checked_add_months(Months::new(month_count))
     } else {
-        dt.checked_sub_months(Months::new(months.unsigned_abs() as u32))
+        dt.checked_sub_months(Months::new(month_count))
     };
-    let span = if sign >= 0 { dur.span } else { -dur.span };
+    let span = if sign >= 0 {
+        dur.span
+    } else {
+        dur.span
+            .checked_mul(-1)
+            .ok_or_else(|| invalid("duration too large"))?
+    };
     shifted
         .and_then(|x| x.checked_add_signed(span))
         .ok_or_else(|| invalid("date out of range"))
 }
 
-pub fn add_durations(a: Duration, b: Duration) -> Duration {
-    Duration {
-        months: a.months + b.months,
-        span: a.span + b.span,
-    }
+pub fn add_durations(a: Duration, b: Duration) -> Result<Duration> {
+    let months = a
+        .months
+        .checked_add(b.months)
+        .ok_or_else(|| invalid("duration too large"))?;
+    let span = a
+        .span
+        .checked_add(&b.span)
+        .ok_or_else(|| invalid("duration too large"))?;
+    Ok(Duration { months, span })
 }
 
 /// Multiply a duration by a factor (used for `duration * n`).
-pub fn scale(d: Duration, k: f64) -> Duration {
-    Duration {
-        months: (f64::from(d.months) * k).round() as i32,
-        span: TimeDelta::milliseconds((d.span.num_milliseconds() as f64 * k).round() as i64),
+pub fn scale(d: Duration, k: f64) -> Result<Duration> {
+    if !k.is_finite() {
+        return Err(invalid("duration scale must be finite"));
     }
+    let months = (f64::from(d.months) * k).round();
+    let millis = (d.span.num_milliseconds() as f64 * k).round();
+    if !months.is_finite()
+        || months < f64::from(i32::MIN)
+        || months > f64::from(i32::MAX)
+        || !millis.is_finite()
+        || millis < i64::MIN as f64
+        || millis > i64::MAX as f64
+    {
+        return Err(invalid("duration too large"));
+    }
+    Ok(Duration {
+        months: months as i32,
+        span: TimeDelta::try_milliseconds(millis as i64)
+            .ok_or_else(|| invalid("duration too large"))?,
+    })
 }
 
 /// `date.year`, `date.month`, ...
@@ -159,7 +199,7 @@ pub fn date_field(dt: &NaiveDateTime, name: &str) -> Result<Value> {
             return Err(Error::UnknownField {
                 ty: "date",
                 field: name.to_string(),
-            })
+            });
         }
     };
     Ok(Value::Number(n))
@@ -174,11 +214,12 @@ pub fn duration_field(d: &Duration, name: &str) -> Result<Value> {
         "minutes" => ms / MINUTE as f64,
         "seconds" => ms / SECOND as f64,
         "milliseconds" => ms,
+        "months" | "years" => return Err(invalid("calendar duration fields are unsupported")),
         _ => {
             return Err(Error::UnknownField {
                 ty: "duration",
                 field: name.to_string(),
-            })
+            });
         }
     };
     Ok(Value::Number(n))
@@ -195,7 +236,7 @@ pub fn date_method(dt: &NaiveDateTime, method: &str, args: &[Value]) -> Result<V
             return Err(Error::UnknownMethod {
                 ty: "date",
                 method: method.to_string(),
-            })
+            });
         }
     };
     Ok(value)

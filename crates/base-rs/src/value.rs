@@ -162,7 +162,7 @@ impl Value {
                 Value::Date(datetime::shift(*d, datetime::parse_duration(s)?, 1)?)
             }
             (Value::Duration(a), Value::Duration(b)) => {
-                Value::Duration(datetime::add_durations(*a, *b))
+                Value::Duration(datetime::add_durations(*a, *b)?)
             }
             _ => {
                 return Err(Error::Invalid(format!(
@@ -184,7 +184,7 @@ impl Value {
                 Value::Date(datetime::shift(*d, datetime::parse_duration(s)?, -1)?)
             }
             (Value::Duration(a), Value::Duration(b)) => {
-                Value::Duration(datetime::add_durations(*a, datetime::scale(*b, -1.0)))
+                Value::Duration(datetime::add_durations(*a, datetime::scale(*b, -1.0)?)?)
             }
             _ => {
                 return Err(Error::Invalid(format!(
@@ -200,7 +200,7 @@ impl Value {
     pub fn mul(&self, rhs: &Value) -> Result<Value> {
         match (self, rhs) {
             (Value::Duration(d), Value::Number(n)) | (Value::Number(n), Value::Duration(d)) => {
-                Ok(Value::Duration(datetime::scale(*d, *n)))
+                Ok(Value::Duration(datetime::scale(*d, *n)?))
             }
             (Value::Number(a), Value::Number(b)) => Ok(Value::Number(a * b)),
             _ => Err(Error::Invalid(format!(

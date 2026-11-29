@@ -9,11 +9,14 @@ pub fn file_field(f: &File, name: &str) -> Result<Value> {
         "folder" => Value::String(folder(&f.path).to_string()),
         "ctime" => f.ctime.map_or(Value::Null, Value::Date),
         "mtime" => f.mtime.map_or(Value::Null, Value::Date),
+        "tags" => Value::List(f.tags.iter().cloned().map(Value::String).collect()),
+        "links" => Value::List(f.links.iter().cloned().map(Value::String).collect()),
+        "properties" => Value::Object(f.properties.clone()),
         _ => {
             return Err(Error::UnknownField {
                 ty: "file",
                 field: name.to_string(),
-            })
+            });
         }
     };
     Ok(value)
@@ -46,7 +49,7 @@ pub fn file_method(f: &File, method: &str, args: &[Value]) -> Result<Value> {
             return Err(Error::UnknownMethod {
                 ty: "file",
                 method: method.to_string(),
-            })
+            });
         }
     };
     Ok(value)
@@ -64,7 +67,7 @@ pub fn link_method(l: &Link, method: &str, args: &[Value]) -> Result<Value> {
             return Err(Error::UnknownMethod {
                 ty: "link",
                 method: method.to_string(),
-            })
+            });
         }
     };
     Ok(value)

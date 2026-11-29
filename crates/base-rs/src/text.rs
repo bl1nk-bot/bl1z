@@ -15,17 +15,20 @@ pub fn string_method(s: &str, method: &str, args: &[Value]) -> Result<Value> {
         ("trim", []) => Value::String(s.trim().to_string()),
         // Replaces every occurrence of the pattern.
         ("replace", [from, to]) => Value::String(s.replace(from.as_str()?, to.as_str()?)),
-        ("repeat", [n]) => Value::String(s.repeat(n.as_num()?.max(0.0) as usize)),
+        ("repeat", [n]) => {
+            let count = checked_count(n.as_num()?)?;
+            Value::String(s.repeat(count))
+        }
         ("reverse", []) => Value::String(s.chars().rev().collect()),
         ("slice", [start]) => slice_str(s, start.as_num()?, None),
         ("slice", [start, end]) => slice_str(s, start.as_num()?, Some(end.as_num()?)),
-        ("split", [sep]) => split_list(s, sep.as_str()?, None),
-        ("split", [sep, n]) => split_list(s, sep.as_str()?, Some(n.as_num()?.max(0.0) as usize)),
+        ("split", [sep]) => split_list(s, sep, None)?,
+        ("split", [sep, n]) => split_list(s, sep, Some(checked_count(n.as_num()?)?))?,
         _ => {
             return Err(Error::UnknownMethod {
                 ty: "string",
                 method: method.to_string(),
-            })
+            });
         }
     };
     Ok(value)
@@ -71,19 +74,36 @@ fn slice_str(s: &str, start: f64, end: Option<f64>) -> Value {
     Value::String(chars[a..b].iter().collect())
 }
 
-fn split_list(s: &str, sep: &str, n: Option<usize>) -> Value {
-    let parts: Vec<Value> = match n {
-        Some(n) => s
-            .splitn(n, sep)
+fn split_list(s: &str, sep: &Value, limit: Option<usize>) -> Result<Value> {
+    let parts: Vec<&str> = match sep {
+        Value::String(sep) if sep.is_empty() => {
+            return Err(Error::Invalid("empty separator".into()));
+        }
+        Value::String(sep) => split_parts(s, sep, limit),
+        Value::Regex(pattern) => {
+            let re = Regex::new(pattern).map_err(|e| Error::Invalid(e.to_string()))?;
+            match limit {
+                Some(n) => re.split(s).take(n).collect(),
+                None => re.split(s).collect(),
+            }
+        }
+        other => {
+            return Err(Error::Type {
+                expected: "string or regexp",
+                got: other.type_name(),
+            });
+        }
+    };
+    Ok(Value::List(
+        parts
+            .into_iter()
             .map(|p| Value::String(p.to_string()))
             .collect(),
-        None => s.split(sep).map(|p| Value::String(p.to_string())).collect(),
-    };
-    Value::List(parts)
+    ))
 }
 
 fn title_case(s: &str) -> String {
-    s.split(' ')
+    s.split_whitespace()
         .map(|word| {
             let mut chars = word.chars();
             match chars.next() {
@@ -95,4 +115,20 @@ fn title_case(s: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+fn split_parts<'a>(s: &'a str, sep: &str, limit: Option<usize>) -> Vec<&'a str> {
+    match limit {
+        Some(n) => s.split(sep).take(n).collect(),
+        None => s.split(sep).collect(),
+    }
+}
+
+fn checked_count(n: f64) -> Result<usize> {
+    if !n.is_finite() || n < 0.0 || n.fract() != 0.0 || n > usize::MAX as f64 {
+        return Err(Error::Invalid(
+            "count must be a finite non-negative integer".into(),
+        ));
+    }
+    Ok(n as usize)
 }
