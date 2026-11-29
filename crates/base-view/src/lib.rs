@@ -4,6 +4,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Component, Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
 };
 use thiserror::Error;
 
@@ -103,6 +104,12 @@ pub struct FeedEntry {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct ListItem {
+    pub path: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct Dashboard {
     pub total: usize,
     pub counts_by_value: BTreeMap<String, usize>,
@@ -117,7 +124,7 @@ pub enum RenderedView {
         rows: Vec<TableRow>,
     },
     List {
-        items: Vec<String>,
+        items: Vec<ListItem>,
     },
     Card {
         cards: Vec<Card>,
@@ -144,11 +151,11 @@ impl BaseView {
     ///
     /// `config_file` เป็น path สัมพัทธ์จาก `root` และไม่จำเป็นต้องตรงกับชื่อ view
     pub fn open(root: impl AsRef<Path>, config_file: impl AsRef<Path>) -> Result<Self> {
-        let root = root.as_ref().to_path_buf();
+        let root = fs::canonicalize(root)?;
         let config_relative = config_file.as_ref();
         validate_relative_path(config_relative)?;
 
-        let config_path = root.join(config_relative);
+        let config_path = safe_path(&root, &config_relative.to_string_lossy())?;
         let config = if config_path.exists() {
             serde_json::from_slice(&fs::read(&config_path)?)?
         } else {
@@ -182,10 +189,11 @@ impl BaseView {
         I: IntoIterator<Item = S>,
         S: Into<String>,
     {
-        self.config.files = files.into_iter().map(Into::into).collect();
-        for path in &self.config.files {
+        let files: Vec<String> = files.into_iter().map(Into::into).collect();
+        for path in &files {
             validate_relative_path(Path::new(path))?;
         }
+        self.config.files = files;
         self.save_config()
     }
 
@@ -244,10 +252,9 @@ impl BaseView {
         }
 
         let yaml = serde_yaml::to_string(&Value::Mapping(mapping))?;
-        let body = record.content.trim_start_matches('\n');
-        let output = format!("---\n{}---\n{}", yaml, body);
+        let output = format!("---\n{}---\n{}", yaml, record.content);
 
-        fs::write(path, output)?;
+        atomic_write(&path, output.as_bytes())?;
         Ok(())
     }
 
@@ -289,7 +296,10 @@ impl BaseView {
             ViewKind::List => {
                 let items = records
                     .iter()
-                    .map(|record| record_title(record, view))
+                    .map(|record| ListItem {
+                        path: record.path.clone(),
+                        title: record_title(record, view),
+                    })
                     .collect();
 
                 Ok(RenderedView::List { items })
@@ -380,7 +390,7 @@ impl BaseView {
 
         let mut header = vec!["path".to_owned()];
         header.extend(columns.iter().cloned());
-        writer.write_record(&header)?;
+        writer.write_record(header.iter().map(|value| csv_safe(value)))?;
 
         for row in rows {
             let mut values = vec![row.path];
@@ -389,7 +399,7 @@ impl BaseView {
                     .iter()
                     .map(|column| row.cells.get(column).cloned().unwrap_or_default()),
             );
-            writer.write_record(&values)?;
+            writer.write_record(values.iter().map(|value| csv_safe(value)))?;
         }
 
         let bytes = writer
@@ -401,17 +411,34 @@ impl BaseView {
 }
 
 fn parse_markdown(path: String, source: &str) -> Result<Record> {
-    if let Some(rest) = source.strip_prefix("---\n") {
-        if let Some((yaml, body)) = rest.split_once("\n---") {
+    let rest = source
+        .strip_prefix("---\n")
+        .or_else(|| source.strip_prefix("---\r\n"));
+    if let Some(rest) = rest {
+        let mut closing = ["\n---\n", "\n---\r\n"]
+            .iter()
+            .filter_map(|delimiter| rest.find(delimiter).map(|index| (index, *delimiter)))
+            .min_by_key(|(index, _)| *index);
+        if closing.is_none() && rest.ends_with("\n---") {
+            closing = Some((rest.len() - 4, "\n---"));
+        }
+        if let Some((index, delimiter)) = closing {
+            let yaml = &rest[..index];
+            let body = &rest[index + delimiter.len()..];
             let parsed: Value = serde_yaml::from_str(yaml)?;
             let properties = match parsed {
-                Value::Mapping(mapping) => mapping
-                    .into_iter()
-                    .filter_map(|(key, value)| match key {
-                        Value::String(key) => Some((key, value)),
-                        _ => None,
-                    })
-                    .collect(),
+                Value::Mapping(mapping) => {
+                    let mut properties = Properties::new();
+                    for (key, value) in mapping {
+                        let Value::String(key) = key else {
+                            return Err(BaseViewError::InvalidPath(
+                                "frontmatter keys ต้องเป็น string".to_owned(),
+                            ));
+                        };
+                        properties.insert(key, value);
+                    }
+                    properties
+                }
                 Value::Null => Properties::new(),
                 _ => {
                     return Err(BaseViewError::InvalidPath(
@@ -423,7 +450,7 @@ fn parse_markdown(path: String, source: &str) -> Result<Record> {
             return Ok(Record {
                 path,
                 properties,
-                content: body.strip_prefix("\n").unwrap_or(body).to_owned(),
+                content: body.to_owned(),
             });
         }
     }
@@ -507,7 +534,55 @@ fn validate_relative_path(path: &Path) -> Result<()> {
 fn safe_path(root: &Path, relative_path: &str) -> Result<PathBuf> {
     let relative = Path::new(relative_path);
     validate_relative_path(relative)?;
-    Ok(root.join(relative))
+    let canonical_root = fs::canonicalize(root)?;
+    let candidate = canonical_root.join(relative);
+    let resolved = if candidate.exists() {
+        fs::canonicalize(&candidate)?
+    } else {
+        let parent = candidate
+            .parent()
+            .ok_or_else(|| BaseViewError::InvalidPath(relative_path.to_owned()))?;
+        let canonical_parent = fs::canonicalize(parent)?;
+        canonical_parent.join(
+            candidate
+                .file_name()
+                .ok_or_else(|| BaseViewError::InvalidPath(relative_path.to_owned()))?,
+        )
+    };
+    if !resolved.starts_with(&canonical_root) {
+        return Err(BaseViewError::InvalidPath(relative_path.to_owned()));
+    }
+    Ok(resolved)
+}
+
+fn csv_safe(value: &str) -> String {
+    if matches!(value.as_bytes().first(), Some(b'=' | b'+' | b'-' | b'@')) {
+        format!("'{}", value)
+    } else {
+        value.to_owned()
+    }
+}
+
+fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| BaseViewError::InvalidPath(path.display().to_string()))?;
+    fs::create_dir_all(parent)?;
+    let suffix = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or_default();
+    let name = path
+        .file_name()
+        .ok_or_else(|| BaseViewError::InvalidPath(path.display().to_string()))?
+        .to_string_lossy();
+    let temporary = parent.join(format!(".{name}.tmp-{suffix}"));
+    fs::write(&temporary, bytes)?;
+    if let Err(error) = fs::rename(&temporary, path) {
+        let _ = fs::remove_file(&temporary);
+        return Err(error.into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

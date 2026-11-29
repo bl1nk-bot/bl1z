@@ -95,6 +95,23 @@ fn renders_table_and_writes_through_backend() {
 }
 
 #[test]
+fn table_csv_neutralizes_formula_values() {
+    let mut backend = backend();
+    backend
+        .documents
+        .get_mut("notes/a.md")
+        .unwrap()
+        .properties
+        .insert(
+            "status".into(),
+            Value::String("=HYPERLINK(\"https://example.com\")".into()),
+        );
+    let view = BaseView::new(backend, definition(ViewKind::Table));
+    let csv = view.table_csv().unwrap();
+    assert!(csv.contains("'=HYPERLINK"));
+}
+
+#[test]
 fn renders_all_editor_view_shapes() {
     let list = BaseView::new(backend(), definition(ViewKind::List))
         .list()
@@ -125,13 +142,13 @@ fn renders_all_editor_view_shapes() {
 
 #[test]
 fn rejects_wrong_view_kind_and_files_outside_definition() {
-    let view = BaseView::new(backend(), definition(ViewKind::List));
+    let mut view = BaseView::new(backend(), definition(ViewKind::List));
     assert!(matches!(
         view.table(),
         Err(ViewError::WrongViewType("table"))
     ));
     assert!(matches!(
-        view.backend().read_document("notes/missing.md"),
-        Err(message) if message.contains("missing document")
+        view.edit_content("notes/missing.md", "content".into()),
+        Err(ViewError::FileNotInView(path)) if path == "notes/missing.md"
     ));
 }

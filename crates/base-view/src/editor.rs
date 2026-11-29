@@ -7,19 +7,19 @@ pub type Properties = BTreeMap<String, Value>;
 
 #[derive(Debug, Error)]
 pub enum ViewError {
-    #[error("editor backend error: {0}")]
+    #[error("เกิดข้อผิดพลาดใน backend ของ editor: {0}")]
     Backend(String),
 
-    #[error("view `{0}` has the wrong view type")]
+    #[error("view `{0}` มีชนิดไม่ถูกต้อง")]
     WrongViewType(&'static str),
 
-    #[error("file `{0}` is not part of this view")]
+    #[error("ไฟล์ `{0}` ไม่ได้อยู่ใน view นี้")]
     FileNotInView(String),
 
-    #[error("CSV error: {0}")]
+    #[error("เกิดข้อผิดพลาด CSV: {0}")]
     Csv(#[from] csv::Error),
 
-    #[error("CSV output is not valid UTF-8")]
+    #[error("ผลลัพธ์ CSV ไม่ใช่ UTF-8 ที่ถูกต้อง")]
     CsvUtf8,
 }
 
@@ -262,7 +262,7 @@ impl<B: EditorBackend> BaseView<B> {
 
         let mut header = vec!["file".to_owned()];
         header.extend(table.columns.iter().cloned());
-        writer.write_record(header)?;
+        writer.write_record(header.iter().map(|value| csv_safe(value)))?;
 
         for row in table.rows {
             let mut values = vec![row.path];
@@ -272,7 +272,7 @@ impl<B: EditorBackend> BaseView<B> {
                     .map(value_to_string)
                     .unwrap_or_default()
             }));
-            writer.write_record(values)?;
+            writer.write_record(values.iter().map(|value| csv_safe(value)))?;
         }
 
         let bytes = writer
@@ -463,5 +463,13 @@ fn value_to_string(value: &Value) -> String {
             .unwrap_or_default()
             .trim()
             .to_owned(),
+    }
+}
+
+fn csv_safe(value: &str) -> String {
+    if matches!(value.as_bytes().first(), Some(b'=' | b'+' | b'-' | b'@')) {
+        format!("'{}", value)
+    } else {
+        value.to_owned()
     }
 }

@@ -96,9 +96,12 @@ fn renders_all_view_kinds_from_latest_records() {
     .unwrap();
     base.set_view(view("feed", ViewKind::Feed)).unwrap();
 
-    assert!(
-        matches!(base.render("list").unwrap(), RenderedView::List { items } if items == ["Alpha", "Beta"])
-    );
+    assert!(matches!(
+        base.render("list").unwrap(),
+        RenderedView::List { items }
+            if items.iter().map(|item| item.title.as_str()).collect::<Vec<_>>() == ["Alpha", "Beta"]
+                && items[0].path == "Projects/Alpha.md"
+    ));
     assert!(
         matches!(base.render("cards").unwrap(), RenderedView::Card { cards } if cards.len() == 2)
     );
@@ -128,4 +131,62 @@ fn rejects_missing_views_and_unsafe_paths() {
         base.set_files(["../secret.md"]),
         Err(BaseViewError::InvalidPath(_))
     ));
+}
+
+#[test]
+fn preserves_body_and_parses_crlf_frontmatter() {
+    let root = test_vault();
+    fs::write(
+        root.join("Projects/Alpha.md"),
+        "---\r\ntitle: Alpha\r\n---\r\n\r\nBody\n",
+    )
+    .unwrap();
+    let mut base = BaseView::open(&root, "project.base.json").unwrap();
+    base.set_files(["Projects/Alpha.md"]).unwrap();
+    assert_eq!(
+        base.read_record("Projects/Alpha.md").unwrap().content,
+        "\r\nBody\n"
+    );
+    base.set_content("Projects/Alpha.md", "\n\nBody\n").unwrap();
+    assert!(fs::read_to_string(root.join("Projects/Alpha.md"))
+        .unwrap()
+        .ends_with("---\n\n\nBody\n"));
+}
+
+#[test]
+fn malformed_delimiter_and_non_string_key_are_not_silently_accepted() {
+    let root = test_vault();
+    fs::write(
+        root.join("Projects/Alpha.md"),
+        "---\ntitle: Alpha\n---not-a-delimiter\nBody\n",
+    )
+    .unwrap();
+    let mut base = BaseView::open(&root, "project.base.json").unwrap();
+    base.set_files(["Projects/Alpha.md"]).unwrap();
+    let record = base.read_record("Projects/Alpha.md").unwrap();
+    assert!(record.properties.is_empty());
+    assert!(record.content.starts_with("---\n"));
+
+    fs::write(root.join("Projects/Alpha.md"), "---\n1: value\n---\nBody\n").unwrap();
+    assert!(matches!(
+        base.read_record("Projects/Alpha.md"),
+        Err(BaseViewError::InvalidPath(message)) if message.contains("keys")
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn rejects_symlink_escape() {
+    use std::os::unix::fs::symlink;
+    let root = test_vault();
+    let outside = root.parent().unwrap().join("base-view-outside.md");
+    fs::write(&outside, "outside").unwrap();
+    symlink(&outside, root.join("Projects/link.md")).unwrap();
+    let mut base = BaseView::open(&root, "project.base.json").unwrap();
+    base.set_files(["Projects/link.md"]).unwrap();
+    assert!(matches!(
+        base.read_record("Projects/link.md"),
+        Err(BaseViewError::InvalidPath(_))
+    ));
+    let _ = fs::remove_file(outside);
 }

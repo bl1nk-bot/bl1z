@@ -1,61 +1,11 @@
+use base_view::{BaseView, Record, View, ViewKind};
 use eframe::egui;
-use serde::{Deserialize, Serialize};
-use serde_yaml::{Mapping, Value};
-use std::{
-    collections::BTreeMap,
-    fs,
-    path::{Component, Path, PathBuf},
-};
-
-type Properties = BTreeMap<String, Value>;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum ViewKind {
-    Table,
-    List,
-    Card,
-    #[serde(rename = "kanban")]
-    Kanban,
-    Dashboard,
-    Feed,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct View {
-    /// ชื่อที่แสดงในแถบเลือก view ไม่จำเป็นต้องตรงกับชื่อไฟล์ Base
-    name: String,
-    kind: ViewKind,
-
-    #[serde(default)]
-    columns: Vec<String>,
-
-    #[serde(default)]
-    group_by: Option<String>,
-
-    #[serde(default)]
-    title_property: Option<String>,
-}
-
-#[derive(Debug, Default, Serialize, Deserialize)]
-struct BaseConfig {
-    #[serde(default)]
-    files: Vec<String>,
-
-    #[serde(default)]
-    views: Vec<View>,
-}
-
-#[derive(Debug, Clone)]
-struct Record {
-    path: String,
-    properties: Properties,
-    content: String,
-}
+use serde_yaml::Value;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 struct BaseViewApp {
-    root: PathBuf,
-    config: BaseConfig,
+    base: BaseView,
     records: Vec<Record>,
     active_view: usize,
     selected_record: Option<usize>,
@@ -65,23 +15,9 @@ struct BaseViewApp {
 
 impl BaseViewApp {
     fn open(root: PathBuf, config_relative_path: PathBuf) -> Result<Self, String> {
-        validate_relative_path(&config_relative_path)?;
-
-        let config_path = root.join(config_relative_path);
-        let config = if config_path.exists() {
-            let bytes = fs::read(&config_path).map_err(|e| e.to_string())?;
-            serde_json_compat(&bytes)?
-        } else {
-            BaseConfig::default()
-        };
-
-        for file in &config.files {
-            validate_relative_path(Path::new(file))?;
-        }
-
+        let base = BaseView::open(root, config_relative_path).map_err(|error| error.to_string())?;
         let mut app = Self {
-            root,
-            config,
+            base,
             records: Vec::new(),
             active_view: 0,
             selected_record: None,
@@ -94,107 +30,63 @@ impl BaseViewApp {
 
     fn reload(&mut self) -> Result<(), String> {
         self.records = self
-            .config
-            .files
-            .iter()
-            .map(|relative| {
-                let path = safe_path(&self.root, relative)?;
-                let source = fs::read_to_string(path).map_err(|e| e.to_string())?;
-                parse_markdown(relative.clone(), &source)
-            })
-            .collect::<Result<Vec<_>, String>>()?;
+            .base
+            .load_records()
+            .map_err(|error| error.to_string())?;
         self.status = "โหลดข้อมูลจากไฟล์แล้ว".into();
         Ok(())
     }
 
-    /// แก้ property และบันทึก frontmatter ลงไฟล์จริงทันที
     fn set_property(
         &mut self,
         record_index: usize,
         key: String,
         raw_value: &str,
     ) -> Result<(), String> {
+        let path = self
+            .records
+            .get(record_index)
+            .ok_or_else(|| "ไม่พบไฟล์ที่เลือก".to_owned())?
+            .path
+            .clone();
         let parsed = serde_yaml::from_str::<Value>(raw_value)
             .unwrap_or_else(|_| Value::String(raw_value.to_owned()));
-
-        let record = self
-            .records
-            .get_mut(record_index)
-            .ok_or_else(|| "ไม่พบไฟล์ที่เลือก".to_owned())?;
-
-        record.properties.insert(key, parsed);
-        self.write_record(record_index)?;
-        Ok(())
+        self.base
+            .set_property(&path, &key, parsed)
+            .map_err(|error| error.to_string())?;
+        self.reload()
     }
 
     fn remove_property(&mut self, record_index: usize, key: &str) -> Result<(), String> {
-        let record = self
-            .records
-            .get_mut(record_index)
-            .ok_or_else(|| "ไม่พบไฟล์ที่เลือก".to_owned())?;
-
-        record.properties.remove(key);
-        self.write_record(record_index)
-    }
-
-    /// แก้เนื้อหา Markdown แล้วเขียนกลับลงไฟล์จริงทันที
-    fn set_content(&mut self, record_index: usize, content: String) -> Result<(), String> {
-        let record = self
-            .records
-            .get_mut(record_index)
-            .ok_or_else(|| "ไม่พบไฟล์ที่เลือก".to_owned())?;
-
-        record.content = content;
-        self.write_record(record_index)
-    }
-
-    fn write_record(&mut self, record_index: usize) -> Result<(), String> {
-        let record = self
+        let path = self
             .records
             .get(record_index)
-            .ok_or_else(|| "ไม่พบไฟล์ที่เลือก".to_owned())?;
+            .ok_or_else(|| "ไม่พบไฟล์ที่เลือก".to_owned())?
+            .path
+            .clone();
+        self.base
+            .remove_property(&path, key)
+            .map_err(|error| error.to_string())?;
+        self.reload()
+    }
 
-        let mut mapping = Mapping::new();
-        for (key, value) in &record.properties {
-            mapping.insert(Value::String(key.clone()), value.clone());
-        }
-
-        let yaml = serde_yaml::to_string(&Value::Mapping(mapping)).map_err(|e| e.to_string())?;
-
-        let body = record.content.trim_start_matches('\n');
-        let output = format!("---\n{yaml}---\n{body}");
-        let path = safe_path(&self.root, &record.path)?;
-
-        fs::write(path, output).map_err(|e| e.to_string())?;
-        self.status = format!("บันทึก {} แล้ว", record.path);
-        Ok(())
+    fn set_content(&mut self, record_index: usize, content: String) -> Result<(), String> {
+        let path = self
+            .records
+            .get(record_index)
+            .ok_or_else(|| "ไม่พบไฟล์ที่เลือก".to_owned())?
+            .path
+            .clone();
+        self.base
+            .set_content(&path, content)
+            .map_err(|error| error.to_string())?;
+        self.reload()
     }
 
     fn export_csv(&self, view: &View) -> Result<String, String> {
-        let columns = view_columns(view, &self.records);
-        let mut writer = csv::Writer::from_writer(Vec::new());
-
-        let mut header = vec!["file".to_owned()];
-        header.extend(columns.iter().cloned());
-        writer.write_record(header).map_err(|e| e.to_string())?;
-
-        for record in &self.records {
-            let mut row = vec![record.path.clone()];
-            row.extend(columns.iter().map(|column| {
-                record
-                    .properties
-                    .get(column)
-                    .map(value_to_string)
-                    .unwrap_or_default()
-            }));
-            writer.write_record(row).map_err(|e| e.to_string())?;
-        }
-
-        let bytes = writer
-            .into_inner()
-            .map_err(|e| e.into_error().to_string())?;
-
-        String::from_utf8(bytes).map_err(|e| e.to_string())
+        self.base
+            .export_table_csv(&view.name)
+            .map_err(|error| error.to_string())
     }
 
     fn show_table(&mut self, ui: &mut egui::Ui, view: &View) {
@@ -208,7 +100,15 @@ impl BaseViewApp {
             }
         }
 
-        let columns = view_columns(view, &self.records);
+        let columns = if view.columns.is_empty() {
+            let mut columns = std::collections::BTreeSet::new();
+            for record in &self.records {
+                columns.extend(record.properties.keys().cloned());
+            }
+            columns.into_iter().collect()
+        } else {
+            view.columns.clone()
+        };
         let mut edits: Vec<(usize, String, String)> = Vec::new();
 
         egui::ScrollArea::both().show(ui, |ui| {
@@ -232,14 +132,12 @@ impl BaseViewApp {
                         {
                             self.selected_record = Some(record_index);
                         }
-
                         for column in &columns {
                             let mut text = record
                                 .properties
                                 .get(column)
                                 .map(value_to_string)
                                 .unwrap_or_default();
-
                             if ui
                                 .add(egui::TextEdit::singleline(&mut text).desired_width(130.0))
                                 .changed()
@@ -252,7 +150,6 @@ impl BaseViewApp {
                 });
         });
 
-        // เขียนหลังจบการวนอ่าน records เพื่อหลีกเลี่ยง mutable/immutable borrow ชนกัน
         for (record_index, key, value) in edits {
             if let Err(error) = self.set_property(record_index, key, &value) {
                 self.status = error;
@@ -273,8 +170,15 @@ impl BaseViewApp {
     }
 
     fn show_cards(&mut self, ui: &mut egui::Ui, view: &View) {
-        let columns = view_columns(view, &self.records);
-
+        let columns = if view.columns.is_empty() {
+            let mut columns = std::collections::BTreeSet::new();
+            for record in &self.records {
+                columns.extend(record.properties.keys().cloned());
+            }
+            columns.into_iter().collect()
+        } else {
+            view.columns.clone()
+        };
         egui::ScrollArea::vertical().show(ui, |ui| {
             for (index, record) in self.records.iter().enumerate() {
                 egui::Frame::group(ui.style()).show(ui, |ui| {
@@ -287,7 +191,6 @@ impl BaseViewApp {
                     {
                         self.selected_record = Some(index);
                     }
-
                     ui.small(&record.path);
                     for key in &columns {
                         if let Some(value) = record.properties.get(key) {
@@ -303,17 +206,15 @@ impl BaseViewApp {
     fn show_kanban(&mut self, ui: &mut egui::Ui, view: &View) {
         let group_by = view.group_by.as_deref().unwrap_or("status");
         let mut groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-
         for (index, record) in self.records.iter().enumerate() {
             let group = record
                 .properties
                 .get(group_by)
                 .map(value_to_string)
-                .filter(|s| !s.is_empty())
+                .filter(|value| !value.is_empty())
                 .unwrap_or_else(|| "ไม่ระบุ".into());
             groups.entry(group).or_default().push(index);
         }
-
         egui::ScrollArea::horizontal().show(ui, |ui| {
             ui.horizontal_top(|ui| {
                 for (group, indexes) in groups {
@@ -321,7 +222,6 @@ impl BaseViewApp {
                         ui.set_min_width(210.0);
                         ui.heading(group);
                         ui.separator();
-
                         for index in indexes {
                             let record = &self.records[index];
                             if ui
@@ -343,23 +243,19 @@ impl BaseViewApp {
 
     fn show_dashboard(&self, ui: &mut egui::Ui, view: &View) {
         ui.heading(format!("ทั้งหมด {} รายการ", self.records.len()));
-
         if let Some(property) = &view.group_by {
             let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-
             for record in &self.records {
                 let value = record
                     .properties
                     .get(property)
                     .map(value_to_string)
-                    .filter(|s| !s.is_empty())
+                    .filter(|value| !value.is_empty())
                     .unwrap_or_else(|| "ไม่ระบุ".into());
                 *counts.entry(value).or_default() += 1;
             }
-
             ui.label(format!("สรุปตาม property: {property}"));
             ui.separator();
-
             for (value, count) in counts {
                 ui.horizontal(|ui| {
                     ui.label(value);
@@ -376,7 +272,6 @@ impl BaseViewApp {
 
     fn show_feed(&mut self, ui: &mut egui::Ui, view: &View) {
         let mut content_edits = Vec::new();
-
         egui::ScrollArea::vertical().show(ui, |ui| {
             for (index, record) in self.records.iter().enumerate() {
                 egui::Frame::group(ui.style()).show(ui, |ui| {
@@ -389,10 +284,8 @@ impl BaseViewApp {
                     {
                         self.selected_record = Some(index);
                     }
-
                     ui.small(&record.path);
                     let mut content = record.content.clone();
-
                     if ui
                         .add(
                             egui::TextEdit::multiline(&mut content)
@@ -407,7 +300,6 @@ impl BaseViewApp {
                 ui.add_space(8.0);
             }
         });
-
         for (index, content) in content_edits {
             if let Err(error) = self.set_content(index, content) {
                 self.status = error;
@@ -420,25 +312,20 @@ impl BaseViewApp {
             ui.label("เลือกแถว การ์ด หรือรายการ เพื่อแก้ property");
             return;
         };
-
         let Some(record) = self.records.get(index) else {
             self.selected_record = None;
             return;
         };
-
         ui.heading("แก้ไขไฟล์จริง");
         ui.small(&record.path);
         ui.separator();
-
         let properties: Vec<(String, String)> = record
             .properties
             .iter()
             .map(|(key, value)| (key.clone(), value_to_string(value)))
             .collect();
-
         let mut edits = Vec::new();
         let mut remove = None;
-
         for (key, mut text) in properties {
             ui.horizontal(|ui| {
                 ui.label(&key);
@@ -453,19 +340,16 @@ impl BaseViewApp {
                 }
             });
         }
-
         for (key, value) in edits {
             if let Err(error) = self.set_property(index, key, &value) {
                 self.status = error;
             }
         }
-
         if let Some(key) = remove {
             if let Err(error) = self.remove_property(index, &key) {
                 self.status = error;
             }
         }
-
         ui.separator();
         ui.horizontal(|ui| {
             ui.text_edit_singleline(&mut self.new_property);
@@ -486,41 +370,36 @@ impl eframe::App for BaseViewApp {
         egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("base-view");
-
-                if !self.config.views.is_empty() {
-                    self.active_view = self.active_view.min(self.config.views.len() - 1);
-
+                let views = self.base.config().views.clone();
+                if !views.is_empty() {
+                    self.active_view = self.active_view.min(views.len() - 1);
                     egui::ComboBox::from_id_salt("view_picker")
-                        .selected_text(&self.config.views[self.active_view].name)
+                        .selected_text(&views[self.active_view].name)
                         .show_ui(ui, |ui| {
-                            for (index, view) in self.config.views.iter().enumerate() {
+                            for (index, view) in views.iter().enumerate() {
                                 ui.selectable_value(&mut self.active_view, index, &view.name);
                             }
                         });
                 } else {
                     ui.label("ยังไม่มี view ในไฟล์ Base");
                 }
-
                 if ui.button("โหลดไฟล์ใหม่").clicked() {
                     if let Err(error) = self.reload() {
                         self.status = error;
                     }
                 }
-
                 ui.separator();
                 ui.label(&self.status);
             });
         });
-
-        if let Some(view) = self.config.views.get(self.active_view).cloned() {
+        let view = self.base.config().views.get(self.active_view).cloned();
+        if let Some(view) = view {
             egui::SidePanel::right("inspector")
                 .default_width(320.0)
                 .show(ctx, |ui| self.show_inspector(ui));
-
             egui::CentralPanel::default().show(ctx, |ui| {
                 ui.heading(&view.name);
                 ui.separator();
-
                 match view.kind {
                     ViewKind::Table => self.show_table(ui, &view),
                     ViewKind::List => self.show_list(ui, &view),
@@ -543,10 +422,13 @@ fn main() -> eframe::Result<()> {
     let mut args = std::env::args().skip(1);
     let root = args.next().unwrap_or_else(|| ".".into());
     let base_file = args.next().unwrap_or_else(|| "project.base.json".into());
-
-    let app = BaseViewApp::open(PathBuf::from(root), PathBuf::from(base_file))
-        .unwrap_or_else(|error| panic!("เปิด Base ไม่สำเร็จ: {error}"));
-
+    let app = match BaseViewApp::open(PathBuf::from(root), PathBuf::from(base_file)) {
+        Ok(app) => app,
+        Err(error) => {
+            eprintln!("เปิด Base ไม่สำเร็จ: {error}");
+            return Ok(());
+        }
+    };
     eframe::run_native(
         "base-view",
         eframe::NativeOptions::default(),
@@ -554,66 +436,16 @@ fn main() -> eframe::Result<()> {
     )
 }
 
-fn serde_json_compat(bytes: &[u8]) -> Result<BaseConfig, String> {
-    // ไฟล์ config ใช้ JSON เพื่อให้แก้ไขง่ายและไม่ต้องผูกกับชื่อ view
-    serde_json::from_slice(bytes).map_err(|e| e.to_string())
-}
-
-fn parse_markdown(path: String, source: &str) -> Result<Record, String> {
-    if let Some(rest) = source.strip_prefix("---\n") {
-        if let Some((yaml, body)) = rest.split_once("\n---") {
-            let parsed: Value = serde_yaml::from_str(yaml).map_err(|e| e.to_string())?;
-
-            let properties = match parsed {
-                Value::Mapping(mapping) => mapping
-                    .into_iter()
-                    .filter_map(|(key, value)| match key {
-                        Value::String(key) => Some((key, value)),
-                        _ => None,
-                    })
-                    .collect(),
-                Value::Null => Properties::new(),
-                _ => return Err(format!("frontmatter ของ {path} ต้องเป็น YAML mapping")),
-            };
-
-            return Ok(Record {
-                path,
-                properties,
-                content: body.strip_prefix('\n').unwrap_or(body).to_owned(),
-            });
-        }
-    }
-
-    Ok(Record {
-        path,
-        properties: Properties::new(),
-        content: source.to_owned(),
-    })
-}
-
-fn view_columns(view: &View, records: &[Record]) -> Vec<String> {
-    if !view.columns.is_empty() {
-        return view.columns.clone();
-    }
-
-    let mut columns = std::collections::BTreeSet::new();
-    for record in records {
-        columns.extend(record.properties.keys().cloned());
-    }
-    columns.into_iter().collect()
-}
-
 fn record_title(record: &Record, view: &View) -> String {
-    if let Some(key) = &view.title_property {
-        if let Some(value) = record.properties.get(key) {
+    if let Some(property) = &view.title_property {
+        if let Some(value) = record.properties.get(property) {
             let title = value_to_string(value);
             if !title.is_empty() {
                 return title;
             }
         }
     }
-
-    Path::new(&record.path)
+    std::path::Path::new(&record.path)
         .file_stem()
         .and_then(|name| name.to_str())
         .unwrap_or(&record.path)
@@ -629,23 +461,4 @@ fn value_to_string(value: &Value) -> String {
             .trim()
             .to_owned(),
     }
-}
-
-fn validate_relative_path(path: &Path) -> Result<(), String> {
-    if path.as_os_str().is_empty()
-        || path
-            .components()
-            .any(|component| !matches!(component, Component::Normal(_) | Component::CurDir))
-    {
-        return Err(format!(
-            "path ต้องเป็น relative path ที่ปลอดภัย: {}",
-            path.display()
-        ));
-    }
-    Ok(())
-}
-
-fn safe_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
-    validate_relative_path(Path::new(relative))?;
-    Ok(root.join(relative))
 }
