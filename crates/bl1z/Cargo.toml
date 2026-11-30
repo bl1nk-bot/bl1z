@@ -1,0 +1,48 @@
+[package]
+name = "bl1z"
+version = "0.2.16"
+edition = "2024"
+rust-version = "1.90.0"
+authors = ["bl1z Team"]
+description = "A high-performance, extensible formula evaluation engine for Rust"
+license = "MIT OR Apache-2.0"
+keywords = ["formula", "expression", "evaluation", "parser", "calculator"]
+categories = ["parsing", "mathematics", "data-structures"]
+repository = "https://github.com/bl1nk-bot/bl1z"
+documentation = "https://docs.rs/bl1z"
+readme = "README.md"
+exclude = [
+    ".github/",
+    "docs/",
+    "*.md",
+    "!README.md",
+]
+
+[features]
+default = ["serialization"]
+serialization = ["dep:serde", "dep:serde_json", "jiff/serde"]
+
+[dependencies]
+jiff = "0.2"
+rand = "0.10"
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
+unicode-width = "0.2"
+
+[dev-dependencies]
+criterion = { version = "0.8", features = ["html_reports"] }
+insta = "1.34"
+pretty_assertions = "1.4"
+
+[[bench]]
+name = "evaluation"
+harness = false
+
+[[bin]]
+name = "bl1z"
+path = "src/main.rs"
+required-features = ["serialization"]
+
+[[example]]
+name = "plugin_json"
+required-features = ["serialization"]

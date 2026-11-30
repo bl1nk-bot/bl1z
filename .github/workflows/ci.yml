@@ -159,16 +159,16 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Run clippy
-        run: cargo clippy --all-targets --all-features -- -D warnings
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
       - name: Run tests
-        run: cargo test --verbose
+        run: cargo test --workspace --verbose
 
       - name: Run doc tests
-        run: cargo test --doc
+        run: cargo test --workspace --doc
 
       - name: Generate documentation
-        run: cargo doc --no-deps --document-private-items
+        run: cargo doc --workspace --no-deps --document-private-items
 
   # Test examples separately for better visibility
   examples:
@@ -184,9 +184,9 @@ jobs:
       - name: Cache dependencies
         uses: Swatinem/rust-cache@v2
       - name: Test basic example
-        run: cargo run --example basic
+        run: cargo run -p bl1z --example basic
       - name: Test advanced example
-        run: cargo run --example advanced
+        run: cargo run -p bl1z --example advanced
 
   # Test snapshot updates (only on main branch)
   snapshots:
@@ -203,7 +203,7 @@ jobs:
       - name: Cache dependencies
         uses: Swatinem/rust-cache@v2
       - name: Test and update snapshots
-        run: cargo test --test error_snapshots
+        run: cargo test -p bl1z --test error_snapshots
         env:
           INSTA_UPDATE: 1
 
@@ -289,17 +289,29 @@ jobs:
           toolchain: stable
 
       - name: Build documentation
-        run: cargo doc --release --all-features --no-deps
+        run: cargo doc --workspace --release --all-features --no-deps
 
       - name: Get Version
         id: get_version
-        run: echo "version=$(grep -m1 '^version = ' Cargo.toml | cut -d '\"' -f2)" >> $GITHUB_OUTPUT
+        run: echo "version=$(sed -n 's/^version = \"\([^\"]*\)\"/\1/p' crates/bl1z/Cargo.toml | head -n 1)" >> "$GITHUB_OUTPUT"
 
       - name: Publish to crates.io
         if: github.ref == 'refs/heads/main'
-        uses: rust-lang/crate-publish@v2
         env:
           CRATES_IO_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
+        run: |
+          set +e
+          output=$(cargo publish -p bl1z --token "$CRATES_IO_TOKEN" 2>&1)
+          status=$?
+          set -e
+          echo "$output"
+          if [ "$status" -ne 0 ]; then
+            if echo "$output" | grep -Eqi 'already (exists|uploaded)'; then
+              echo "Version already published to crates.io. Continuing."
+            else
+              exit "$status"
+            fi
+          fi
 
       - name: Create Release
         env:

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Workspace tooling**: Updated CI, installation, contributor commands and documentation for the four-crate workspace (`bl1z`, `base-rs`, `base-view`, and `markdown-editor`).
+- **Publishing**: Release automation now reads the version from `crates/bl1z/Cargo.toml` and publishes only `bl1z` with `cargo publish -p bl1z`.
+- **Source archives**: `just package` now creates a tracked-only `git archive` tarball instead of archiving the working tree.
+
 ## [0.2.16] - 2026-08-05
 
 ### Added

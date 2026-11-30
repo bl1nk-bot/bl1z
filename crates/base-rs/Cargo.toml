@@ -1,0 +1,11 @@
+[package]
+name = "base-rs"
+version = "0.1.0"
+edition = "2021"
+description = "Rust implementation of the Base expression functions"
+
+[dependencies]
+bl1z = { version = "0.2.16", path = "../bl1z" }
+chrono = "0.4.31"
+regex = "1"
+thiserror = "1"

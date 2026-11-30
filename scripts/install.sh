@@ -12,6 +12,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ROOT="${PREFIX:-$HOME/.cargo}"
-echo "📦 Installing bl1z CLI into ${ROOT}/bin ..."
-cargo install --path . --root "$ROOT" --force
+echo "📦 Installing bl1z CLI from crates/bl1z into ${ROOT}/bin ..."
+cargo install --path crates/bl1z --root "$ROOT" --force
 echo "✅ Done. Run: ${ROOT}/bin/bl1z --version"
