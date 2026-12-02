@@ -786,3 +786,154 @@ fn rewrite_preserves_existing_unix_permissions() {
         0o640
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn write_rejects_non_utf8_basename_before_creating_any_file() {
+    use std::os::unix::ffi::OsStringExt;
+    let root = temp_vault("write-non-utf8-basename");
+    let mut bytes = b"notes/bad".to_vec();
+    bytes.push(0xff);
+    bytes.extend_from_slice(b".md");
+    let path = std::path::PathBuf::from(std::ffi::OsString::from_vec(bytes));
+    let document = mylist_core::Document {
+        path: path.clone(),
+        filename: "bad.md".into(),
+        body: "body\n".into(),
+        frontmatter: Default::default(),
+        links: Vec::new(),
+    };
+    let error = DocumentStore::new(&root).write(&document).unwrap_err();
+    assert!(matches!(error, DocumentStoreError::UnsafePath { .. }));
+    assert!(!root.join("notes").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn rename_rejects_internal_symlink_instead_of_moving_target() {
+    use std::os::unix::fs::symlink;
+    let root = temp_vault("rename-internal-symlink");
+    write_document(&root, "target.md", "target\n");
+    symlink(root.join("target.md"), root.join("link.md")).unwrap();
+    let error = DocumentStore::new(&root)
+        .rename(Path::new("link.md"), Path::new("new.md"))
+        .unwrap_err();
+    assert!(matches!(error, DocumentStoreError::UnsafePath { .. }));
+    assert!(root.join("link.md").is_symlink());
+    assert!(root.join("target.md").exists());
+    assert!(!root.join("new.md").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn trash_rejects_internal_symlink_instead_of_moving_target() {
+    use std::os::unix::fs::symlink;
+    let root = temp_vault("trash-internal-symlink");
+    write_document(&root, "target.md", "target\n");
+    symlink(root.join("target.md"), root.join("link.md")).unwrap();
+    let error = DocumentStore::new(&root)
+        .trash(Path::new("link.md"))
+        .unwrap_err();
+    assert!(matches!(error, DocumentStoreError::UnsafePath { .. }));
+    assert!(root.join("link.md").is_symlink());
+    assert!(root.join("target.md").exists());
+}
+
+#[test]
+fn rename_does_not_recreate_source_when_source_contains_self_link() {
+    let root = temp_vault("rename-self-link");
+    write_document(&root, "old.md", "[[old]]\n");
+    DocumentStore::new(&root)
+        .rename(Path::new("old.md"), Path::new("new.md"))
+        .unwrap();
+    assert!(!root.join("old.md").exists());
+    assert_eq!(
+        fs::read_to_string(root.join("new.md")).unwrap(),
+        "[[old]]\n"
+    );
+}
+
+#[test]
+fn parse_links_ignores_multiline_fenced_code_blocks() {
+    let root = temp_vault("links-fenced");
+    write_document(&root, "notes/a.md", "```\n[[ignored]]\n```\n[[kept]]\n");
+    let document = DocumentStore::new(&root)
+        .read(Path::new("notes/a.md"))
+        .unwrap();
+    assert_eq!(
+        document
+            .links
+            .iter()
+            .map(|link| link.target.as_str())
+            .collect::<Vec<_>>(),
+        ["kept"]
+    );
+}
+
+#[test]
+fn rename_does_not_rewrite_links_inside_variable_length_code_spans() {
+    let root = temp_vault("links-code-run");
+    write_document(&root, "old.md", "old\n");
+    write_document(&root, "index.md", "``[old](old.md)``\n[shown](old.md)\n");
+    DocumentStore::new(&root)
+        .rename(Path::new("old.md"), Path::new("new.md"))
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(root.join("index.md")).unwrap(),
+        "``[old](old.md)``\n[shown](new.md)\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn basename_matching_ignores_directory_symlinks_and_cycles() {
+    use std::os::unix::fs::symlink;
+    let root = temp_vault("basename-symlink-cycle");
+    let outside = temp_vault("basename-symlink-cycle-outside");
+    write_document(&root, "old.md", "old\n");
+    write_document(&root, "index.md", "[[old]]\n");
+    write_document(&outside, "old.md", "outside\n");
+    symlink(&outside, root.join("linked")).unwrap();
+    symlink(&root, root.join("cycle")).unwrap();
+    DocumentStore::new(&root)
+        .rename(Path::new("old.md"), Path::new("new.md"))
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(root.join("index.md")).unwrap(),
+        "[[new]]\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn restore_rejects_directory_payload_as_non_regular_file() {
+    let root = temp_vault("restore-directory-payload");
+    write_document(&root, "original.md", "original\n");
+    let store = DocumentStore::new(&root);
+    let entry = store.trash(Path::new("original.md")).unwrap();
+    fs::remove_file(entry.join("payload")).unwrap();
+    fs::create_dir(entry.join("payload")).unwrap();
+    let error = store.restore(&entry).unwrap_err();
+    assert!(matches!(error, DocumentStoreError::UnsafePath { .. }));
+    assert!(entry.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn restore_rejects_symlink_payload_without_touching_target() {
+    use std::os::unix::fs::symlink;
+    let root = temp_vault("restore-symlink-payload");
+    let outside = temp_vault("restore-symlink-payload-outside");
+    write_document(&root, "original.md", "original\n");
+    write_document(&outside, "secret.md", "secret\n");
+    let store = DocumentStore::new(&root);
+    let entry = store.trash(Path::new("original.md")).unwrap();
+    fs::remove_file(entry.join("payload")).unwrap();
+    symlink(outside.join("secret.md"), entry.join("payload")).unwrap();
+    let error = store.restore(&entry).unwrap_err();
+    assert!(matches!(error, DocumentStoreError::UnsafePath { .. }));
+    assert_eq!(
+        fs::read_to_string(outside.join("secret.md")).unwrap(),
+        "secret\n"
+    );
+}

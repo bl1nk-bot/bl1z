@@ -137,6 +137,14 @@ impl DocumentStore {
 
     pub fn write(&self, document: &Document) -> Result<(), DocumentStoreError> {
         self.validate_relative_path(&document.path)?;
+        if document
+            .path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_none()
+        {
+            return Err(self.unsafe_path(&document.path, "filename is not valid UTF-8"));
+        }
         let path = self.root.join(&document.path);
         let existing_mode = match fs::symlink_metadata(&path) {
             Ok(_) => {
@@ -209,6 +217,7 @@ impl DocumentStore {
     pub fn rename(&self, from: &Path, to: &Path) -> Result<(), DocumentStoreError> {
         self.validate_relative_path(from)?;
         self.validate_relative_path(to)?;
+        self.reject_non_symlink_regular_file(from)?;
         let source = self.checked_existing_path(from)?;
         self.read(from)?;
         let destination = self.root.join(to);
@@ -233,6 +242,9 @@ impl DocumentStore {
         let documents = self.list(&SourceSpec::Vault)?.documents;
         let mut replacements = Vec::new();
         for document in documents {
+            if document.path == from {
+                continue;
+            }
             let path = self.checked_existing_path(&document.path)?;
             let raw = fs::read_to_string(&path).map_err(|source| DocumentStoreError::Io {
                 path: document.path.clone(),
@@ -240,7 +252,7 @@ impl DocumentStore {
             })?;
             let rewritten = rewrite_document_links(&raw, &document.path, from, to, &self.root)?;
             if rewritten != raw {
-                replacements.push((document.path, path, raw, rewritten));
+                replacements.push((document.path, path, rewritten));
             }
         }
         atomic_move_no_replace(&source, &destination).map_err(|source_error| {
@@ -270,9 +282,9 @@ impl DocumentStore {
 
     fn apply_replacements(
         &self,
-        replacements: &[(PathBuf, PathBuf, String, String)],
+        replacements: &[(PathBuf, PathBuf, String)],
     ) -> Result<(), DocumentStoreError> {
-        for (relative, path, _raw, rewritten) in replacements {
+        for (relative, path, rewritten) in replacements {
             let parent = path.parent().unwrap_or(&self.root);
             let temp = unique_temp_path(
                 parent,
@@ -309,6 +321,7 @@ impl DocumentStore {
 
     pub fn trash(&self, relative: &Path) -> Result<PathBuf, DocumentStoreError> {
         self.validate_relative_path(relative)?;
+        self.reject_non_symlink_regular_file(relative)?;
         let source = self.checked_existing_path(relative)?;
         if !source.is_file() {
             return Err(self.io_error(
@@ -436,7 +449,7 @@ impl DocumentStore {
         let metadata_path = canonical_entry.join("metadata.yaml");
         let payload_path = canonical_entry.join("payload");
         reject_symlink(&metadata_path, &metadata_path)?;
-        reject_symlink(&payload_path, &payload_path)?;
+        reject_regular_file(&payload_path, &payload_path)?;
         let raw = fs::read_to_string(&metadata_path)
             .map_err(|source| missing_or_io(&metadata_path, source))?;
         let metadata: serde_yaml::Value =
@@ -548,6 +561,10 @@ impl DocumentStore {
         }
         Ok(canonical)
     }
+    fn reject_non_symlink_regular_file(&self, relative: &Path) -> Result<(), DocumentStoreError> {
+        reject_regular_file(&self.root.join(relative), relative)
+    }
+
     fn checked_parent_for_create(&self, relative: &Path) -> Result<PathBuf, DocumentStoreError> {
         self.validate_relative_path(relative)?;
         let parent = self
@@ -669,6 +686,18 @@ fn reject_symlink(path: &Path, display: &Path) -> Result<(), DocumentStoreError>
         Err(source) => Err(missing_or_io(path, source)),
     }
 }
+fn reject_regular_file(path: &Path, display: &Path) -> Result<(), DocumentStoreError> {
+    match fs::symlink_metadata(path) {
+        Ok(m) if m.file_type().is_symlink() || !m.is_file() => {
+            Err(DocumentStoreError::UnsafePath {
+                path: display.to_path_buf(),
+                reason: "path must be a regular file, not a symlink or directory".into(),
+            })
+        }
+        Ok(_) => Ok(()),
+        Err(source) => Err(missing_or_io(path, source)),
+    }
+}
 fn file_mode(path: &Path) -> Option<u32> {
     #[cfg(unix)]
     {
@@ -700,7 +729,13 @@ fn atomic_move_no_replace(source: &Path, destination: &Path) -> std::io::Result<
     #[cfg(unix)]
     {
         match fs::hard_link(source, destination) {
-            Ok(()) => fs::remove_file(source),
+            Ok(()) => match fs::remove_file(source) {
+                Ok(()) => Ok(()),
+                Err(error) => {
+                    let _ = fs::remove_file(destination);
+                    Err(error)
+                }
+            },
             Err(e) => Err(e),
         }
     }
@@ -726,33 +761,52 @@ fn sync_directory(_path: &Path) -> std::io::Result<()> {
 
 fn parse_links(body: &str) -> Vec<Link> {
     let mut out = Vec::new();
+    let mut fence: Option<(u8, usize)> = None;
     for line in body.lines() {
-        if line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~") {
+        let trimmed = line.trim_start().as_bytes();
+        let marker = trimmed.first().copied();
+        let run = trimmed.iter().take_while(|&&b| Some(b) == marker).count();
+        if matches!(marker, Some(b'`' | b'~')) && run >= 3 {
+            match fence {
+                Some((kind, length)) if kind == marker.unwrap() && run >= length => fence = None,
+                None => fence = Some((marker.unwrap(), run)),
+                _ => {}
+            }
             continue;
         }
-        scan_tokens(line, |target, alias, embed| {
-            if is_internal_link(target) {
-                out.push(Link {
-                    target: target.to_owned(),
-                    alias: alias.map(str::to_owned),
-                    embed,
-                });
-            }
-        });
+        if fence.is_none() {
+            scan_tokens(line, |target, alias, embed| {
+                if is_internal_link(target) {
+                    out.push(Link {
+                        target: target.to_owned(),
+                        alias: alias.map(str::to_owned),
+                        embed,
+                    });
+                }
+            });
+        }
     }
     out
 }
 fn scan_tokens(line: &str, mut visit: impl FnMut(&str, Option<&str>, bool)) {
     let mut i = 0;
     let bytes = line.as_bytes();
-    let mut code = false;
+    let mut code_delim = 0;
     while i < line.len() {
         if bytes[i] == b'`' {
-            code = !code;
-            i += 1;
+            let start = i;
+            while i < line.len() && bytes[i] == b'`' {
+                i += 1;
+            }
+            let run = i - start;
+            if code_delim == 0 {
+                code_delim = run;
+            } else if code_delim == run {
+                code_delim = 0;
+            }
             continue;
         }
-        if code {
+        if code_delim != 0 {
             i += line[i..].chars().next().unwrap().len_utf8();
             continue;
         }
@@ -784,10 +838,10 @@ fn scan_tokens(line: &str, mut visit: impl FnMut(&str, Option<&str>, bool)) {
                 continue;
             }
         }
-        let ch = line[i..].chars().next().unwrap();
-        i += ch.len_utf8();
+        i += line[i..].chars().next().unwrap().len_utf8();
     }
 }
+
 fn is_internal_link(t: &str) -> bool {
     !t.is_empty()
         && !t.starts_with('#')
@@ -806,15 +860,21 @@ fn rewrite_document_links(
     let (prefix, body) = split_frontmatter(raw);
     let mut result = String::with_capacity(raw.len());
     result.push_str(prefix);
-    let mut fenced = false;
+    let mut fence: Option<(u8, usize)> = None;
     for line in body.split_inclusive('\n') {
-        let trim = line.trim_start();
-        if trim.starts_with("```") || trim.starts_with("~~~") {
-            fenced = !fenced;
+        let trim = line.trim_start().as_bytes();
+        let marker = trim.first().copied();
+        let run = trim.iter().take_while(|&&b| Some(b) == marker).count();
+        if matches!(marker, Some(b'`' | b'~')) && run >= 3 {
+            match fence {
+                Some((kind, length)) if kind == marker.unwrap() && run >= length => fence = None,
+                None => fence = Some((marker.unwrap(), run)),
+                _ => {}
+            }
             result.push_str(line);
             continue;
         }
-        if fenced {
+        if fence.is_some() {
             result.push_str(line);
             continue;
         }
@@ -847,21 +907,23 @@ fn split_frontmatter(raw: &str) -> (&str, &str) {
 fn rewrite_line(line: &str, document: &Path, from: &Path, to: &Path, root: &Path) -> String {
     let mut out = String::with_capacity(line.len());
     let mut i = 0;
-    let mut code = false;
+    let mut code_delim = 0;
     while i < line.len() {
-        let ch = line[i..].chars().next().unwrap();
-        if ch != '`' && !ch.is_ascii() {
-            out.push(ch);
-            i += ch.len_utf8();
-            continue;
-        }
         if line.as_bytes()[i] == b'`' {
-            code = !code;
-            out.push('`');
-            i += 1;
+            let start = i;
+            while i < line.len() && line.as_bytes()[i] == b'`' {
+                i += 1;
+            }
+            let run = i - start;
+            out.push_str(&line[start..i]);
+            if code_delim == 0 {
+                code_delim = run;
+            } else if code_delim == run {
+                code_delim = 0;
+            }
             continue;
         }
-        if code {
+        if code_delim != 0 {
             let ch = line[i..].chars().next().unwrap();
             out.push(ch);
             i += ch.len_utf8();
@@ -971,9 +1033,13 @@ fn basename_unambiguous(root: &Path, path: &Path) -> bool {
         if let Ok(es) = fs::read_dir(d) {
             for e in es.flatten() {
                 let p = e.path();
-                if p.is_dir() {
+                let Ok(metadata) = fs::symlink_metadata(&p) else {
+                    continue;
+                };
+                if metadata.is_dir() {
                     walk(&p, stem, count)
-                } else if p.extension().is_some_and(|x| x == "md")
+                } else if metadata.is_file()
+                    && p.extension().is_some_and(|x| x == "md")
                     && p.file_stem().and_then(|x| x.to_str()) == Some(stem)
                 {
                     *count += 1;
