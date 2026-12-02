@@ -241,19 +241,29 @@ impl DocumentStore {
         // a corrupt backlink must never turn a rename into a lost source document.
         let documents = self.list(&SourceSpec::Vault)?.documents;
         let mut replacements = Vec::new();
+        let mut source_replacement = None;
         for document in documents {
-            if document.path == from {
-                continue;
-            }
-            let path = self.checked_existing_path(&document.path)?;
+            let is_source = document.path == from;
+            let path = if is_source {
+                source.clone()
+            } else {
+                self.checked_existing_path(&document.path)?
+            };
             let raw = fs::read_to_string(&path).map_err(|source| DocumentStoreError::Io {
                 path: document.path.clone(),
                 source,
             })?;
             let rewritten = rewrite_document_links(&raw, &document.path, from, to, &self.root)?;
             if rewritten != raw {
-                replacements.push((document.path, path, rewritten));
+                if is_source {
+                    source_replacement = Some((to.to_path_buf(), destination.clone(), rewritten));
+                } else {
+                    replacements.push((document.path, path, rewritten));
+                }
             }
+        }
+        if let Some(replacement) = source_replacement {
+            replacements.push(replacement);
         }
         atomic_move_no_replace(&source, &destination).map_err(|source_error| {
             if source_error.kind() == std::io::ErrorKind::AlreadyExists {
@@ -925,6 +935,12 @@ fn rewrite_line(line: &str, document: &Path, from: &Path, to: &Path, root: &Path
         }
         if code_delim != 0 {
             let ch = line[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+            continue;
+        }
+        let ch = line[i..].chars().next().unwrap();
+        if !ch.is_ascii() {
             out.push(ch);
             i += ch.len_utf8();
             continue;

@@ -849,7 +849,7 @@ fn rename_does_not_recreate_source_when_source_contains_self_link() {
     assert!(!root.join("old.md").exists());
     assert_eq!(
         fs::read_to_string(root.join("new.md")).unwrap(),
-        "[[old]]\n"
+        "[[new]]\n"
     );
 }
 
