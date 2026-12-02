@@ -5,7 +5,9 @@
 
 mod document_store;
 
-pub use document_store::{Document, DocumentStore, DocumentStoreError, PropertyValue};
+pub use document_store::{
+    Dataset, Document, DocumentStore, DocumentStoreError, PropertyValue, SourceSpec,
+};
 
 /// Stable package identity used by workspace smoke checks.
 pub const PACKAGE_NAME: &str = "mylist-core";

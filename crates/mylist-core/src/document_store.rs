@@ -15,6 +15,17 @@ pub struct Document {
     pub links: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SourceSpec {
+    Vault,
+    Root(PathBuf),
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Dataset {
+    pub documents: Vec<Document>,
+}
+
 #[derive(Debug)]
 pub enum DocumentStoreError {
     Missing {
@@ -126,6 +137,42 @@ impl DocumentStore {
         })
     }
 
+    pub fn list(&self, source: &SourceSpec) -> Result<Dataset, DocumentStoreError> {
+        let relative_root = match source {
+            SourceSpec::Vault => PathBuf::new(),
+            SourceSpec::Root(path) => path.clone(),
+        };
+        self.validate_relative_path(&relative_root)?;
+
+        let canonical_root = self
+            .root
+            .canonicalize()
+            .map_err(|source| DocumentStoreError::Io {
+                path: self.root.clone(),
+                source,
+            })?;
+        let scan_root = self.root.join(&relative_root);
+        if !scan_root
+            .canonicalize()
+            .map(|path| path.starts_with(&canonical_root))
+            .unwrap_or(false)
+        {
+            return Err(DocumentStoreError::UnsafePath {
+                path: relative_root,
+                reason: "path escapes workspace root".to_owned(),
+            });
+        }
+        let mut paths = Vec::new();
+        collect_markdown_paths(&scan_root, &relative_root, &canonical_root, &mut paths)?;
+        paths.sort();
+
+        paths
+            .into_iter()
+            .map(|path| self.read(&path))
+            .collect::<Result<Vec<_>, _>>()
+            .map(|documents| Dataset { documents })
+    }
+
     pub fn write(&self, document: &Document) -> Result<(), DocumentStoreError> {
         self.validate_relative_path(&document.path)?;
         let path = self.root.join(&document.path);
@@ -204,6 +251,62 @@ impl DocumentStore {
         }
         Ok(())
     }
+}
+
+fn collect_markdown_paths(
+    directory: &Path,
+    relative_directory: &Path,
+    canonical_root: &Path,
+    paths: &mut Vec<PathBuf>,
+) -> Result<(), DocumentStoreError> {
+    let entries = fs::read_dir(directory).map_err(|source| DocumentStoreError::Io {
+        path: relative_directory.to_path_buf(),
+        source,
+    })?;
+
+    for entry in entries {
+        let entry = entry.map_err(|source| DocumentStoreError::Io {
+            path: relative_directory.to_path_buf(),
+            source,
+        })?;
+        let filename = entry.file_name();
+        let relative_path = relative_directory.join(&filename);
+        let entry_path = entry.path();
+        let metadata =
+            fs::symlink_metadata(&entry_path).map_err(|source| DocumentStoreError::Io {
+                path: relative_path.clone(),
+                source,
+            })?;
+
+        if metadata.file_type().is_symlink() {
+            let Ok(canonical_path) = entry_path.canonicalize() else {
+                continue;
+            };
+            if !canonical_path.starts_with(canonical_root) {
+                continue;
+            }
+            if canonical_path.is_file()
+                && entry_path
+                    .extension()
+                    .is_some_and(|extension| extension == "md")
+            {
+                paths.push(relative_path);
+            }
+            continue;
+        }
+
+        if metadata.is_dir() {
+            collect_markdown_paths(&entry_path, &relative_path, canonical_root, paths)?;
+        } else if metadata.is_file()
+            && entry_path
+                .extension()
+                .is_some_and(|extension| extension == "md")
+        {
+            paths.push(relative_path);
+        }
+    }
+
+    Ok(())
 }
 
 fn parse_markdown(
