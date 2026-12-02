@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use mylist_core::{DocumentStore, DocumentStoreError, SourceSpec};
+use mylist_core::{DocumentStore, DocumentStoreError, Link, SourceSpec};
 
 fn temp_vault(name: &str) -> std::path::PathBuf {
     let path = std::env::temp_dir().join(format!(
@@ -36,6 +36,36 @@ fn reads_frontmatter_body_and_filename_without_title() {
     assert_eq!(document.body, "\nเนื้อหาเอกสาร\n");
     assert_eq!(document.frontmatter["status"].as_str(), Some("active"));
     assert_eq!(document.frontmatter["count"].as_i64(), Some(2));
+}
+
+#[test]
+fn reads_markdown_and_obsidian_links_without_treating_external_urls_as_documents() {
+    let root = temp_vault("links");
+    write_document(
+        &root,
+        "notes/today.md",
+        "See [[notes/plan|the plan]] and [the log](logs/yesterday.md).\n\n[web](https://example.com)\n",
+    );
+
+    let document = DocumentStore::new(&root)
+        .read(Path::new("notes/today.md"))
+        .expect("read document");
+
+    assert_eq!(
+        document.links,
+        [
+            Link {
+                target: "notes/plan".to_owned(),
+                alias: Some("the plan".to_owned()),
+                embed: false,
+            },
+            Link {
+                target: "logs/yesterday.md".to_owned(),
+                alias: Some("the log".to_owned()),
+                embed: false,
+            },
+        ]
+    );
 }
 
 #[test]
@@ -344,6 +374,26 @@ fn renames_document_by_path_and_preserves_source_bytes() {
     assert_eq!(
         fs::read(root.join("archive/new.md")).unwrap(),
         original.as_bytes()
+    );
+}
+
+#[test]
+fn rename_updates_internal_markdown_and_wikilinks_in_one_store_policy() {
+    let root = temp_vault("rename-links");
+    write_document(&root, "notes/old.md", "# old\n");
+    write_document(
+        &root,
+        "notes/index.md",
+        "[[notes/old]]\n[[old]]\n[old](notes/old.md)\n[external](https://example.com/notes/old.md)\n",
+    );
+
+    DocumentStore::new(&root)
+        .rename(Path::new("notes/old.md"), Path::new("archive/new.md"))
+        .expect("rename document and update links");
+
+    assert_eq!(
+        fs::read_to_string(root.join("notes/index.md")).unwrap(),
+        "[[archive/new]]\n[[new]]\n[old](archive/new.md)\n[external](https://example.com/notes/old.md)\n"
     );
 }
 

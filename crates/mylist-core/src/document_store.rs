@@ -7,13 +7,20 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub type PropertyValue = serde_yaml::Value;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    pub target: String,
+    pub alias: Option<String>,
+    pub embed: bool,
+}
+
 #[derive(Debug, PartialEq)]
 pub struct Document {
     pub path: PathBuf,
     pub filename: String,
     pub body: String,
     pub frontmatter: BTreeMap<String, PropertyValue>,
-    pub links: Vec<String>,
+    pub links: Vec<Link>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,6 +137,7 @@ impl DocumentStore {
             source,
         })?;
         let (frontmatter, body) = parse_markdown(relative_path, &raw)?;
+        let links = parse_links(&body);
         let filename = relative_path
             .file_name()
             .and_then(|name| name.to_str())
@@ -144,7 +152,7 @@ impl DocumentStore {
             filename,
             body,
             frontmatter,
-            links: Vec::new(),
+            links,
         })
     }
 
@@ -329,7 +337,77 @@ impl DocumentStore {
         fs::rename(source_path, destination_path).map_err(|source| DocumentStoreError::Io {
             path: from.to_path_buf(),
             source,
-        })
+        })?;
+
+        // Rename owns the one backlink policy: exact vault-relative Markdown and
+        // Obsidian targets are rewritten; external URLs and unrelated text stay put.
+        self.update_links_after_rename(from, to)?;
+        Ok(())
+    }
+
+    fn update_links_after_rename(&self, from: &Path, to: &Path) -> Result<(), DocumentStoreError> {
+        let old_with_extension = from.to_string_lossy();
+        let old_without_extension = from
+            .with_extension("")
+            .to_string_lossy()
+            .trim_end_matches('.')
+            .to_owned();
+        let new_with_extension = to.to_string_lossy();
+        let new_without_extension = to
+            .with_extension("")
+            .to_string_lossy()
+            .trim_end_matches('.')
+            .to_owned();
+        let old_basename = from
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default();
+        let new_basename = to
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default();
+
+        let documents = self.list(&SourceSpec::Vault)?.documents;
+        for document in documents {
+            let path = self.root.join(&document.path);
+            let raw = fs::read_to_string(&path).map_err(|source| DocumentStoreError::Io {
+                path: document.path.clone(),
+                source,
+            })?;
+            let rewritten = rewrite_link_targets(
+                &raw,
+                &old_with_extension,
+                &old_without_extension,
+                &new_with_extension,
+                &new_without_extension,
+                old_basename,
+                new_basename,
+            );
+            if rewritten != raw {
+                let temporary_path =
+                    path.with_file_name(format!(".{}.links.tmp", document.filename));
+                let mut temporary = OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&temporary_path)
+                    .map_err(|source| DocumentStoreError::Io {
+                        path: temporary_path.clone(),
+                        source,
+                    })?;
+                let result = temporary
+                    .write_all(rewritten.as_bytes())
+                    .and_then(|()| temporary.sync_all())
+                    .and_then(|()| fs::rename(&temporary_path, &path));
+                if let Err(source) = result {
+                    let _ = fs::remove_file(&temporary_path);
+                    return Err(DocumentStoreError::Io {
+                        path: document.path,
+                        source,
+                    });
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn trash(&self, relative_path: &Path) -> Result<PathBuf, DocumentStoreError> {
@@ -623,6 +701,137 @@ fn unique_trash_entry(trash_root: &Path, relative_path: &Path) -> PathBuf {
         entry = trash_root.join(format!("{timestamp}-{suffix}-{filename}"));
     }
     entry
+}
+
+fn parse_links(body: &str) -> Vec<Link> {
+    let mut links = Vec::new();
+    let mut cursor = 0;
+    while cursor < body.len() {
+        let wiki = body[cursor..]
+            .find("[[")
+            .map(|offset| (cursor + offset, true));
+        let markdown = body[cursor..]
+            .find("](")
+            .map(|offset| (cursor + offset, false));
+        let Some((start, is_wiki)) = [wiki, markdown]
+            .into_iter()
+            .flatten()
+            .min_by_key(|(position, _)| *position)
+        else {
+            break;
+        };
+
+        if is_wiki {
+            let content_start = start + 2;
+            let Some(end_offset) = body[content_start..].find("]]") else {
+                break;
+            };
+            let content = &body[content_start..content_start + end_offset];
+            let (target, alias) = content
+                .split_once('|')
+                .map_or((content, None), |(target, alias)| (target, Some(alias)));
+            if !target.is_empty() {
+                links.push(Link {
+                    target: target.to_owned(),
+                    alias: alias.map(str::to_owned),
+                    embed: start > 0 && body.as_bytes()[start - 1] == b'!',
+                });
+            }
+            cursor = content_start + end_offset + 2;
+        } else {
+            let target_start = start + 2;
+            let Some(end_offset) = body[target_start..].find(')') else {
+                break;
+            };
+            let target = body[target_start..target_start + end_offset]
+                .split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .trim_matches('<');
+            if is_internal_link(target) {
+                links.push(Link {
+                    target: target.trim_end_matches('>').to_owned(),
+                    alias: previous_markdown_label(body, start),
+                    embed: false,
+                });
+            }
+            cursor = target_start + end_offset + 1;
+        }
+    }
+    links
+}
+
+fn previous_markdown_label(body: &str, destination_start: usize) -> Option<String> {
+    let prefix = &body[..destination_start];
+    let label_start = prefix.rfind('[')? + 1;
+    Some(prefix[label_start..].to_owned())
+}
+
+fn is_internal_link(target: &str) -> bool {
+    !target.is_empty()
+        && !target.starts_with('#')
+        && !target.starts_with('/')
+        && !target.contains("://")
+        && !target.starts_with("mailto:")
+}
+
+fn rewrite_link_targets(
+    raw: &str,
+    old_with_extension: &str,
+    old_without_extension: &str,
+    new_with_extension: &str,
+    new_without_extension: &str,
+    old_basename: &str,
+    new_basename: &str,
+) -> String {
+    let mut rewritten = String::with_capacity(raw.len());
+    let mut cursor = 0;
+    while cursor < raw.len() {
+        let wiki = raw[cursor..]
+            .find("[[")
+            .map(|offset| (cursor + offset, true));
+        let markdown = raw[cursor..]
+            .find("](")
+            .map(|offset| (cursor + offset, false));
+        let Some((start, is_wiki)) = [wiki, markdown]
+            .into_iter()
+            .flatten()
+            .min_by_key(|(position, _)| *position)
+        else {
+            rewritten.push_str(&raw[cursor..]);
+            break;
+        };
+        rewritten.push_str(&raw[cursor..start]);
+        let (open, close) = if is_wiki { (2, "]]") } else { (2, ")") };
+        let content_start = start + open;
+        let Some(end_offset) = raw[content_start..].find(close) else {
+            rewritten.push_str(&raw[start..]);
+            break;
+        };
+        rewritten.push_str(&raw[start..content_start]);
+        let content = &raw[content_start..content_start + end_offset];
+        let (target, suffix) = if is_wiki {
+            content
+                .split_once('|')
+                .map_or((content, ""), |(target, suffix)| (target, suffix))
+        } else {
+            (content, "")
+        };
+        let replacement = match target {
+            value if value == old_with_extension => new_with_extension,
+            value if value == old_without_extension => new_without_extension,
+            value if value == old_basename => new_basename,
+            _ => target,
+        };
+        rewritten.push_str(replacement);
+        if is_wiki && !suffix.is_empty() {
+            rewritten.push('|');
+            rewritten.push_str(suffix);
+        }
+        rewritten.push_str(close);
+        cursor = content_start + end_offset + close.len();
+    }
+    rewritten
 }
 
 fn parse_markdown(
