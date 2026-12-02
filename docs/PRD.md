@@ -1,4 +1,8 @@
-# bl1z Technical Requirements Document
+# bl1z Formula Runtime — Technical Requirements Document
+
+> สถานะ: historical/reference ของ `crates/bl1z` formula runtime ไม่ใช่ canonical specification ของ Mylist desktop workspace
+>
+> สำหรับ Document, Frontmatter, Property, Query, Base และ ViewDefinition ให้ใช้ `docs/adr/0001-document-property-query-view.md`, `docs/adr/0002-schema-authority.md`, `docs/specs/` และ `schemas/` แทน
 
 This document describes the technical specifications for the bl1z calculation library.
 

@@ -1,4 +1,6 @@
-# bl1z Rust Architecture (Updated at commit 6d2529a)
+# bl1z Rust Architecture — Archived Formula Runtime Reference (Updated at commit 6d2529a)
+
+> สถานะ: archived. เอกสารนี้อธิบาย formula runtime ของ `bl1z` และไม่ใช่สเปกของ Mylist Document workspace, Base หรือ ViewDefinition ปัจจุบัน
 
 Rust implementation for building a **formula/calculation library** that grows incrementally, suitable for Notion-like bl1z.
 Overall Status: **V1 Complete** (number, string, bool, null + operators + functions + context + error reporting)

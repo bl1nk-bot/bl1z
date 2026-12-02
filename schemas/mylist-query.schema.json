@@ -1,0 +1,51 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Mylist Query",
+  "type": "object",
+  "properties": {
+    "search": { "$ref": "#/$defs/search" },
+    "filter": { "type": "string" },
+    "computed": {
+      "type": "object",
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    },
+    "sort": { "type": "array", "items": { "$ref": "#/$defs/order_item" } },
+    "group_by": { "type": "array", "items": { "$ref": "#/$defs/order_item" } },
+    "limit": { "type": "integer", "minimum": 0 },
+    "offset": { "type": "integer", "minimum": 0 },
+    "aggregate": { "type": "array", "items": { "$ref": "#/$defs/aggregate" } }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "search": {
+      "type": "object",
+      "required": ["mode"],
+      "properties": {
+        "text": { "type": "string" },
+        "mode": { "type": "string", "enum": ["text", "keyword", "vector", "hybrid", "similar"] },
+        "fields": { "type": "array", "items": { "type": "string" } },
+        "document": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "order_item": {
+      "type": "object",
+      "required": ["property"],
+      "properties": {
+        "property": { "type": "string", "minLength": 1 },
+        "direction": { "type": "string", "enum": ["asc", "desc"] }
+      },
+      "additionalProperties": false
+    },
+    "aggregate": {
+      "type": "object",
+      "required": ["function", "property"],
+      "properties": {
+        "function": { "type": "string", "enum": ["count", "sum", "avg", "min", "max"] },
+        "property": { "type": "string", "minLength": 1 },
+        "as": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    }
+  }
+}
