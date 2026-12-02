@@ -426,8 +426,7 @@ fn rename_does_not_overwrite_existing_destination() {
 
     assert!(matches!(
         error,
-        DocumentStoreError::Io { source, .. }
-            if source.kind() == std::io::ErrorKind::AlreadyExists
+        DocumentStoreError::DestinationExists { .. }
     ));
     assert_eq!(
         fs::read_to_string(root.join("notes/old.md")).unwrap(),
@@ -694,4 +693,67 @@ fn restore_rejects_trash_directory_that_escapes_workspace() {
         .expect_err("restore must reject an escaping .trash directory");
 
     assert!(matches!(error, DocumentStoreError::UnsafePath { .. }));
+}
+
+#[test]
+fn parses_empty_frontmatter_as_empty_mapping() {
+    let root = temp_vault("empty-frontmatter-mapping");
+    write_document(&root, "notes/empty.md", "---\n---\nbody\n");
+    let document = DocumentStore::new(&root)
+        .read(Path::new("notes/empty.md"))
+        .unwrap();
+    assert!(document.frontmatter.is_empty());
+    assert_eq!(document.body, "body\n");
+}
+
+#[test]
+fn rename_does_not_rewrite_frontmatter_or_code_spans_and_preserves_titles_fragments() {
+    let root = temp_vault("link-token-boundaries");
+    write_document(&root, "notes/old.md", "old\n");
+    write_document(&root, "notes/index.md", "---\nlink: notes/old.md\n---\n`[code](notes/old.md)`\n[shown](notes/old.md#part \"title\")\n");
+    DocumentStore::new(&root)
+        .rename(Path::new("notes/old.md"), Path::new("archive/new.md"))
+        .unwrap();
+    assert_eq!(fs::read_to_string(root.join("notes/index.md")).unwrap(), "---\nlink: notes/old.md\n---\n`[code](notes/old.md)`\n[shown](archive/new.md#part \"title\")\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn restore_rejects_symlinked_trash_metadata_and_payload() {
+    use std::os::unix::fs::symlink;
+    let root = temp_vault("restore-symlink-members");
+    write_document(&root, "notes/original.md", "original\n");
+    let store = DocumentStore::new(&root);
+    let entry = store.trash(Path::new("notes/original.md")).unwrap();
+    let outside = temp_vault("restore-symlink-members-outside");
+    fs::write(outside.join("metadata.yaml"), "path: notes/original.md\n").unwrap();
+    fs::remove_file(entry.join("metadata.yaml")).unwrap();
+    symlink(outside.join("metadata.yaml"), entry.join("metadata.yaml")).unwrap();
+    let error = store.restore(&entry).unwrap_err();
+    assert!(matches!(error, DocumentStoreError::UnsafePath { .. }));
+}
+
+#[cfg(unix)]
+#[test]
+fn rewrite_preserves_existing_unix_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = temp_vault("rewrite-permissions");
+    write_document(&root, "notes/old.md", "old\n");
+    write_document(&root, "notes/index.md", "[old](notes/old.md)\n");
+    fs::set_permissions(
+        root.join("notes/index.md"),
+        fs::Permissions::from_mode(0o640),
+    )
+    .unwrap();
+    DocumentStore::new(&root)
+        .rename(Path::new("notes/old.md"), Path::new("notes/new.md"))
+        .unwrap();
+    assert_eq!(
+        fs::metadata(root.join("notes/index.md"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o640
+    );
 }
