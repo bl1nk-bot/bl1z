@@ -1,0 +1,8 @@
+[package]
+name = "mylist"
+version = "0.1.0"
+edition = "2021"
+description = "Mylist desktop application"
+
+[dependencies]
+mylist-core = { path = "../../crates/mylist-core" }
