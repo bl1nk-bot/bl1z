@@ -21,8 +21,9 @@
 - [x] DocumentStore implementation integrated on `feat/mylist-document-store`
 - [x] Migration contract added and verified
 - [x] Parallel agent worktrees reviewed and merged; cleanup หลังยืนยัน push
-- [x] Full workspace verification passed after review fixes (`5732da1`)
-- [x] GitHub PR #69 updated with review fixes through head `5732da1`
+- [x] Full workspace verification passed after Cubic review fixes (`3fc930d`)
+- [x] GitHub PR #69 updated with Cubic review fixes through head `3fc930d`
+- [x] Cubic review `6143698394` findings inspected, regression-tested, fixed, and pushed
 - [ ] Resolve pre-existing GitHub commit-lint failures or obtain repository-owner decision on history rewrite
 - [ ] Human review and merge of the GitHub PR
 - [ ] Review public DocumentStore contract before branching `feat/mylist-property-system`

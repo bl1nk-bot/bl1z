@@ -8,7 +8,7 @@ tags:
   - architecture
 status: pr-open-review-fixes-pushed
 branch: feat/mylist-document-store
-commit: 5732da12bc77df9c4d04dd66bdb6dd1f01811c4a
+commit: 3fc930d552ee2d2b0a27c7f81e693d266d6fd571
 pull_request: https://github.com/bl1nk-bot/bl1z/pull/69
 ---
 
@@ -41,14 +41,14 @@ pull_request: https://github.com/bl1nk-bot/bl1z/pull/69
 6. link parsing/backlink policy
 7. restore failure outcomes
 
-การรวมสุดท้ายอยู่ใน commit `111b7a0` และ review-fix commits อยู่ที่ `741e208`, `44100bc`, `274d5d2`, `5732da1`; ไม่มี UI หรือ domain semantics จาก `base-view` ถูกคัดลอกเข้า `mylist-core`
+การรวมสุดท้ายอยู่ใน commit `111b7a0` และ review-fix commits อยู่ที่ `741e208`, `44100bc`, `274d5d2`, `5732da1`, `2781cee`, `caa523e`, `b0fb1a0`, `3fc930d`; ไม่มี UI หรือ domain semantics จาก `base-view` ถูกคัดลอกเข้า `mylist-core`
 
 ## Verification
 
 - `cargo fmt --all -- --check` ผ่านหลัง review fixes
 - `git diff --check` ผ่านหลัง review fixes
-- `cargo test -p mylist-core --test migration_contract` — 10 ผ่าน
-- `cargo test -p mylist-core --test document_store_contract` — 37 ผ่าน
+- `cargo test -p mylist-core --test migration_contract` — 11 ผ่าน
+- `cargo test -p mylist-core --test document_store_contract` — 46 ผ่าน
 - `cargo test -p mylist-core --test schema_fixture` — 1 ผ่าน
 - `python3 tools/test_mylist_schemas.py` — 6 ผ่าน
 - `cargo test --workspace` ผ่าน
@@ -57,9 +57,9 @@ pull_request: https://github.com/bl1nk-bot/bl1z/pull/69
 - ไม่มี conflict markers ใน source ที่เปลี่ยน
 - changed Rust lines ไม่มี `unsafe`
 
-ผลล่าสุดจาก GitHub หลัง push: PR #69 เปิดอยู่, head เป็น `5732da12bc77df9c4d04dd66bdb6dd1f01811c4a`, mergeable เป็น `true` และ bot reviews เดิมอ้างถึง commits ก่อนหน้า (`3e6dec1`/`b309ddc`) ไม่ใช่ review run ของ head ใหม่
+ผลล่าสุดจาก GitHub หลัง push: PR #69 เปิดอยู่, head เป็น `3fc930d552ee2d2b0a27c7f81e693d266d6fd571`, mergeable เป็น `true`; Cubic review `6143698394` ถูกตรวจและแก้ตาม findings แล้ว โดยมี self-link และ Unicode regression เพิ่มเติมจากการตรวจ diff จริง
 
-GitHub มี check บางรายการยัง pending และ `Lint Commit Message` ยัง fail จาก commit เก่าที่อยู่นอก review-fix รอบนี้ (`docs: establish mylist schema authority and contracts`, merge commit และ `fix: make trash restore persistence outcomes explicit`); จึงไม่แก้ประวัติ branch โดยพลการในรอบนี้
+GitHub มี check บางรายการยัง pending หลัง push ล่าสุด; `Lint Commit Message` ของรอบก่อนเคย fail จาก commit เก่าที่อยู่นอก review-fix รอบนี้ (`docs: establish mylist schema authority and contracts`, merge commit และ `fix: make trash restore persistence outcomes explicit`) จึงไม่แก้ประวัติ branch โดยพลการ
 
 ## Gate status
 
