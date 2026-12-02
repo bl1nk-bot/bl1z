@@ -18,18 +18,20 @@
 
 ## Work items
 
-- [ ] `workspace-layout`: แยก executable ไป `apps/mylist` และ reusable seam ไป `crates/mylist-core`
+- [x] `workspace-layout`: แยก executable ไป `apps/mylist` และ reusable seam ไป `crates/mylist-core`
   - Acceptance: workspace มี app/core members; app เรียก core ได้; core ไม่มี UI dependency; `base-view`/`markdown-editor` ถูกระบุเป็น legacy compatibility
   - Verify: `cargo test --workspace` และ `cargo run -p mylist`
   - Review: ตรวจ dependency graph และ ownership ของ legacy crates ก่อนแตก branch `feat/mylist-document-store`
 
-- [ ] `schema-authority`: ตรวจ JSON Schema Draft 7 และ compatibility fixtures ก่อนสร้าง parser
+- [x] `schema-authority`: ตรวจ JSON Schema Draft 7 และ compatibility fixtures ก่อนสร้าง parser
   - Acceptance: `schemas/mylist-base.schema.json`, `mylist-property.schema.json`, `mylist-query.schema.json` parse ได้; canonical fixture มี select และ kanban; plugin proto ไม่ถูกอ้างเป็น domain schema
   - Verify: `python3 -m json.tool` กับ schema และ fixture JSON; ตรวจ `docs/architecture/CONTRADICTION-MATRIX.md`
 
-- [ ] `document-store`: สร้าง Document, Markdown/Frontmatter parser, safe path, atomic write, migration และ trash contract บน branch `feat/mylist-document-store`
+- [x] `document-store`: สร้าง Document, Markdown/Frontmatter parser, safe path, atomic write, migration และ trash contract บน branch `feat/mylist-document-store`
   - Acceptance: filename/title fallback, missing/corrupt/path safety และ migration tests ผ่าน
   - Verify: `cargo test -p mylist-core --test document_store_contract --test migration_contract`
+  - Checkpoint: `docs/checkpoints/2026-12-02-document-store.md`; implementation commit `111b7a0`
+  - Gate: เปิด PR เพื่อ human review ก่อนแตก `feat/mylist-property-system`
 
 - [ ] `property-system`: สร้าง PropertyValue, PropertyType, resolver และ legacy mapping บน branch `feat/mylist-property-system` หลัง review document-store
   - Acceptance: stored/file/link/formula/rollup source แยกได้; formula ไม่เขียนกลับ
