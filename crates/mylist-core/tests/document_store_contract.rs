@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use mylist_core::{DocumentStore, DocumentStoreError};
+use mylist_core::{DocumentStore, DocumentStoreError, SourceSpec};
 
 fn temp_vault(name: &str) -> std::path::PathBuf {
     let path = std::env::temp_dir().join(format!(
@@ -148,4 +148,83 @@ fn refuses_to_overwrite_corrupt_source() {
         fs::read_to_string(root.join("notes/corrupt.md")).unwrap(),
         original
     );
+}
+
+#[test]
+fn lists_markdown_documents_recursively_in_deterministic_workspace_order() {
+    let root = temp_vault("list-order");
+    write_document(&root, "zeta.md", "zeta\n");
+    write_document(&root, "notes/b.md", "b\n");
+    write_document(&root, "notes/a.md", "a\n");
+    write_document(&root, "notes/readme.txt", "not markdown\n");
+
+    let dataset = DocumentStore::new(&root)
+        .list(&SourceSpec::Vault)
+        .expect("list markdown documents");
+
+    let paths: Vec<_> = dataset
+        .documents
+        .iter()
+        .map(|document| document.path.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(paths, ["notes/a.md", "notes/b.md", "zeta.md"]);
+}
+
+#[test]
+fn lists_only_documents_under_requested_workspace_relative_root() {
+    let root = temp_vault("list-root");
+    write_document(&root, "notes/inside.md", "inside\n");
+    write_document(&root, "other/outside.md", "outside\n");
+
+    let dataset = DocumentStore::new(&root)
+        .list(&SourceSpec::Root("notes".into()))
+        .expect("list documents under notes");
+
+    assert_eq!(dataset.documents.len(), 1);
+    assert_eq!(dataset.documents[0].path, Path::new("notes/inside.md"));
+}
+
+#[cfg(unix)]
+#[test]
+fn skips_markdown_symlinks_that_escape_the_workspace() {
+    use std::os::unix::fs::symlink;
+
+    let root = temp_vault("list-symlink");
+    let outside = temp_vault("list-symlink-outside");
+    write_document(&outside, "secret.md", "secret\n");
+    write_document(&root, "safe.md", "safe\n");
+    symlink(outside.join("secret.md"), root.join("escaped.md")).expect("create symlink");
+
+    let dataset = DocumentStore::new(&root)
+        .list(&SourceSpec::Vault)
+        .expect("list safe markdown documents");
+
+    assert_eq!(
+        dataset
+            .documents
+            .iter()
+            .map(|document| document.path.as_path())
+            .collect::<Vec<_>>(),
+        [Path::new("safe.md")]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn rejects_requested_root_that_escapes_the_workspace() {
+    use std::os::unix::fs::symlink;
+
+    let root = temp_vault("list-root-symlink");
+    let outside = temp_vault("list-root-symlink-outside");
+    write_document(&outside, "secret.md", "secret\n");
+    symlink(&outside, root.join("external")).expect("create directory symlink");
+
+    let error = DocumentStore::new(&root)
+        .list(&SourceSpec::Root("external".into()))
+        .expect_err("requested root must not escape the workspace");
+
+    assert!(matches!(
+        error,
+        DocumentStoreError::UnsafePath { path, .. } if path == Path::new("external")
+    ));
 }
