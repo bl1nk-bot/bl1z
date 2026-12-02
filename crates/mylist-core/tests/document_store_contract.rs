@@ -151,6 +151,107 @@ fn refuses_to_overwrite_corrupt_source() {
 }
 
 #[test]
+fn writes_document_without_frontmatter_as_body_only() {
+    let root = temp_vault("write-empty-frontmatter");
+    let body = "# ไม่มี frontmatter\n\nเนื้อหา\n";
+    let document = mylist_core::Document {
+        path: "notes/plain.md".into(),
+        filename: "plain.md".to_owned(),
+        body: body.to_owned(),
+        frontmatter: Default::default(),
+        links: Vec::new(),
+    };
+
+    DocumentStore::new(&root)
+        .write(&document)
+        .expect("write document without frontmatter");
+
+    assert_eq!(
+        fs::read_to_string(root.join("notes/plain.md")).unwrap(),
+        body
+    );
+}
+
+#[test]
+fn derives_temporary_identity_from_document_path_not_filename() {
+    let root = temp_vault("write-filename-mismatch");
+    fs::create_dir_all(root.join("notes")).unwrap();
+    fs::write(root.join("notes/.wrong.md.tmp"), "reserved temp name\n").unwrap();
+    let document = mylist_core::Document {
+        path: "notes/right.md".into(),
+        filename: "wrong.md".to_owned(),
+        body: "body\n".to_owned(),
+        frontmatter: Default::default(),
+        links: Vec::new(),
+    };
+
+    DocumentStore::new(&root)
+        .write(&document)
+        .expect("mismatched filename must not control temporary identity");
+
+    assert_eq!(
+        fs::read_to_string(root.join("notes/right.md")).unwrap(),
+        "body\n"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("notes/.wrong.md.tmp")).unwrap(),
+        "reserved temp name\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn rejects_write_to_new_file_through_parent_symlink_escape() {
+    use std::os::unix::fs::symlink;
+
+    let root = temp_vault("write-parent-symlink-new");
+    let outside = temp_vault("write-parent-symlink-new-outside");
+    symlink(&outside, root.join("linked")).unwrap();
+    let document = mylist_core::Document {
+        path: "linked/new.md".into(),
+        filename: "new.md".to_owned(),
+        body: "must stay inside\n".to_owned(),
+        frontmatter: Default::default(),
+        links: Vec::new(),
+    };
+
+    let error = DocumentStore::new(&root)
+        .write(&document)
+        .expect_err("parent symlink escaping root must be rejected");
+
+    assert!(matches!(error, DocumentStoreError::UnsafePath { .. }));
+    assert!(!outside.join("new.md").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn rejects_write_to_existing_file_through_parent_symlink_escape() {
+    use std::os::unix::fs::symlink;
+
+    let root = temp_vault("write-parent-symlink-existing");
+    let outside = temp_vault("write-parent-symlink-existing-outside");
+    write_document(&outside, "existing.md", "must remain\n");
+    symlink(&outside, root.join("linked")).unwrap();
+    let document = mylist_core::Document {
+        path: "linked/existing.md".into(),
+        filename: "existing.md".to_owned(),
+        body: "must not replace\n".to_owned(),
+        frontmatter: Default::default(),
+        links: Vec::new(),
+    };
+
+    let error = DocumentStore::new(&root)
+        .write(&document)
+        .expect_err("existing destination through escaping parent must be rejected");
+
+    assert!(matches!(error, DocumentStoreError::UnsafePath { .. }));
+    assert_eq!(
+        fs::read_to_string(outside.join("existing.md")).unwrap(),
+        "must remain\n"
+    );
+}
+
+#[test]
 fn lists_markdown_documents_recursively_in_deterministic_workspace_order() {
     let root = temp_vault("list-order");
     write_document(&root, "zeta.md", "zeta\n");

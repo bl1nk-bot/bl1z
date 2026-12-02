@@ -202,6 +202,20 @@ impl DocumentStore {
             source,
         })?;
 
+        let canonical_root = self.canonical_root()?;
+        let canonical_parent = parent
+            .canonicalize()
+            .map_err(|source| DocumentStoreError::Io {
+                path: document.path.clone(),
+                source,
+            })?;
+        if !canonical_parent.starts_with(&canonical_root) {
+            return Err(DocumentStoreError::UnsafePath {
+                path: document.path.clone(),
+                reason: "path escapes workspace root".to_owned(),
+            });
+        }
+
         let mut mapping = serde_yaml::Mapping::new();
         for (key, value) in &document.frontmatter {
             mapping.insert(serde_yaml::Value::String(key.clone()), value.clone());
@@ -213,8 +227,20 @@ impl DocumentStore {
                     reason: source.to_string(),
                 }
             })?;
-        let contents = format!("---\n{yaml}---\n{}", document.body);
-        let temporary_path = parent.join(format!(".{}.tmp", document.filename));
+        let contents = if document.frontmatter.is_empty() {
+            document.body.clone()
+        } else {
+            format!("---\n{yaml}---\n{}", document.body)
+        };
+        let filename = document
+            .path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| DocumentStoreError::UnsafePath {
+                path: document.path.clone(),
+                reason: "filename is not valid UTF-8".to_owned(),
+            })?;
+        let temporary_path = parent.join(format!(".{filename}.tmp"));
         let mut temporary = OpenOptions::new()
             .write(true)
             .create_new(true)
