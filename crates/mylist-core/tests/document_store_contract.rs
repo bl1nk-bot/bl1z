@@ -149,3 +149,113 @@ fn refuses_to_overwrite_corrupt_source() {
         original
     );
 }
+
+#[test]
+fn trashes_and_restores_markdown_with_original_path_and_filename() {
+    let root = temp_vault("trash-restore");
+    let original = "---\nstatus: active\n---\nเนื้อหาเดิม\n";
+    write_document(&root, "notes/Meeting Notes.md", original);
+    let store = DocumentStore::new(&root);
+
+    let trash_entry = store
+        .trash(Path::new("notes/Meeting Notes.md"))
+        .expect("trash document");
+
+    assert!(!root.join("notes/Meeting Notes.md").exists());
+    assert!(trash_entry.starts_with(root.join(".trash")));
+    assert!(trash_entry.join("metadata.yaml").is_file());
+    assert!(trash_entry.join("payload").is_file());
+
+    store.restore(&trash_entry).expect("restore document");
+    assert_eq!(
+        fs::read_to_string(root.join("notes/Meeting Notes.md")).unwrap(),
+        original
+    );
+    assert!(!trash_entry.exists());
+}
+
+#[test]
+fn does_not_trash_corrupt_source() {
+    let root = temp_vault("trash-corrupt");
+    let original = "---\nstatus: [broken\n---\nต้นฉบับ\n";
+    write_document(&root, "notes/corrupt.md", original);
+    let store = DocumentStore::new(&root);
+
+    let error = store
+        .trash(Path::new("notes/corrupt.md"))
+        .expect_err("corrupt source must not be trashed");
+
+    assert!(matches!(error, DocumentStoreError::Corrupt { .. }));
+    assert_eq!(
+        fs::read_to_string(root.join("notes/corrupt.md")).unwrap(),
+        original
+    );
+    assert!(!root.join(".trash").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn rejects_trashing_symlink_that_escapes_vault() {
+    use std::os::unix::fs::symlink;
+
+    let root = temp_vault("trash-symlink");
+    let outside = temp_vault("trash-symlink-outside");
+    write_document(&outside, "secret.md", "outside\n");
+    fs::create_dir_all(root.join("notes")).unwrap();
+    symlink(outside.join("secret.md"), root.join("notes/link.md")).unwrap();
+    let store = DocumentStore::new(&root);
+
+    let error = store
+        .trash(Path::new("notes/link.md"))
+        .expect_err("escaping symlink must not be trashed");
+
+    assert!(matches!(error, DocumentStoreError::UnsafePath { .. }));
+    assert!(root.join("notes/link.md").exists());
+    assert!(outside.join("secret.md").exists());
+}
+
+#[test]
+fn restore_rejects_existing_destination_and_keeps_trash_entry() {
+    let root = temp_vault("restore-existing");
+    write_document(&root, "notes/original.md", "original\n");
+    let store = DocumentStore::new(&root);
+    let trash_entry = store.trash(Path::new("notes/original.md")).unwrap();
+    write_document(&root, "notes/original.md", "replacement\n");
+
+    let error = store
+        .restore(&trash_entry)
+        .expect_err("restore must not overwrite an existing destination");
+
+    assert!(matches!(
+        error,
+        DocumentStoreError::DestinationExists { .. }
+    ));
+    assert_eq!(
+        fs::read_to_string(root.join("notes/original.md")).unwrap(),
+        "replacement\n"
+    );
+    assert!(trash_entry.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn restore_rejects_dangling_symlink_destination() {
+    use std::os::unix::fs::symlink;
+
+    let root = temp_vault("restore-dangling-destination");
+    write_document(&root, "notes/original.md", "original\n");
+    let store = DocumentStore::new(&root);
+    let trash_entry = store.trash(Path::new("notes/original.md")).unwrap();
+    symlink("missing-target.md", root.join("notes/original.md")).unwrap();
+
+    let error = store
+        .restore(&trash_entry)
+        .expect_err("dangling destination symlink must not be replaced");
+
+    assert!(matches!(
+        error,
+        DocumentStoreError::DestinationExists { .. }
+    ));
+    assert!(root.join("notes/original.md").is_symlink());
+    assert!(trash_entry.exists());
+}
