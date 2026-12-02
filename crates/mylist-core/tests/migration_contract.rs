@@ -135,6 +135,7 @@ fn migration_skips_absent_legacy_files_without_inventing_schema() {
     assert!(!root.join(".mylist").exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn migration_rejects_canonical_destination_symlink_escape() {
     use std::os::unix::fs::symlink;
@@ -149,6 +150,7 @@ fn migration_rejects_canonical_destination_symlink_escape() {
     assert!(!outside.join("types.json").exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn migration_rejects_legacy_source_symlink_escape() {
     use std::os::unix::fs::symlink;
@@ -215,6 +217,21 @@ fn migration_rejects_non_mapping_view_entries() {
     let error = migrate_legacy(&root).expect_err("invalid view must be corrupt");
 
     assert!(matches!(error, MigrationError::Corrupt { .. }));
+}
+
+#[test]
+fn migration_rejects_formula_property_name_collision_before_writing_output() {
+    let root = temp_vault("formula-property-collision");
+    write_fixture(
+        &root,
+        "dashboard.yaml",
+        "properties:\n  total:\n    type: text\nformulas:\n  total: price * quantity\n",
+    );
+
+    let error = migrate_legacy(&root).expect_err("formula collision must be corrupt");
+
+    assert!(matches!(error, MigrationError::Corrupt { .. }));
+    assert!(!root.join(".mylist/bases/dashboard.base.yaml").exists());
 }
 
 #[test]

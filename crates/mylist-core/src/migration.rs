@@ -1,4 +1,4 @@
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -170,6 +170,11 @@ impl LegacyMigration {
             path: PathBuf::from(display),
             source,
         })?;
+        // The path checks above cannot pin directory handles with this portable API. Re-check
+        // after creating missing parents so a pre-existing symlink or parent replacement is
+        // rejected when observable; a concurrent mutation after this check remains a platform
+        // limitation and is not claimed to be race-proof.
+        self.ensure_contained(parent, display)?;
         let file_name = destination
             .file_name()
             .expect("destination has file name")
@@ -196,15 +201,18 @@ impl LegacyMigration {
                 path: PathBuf::from(display),
                 source,
             })?;
-        if fs::symlink_metadata(destination).is_ok() {
+        let installed = install_no_replace(&temp, destination, contents).map_err(|source| {
+            MigrationError::Io {
+                path: PathBuf::from(display),
+                source,
+            }
+        })?;
+        if !installed {
             let _ = fs::remove_file(&temp);
             return Ok(());
         }
-        fs::rename(&temp, destination).map_err(|source| MigrationError::Io {
-            path: PathBuf::from(display),
-            source,
-        })?;
-        File::open(parent)
+        #[cfg(unix)]
+        fs::File::open(parent)
             .and_then(|dir| dir.sync_all())
             .map_err(|source| MigrationError::Io {
                 path: PathBuf::from(display),
@@ -212,6 +220,45 @@ impl LegacyMigration {
             })?;
         Ok(())
     }
+}
+
+#[cfg(unix)]
+fn install_no_replace(
+    temp: &Path,
+    destination: &Path,
+    _contents: &[u8],
+) -> Result<bool, std::io::Error> {
+    match fs::hard_link(temp, destination) {
+        Ok(()) => {
+            fs::remove_file(temp)?;
+            Ok(true)
+        }
+        Err(source) if source.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(source) => Err(source),
+    }
+}
+
+#[cfg(not(unix))]
+fn install_no_replace(
+    temp: &Path,
+    destination: &Path,
+    contents: &[u8],
+) -> Result<bool, std::io::Error> {
+    // Windows and other non-Unix targets use create_new as the no-replace primitive. This
+    // fallback preserves an existing destination but is not an atomic publish operation.
+    let mut destination_file = match OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(destination)
+    {
+        Ok(file) => file,
+        Err(source) if source.kind() == std::io::ErrorKind::AlreadyExists => return Ok(false),
+        Err(source) => return Err(source),
+    };
+    destination_file.write_all(contents)?;
+    destination_file.sync_all()?;
+    fs::remove_file(temp)?;
+    Ok(true)
 }
 
 pub fn migrate_legacy(root: impl AsRef<Path>) -> Result<MigrationReport, MigrationError> {
@@ -244,6 +291,9 @@ fn normalize_dashboard(value: Value) -> Result<Value, String> {
             _ => return Err("properties must be a mapping".into()),
         };
         for (name, expression) in formulas {
+            if properties.contains_key(&name) {
+                return Err(format!("formula property name collision: {name:?}"));
+            }
             let mut declaration = Mapping::new();
             declaration.insert(key("type"), Value::String("formula".into()));
             declaration.insert(key("expression"), expression);
