@@ -95,3 +95,57 @@ fn rejects_absolute_and_parent_traversal_paths() {
     assert!(matches!(absolute, DocumentStoreError::UnsafePath { .. }));
     assert!(matches!(traversal, DocumentStoreError::UnsafePath { .. }));
 }
+
+#[test]
+fn writes_document_atomically_and_round_trips_frontmatter_and_body() {
+    let root = temp_vault("write-round-trip");
+    let document = mylist_core::Document {
+        path: "notes/new.md".into(),
+        filename: "new.md".to_owned(),
+        body: "# เนื้อหาใหม่\n".to_owned(),
+        frontmatter: [
+            (
+                "status".to_owned(),
+                serde_yaml::Value::String("draft".to_owned()),
+            ),
+            ("count".to_owned(), serde_yaml::Value::Number(3.into())),
+        ]
+        .into_iter()
+        .collect(),
+        links: Vec::new(),
+    };
+
+    DocumentStore::new(&root)
+        .write(&document)
+        .expect("write document");
+
+    let actual = DocumentStore::new(&root)
+        .read(Path::new("notes/new.md"))
+        .expect("read written document");
+    assert_eq!(actual, document);
+    assert!(!root.join("notes/.new.md.tmp").exists());
+}
+
+#[test]
+fn refuses_to_overwrite_corrupt_source() {
+    let root = temp_vault("write-corrupt");
+    let original = "---\nstatus: [broken\n---\nต้นฉบับ\n";
+    write_document(&root, "notes/corrupt.md", original);
+    let replacement = mylist_core::Document {
+        path: "notes/corrupt.md".into(),
+        filename: "corrupt.md".to_owned(),
+        body: "ข้อมูลใหม่\n".to_owned(),
+        frontmatter: Default::default(),
+        links: Vec::new(),
+    };
+
+    let error = DocumentStore::new(&root)
+        .write(&replacement)
+        .expect_err("corrupt source must not be overwritten");
+
+    assert!(matches!(error, DocumentStoreError::Corrupt { .. }));
+    assert_eq!(
+        fs::read_to_string(root.join("notes/corrupt.md")).unwrap(),
+        original
+    );
+}

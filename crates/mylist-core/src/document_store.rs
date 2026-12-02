@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
 pub type PropertyValue = serde_yaml::Value;
@@ -123,6 +124,59 @@ impl DocumentStore {
             frontmatter,
             links: Vec::new(),
         })
+    }
+
+    pub fn write(&self, document: &Document) -> Result<(), DocumentStoreError> {
+        self.validate_relative_path(&document.path)?;
+        let path = self.root.join(&document.path);
+        if path.exists() {
+            self.read(&document.path)?;
+        }
+
+        let parent = path
+            .parent()
+            .ok_or_else(|| DocumentStoreError::UnsafePath {
+                path: document.path.clone(),
+                reason: "document has no parent directory".to_owned(),
+            })?;
+        fs::create_dir_all(parent).map_err(|source| DocumentStoreError::Io {
+            path: document.path.clone(),
+            source,
+        })?;
+
+        let mut mapping = serde_yaml::Mapping::new();
+        for (key, value) in &document.frontmatter {
+            mapping.insert(serde_yaml::Value::String(key.clone()), value.clone());
+        }
+        let yaml =
+            serde_yaml::to_string(&serde_yaml::Value::Mapping(mapping)).map_err(|source| {
+                DocumentStoreError::Corrupt {
+                    path: document.path.clone(),
+                    reason: source.to_string(),
+                }
+            })?;
+        let contents = format!("---\n{yaml}---\n{}", document.body);
+        let temporary_path = parent.join(format!(".{}.tmp", document.filename));
+        let mut temporary = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary_path)
+            .map_err(|source| DocumentStoreError::Io {
+                path: temporary_path.clone(),
+                source,
+            })?;
+        let write_result = temporary
+            .write_all(contents.as_bytes())
+            .and_then(|()| temporary.sync_all())
+            .and_then(|()| fs::rename(&temporary_path, &path));
+        if let Err(source) = write_result {
+            let _ = fs::remove_file(&temporary_path);
+            return Err(DocumentStoreError::Io {
+                path: document.path.clone(),
+                source,
+            });
+        }
+        Ok(())
     }
 
     fn validate_relative_path(&self, path: &Path) -> Result<(), DocumentStoreError> {
