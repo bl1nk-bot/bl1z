@@ -226,6 +226,75 @@ impl DocumentStore {
         Ok(())
     }
 
+    pub fn rename(&self, from: &Path, to: &Path) -> Result<(), DocumentStoreError> {
+        self.validate_relative_path(from)?;
+        self.validate_relative_path(to)?;
+        self.read(from)?;
+
+        let source_path = self.root.join(from);
+        let destination_path = self.root.join(to);
+        let destination_parent =
+            destination_path
+                .parent()
+                .ok_or_else(|| DocumentStoreError::UnsafePath {
+                    path: to.to_path_buf(),
+                    reason: "destination has no parent directory".to_owned(),
+                })?;
+        fs::create_dir_all(destination_parent).map_err(|source| DocumentStoreError::Io {
+            path: to.to_path_buf(),
+            source,
+        })?;
+
+        let canonical_root = self
+            .root
+            .canonicalize()
+            .map_err(|source| DocumentStoreError::Io {
+                path: self.root.clone(),
+                source,
+            })?;
+        let canonical_parent =
+            destination_parent
+                .canonicalize()
+                .map_err(|source| DocumentStoreError::Io {
+                    path: to.to_path_buf(),
+                    source,
+                })?;
+        if !canonical_parent.starts_with(&canonical_root) {
+            return Err(DocumentStoreError::UnsafePath {
+                path: to.to_path_buf(),
+                reason: "path escapes workspace root".to_owned(),
+            });
+        }
+
+        if destination_path.exists() || fs::symlink_metadata(&destination_path).is_ok() {
+            let canonical_destination =
+                destination_path
+                    .canonicalize()
+                    .map_err(|source| DocumentStoreError::Io {
+                        path: to.to_path_buf(),
+                        source,
+                    })?;
+            if !canonical_destination.starts_with(&canonical_root) {
+                return Err(DocumentStoreError::UnsafePath {
+                    path: to.to_path_buf(),
+                    reason: "path escapes workspace root".to_owned(),
+                });
+            }
+            return Err(DocumentStoreError::Io {
+                path: to.to_path_buf(),
+                source: std::io::Error::new(
+                    std::io::ErrorKind::AlreadyExists,
+                    "destination already exists",
+                ),
+            });
+        }
+
+        fs::rename(source_path, destination_path).map_err(|source| DocumentStoreError::Io {
+            path: from.to_path_buf(),
+            source,
+        })
+    }
+
     fn validate_relative_path(&self, path: &Path) -> Result<(), DocumentStoreError> {
         let unsafe_reason = if path.is_absolute() {
             Some("absolute paths are not allowed")

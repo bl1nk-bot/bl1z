@@ -228,3 +228,142 @@ fn rejects_requested_root_that_escapes_the_workspace() {
         DocumentStoreError::UnsafePath { path, .. } if path == Path::new("external")
     ));
 }
+
+#[test]
+fn renames_document_by_path_and_preserves_source_bytes() {
+    let root = temp_vault("rename");
+    let original = "---\nstatus: active\n---\nเนื้อหาเดิม\n";
+    write_document(&root, "notes/old.md", original);
+
+    DocumentStore::new(&root)
+        .rename(Path::new("notes/old.md"), Path::new("archive/new.md"))
+        .expect("rename document");
+
+    assert!(!root.join("notes/old.md").exists());
+    assert_eq!(
+        fs::read(root.join("archive/new.md")).unwrap(),
+        original.as_bytes()
+    );
+}
+
+#[test]
+fn rename_rejects_absolute_and_parent_traversal_paths() {
+    let root = temp_vault("rename-unsafe-path");
+    write_document(&root, "notes/old.md", "old\n");
+    let store = DocumentStore::new(&root);
+
+    let absolute = store
+        .rename(Path::new("notes/old.md"), Path::new("/tmp/new.md"))
+        .expect_err("absolute destination must be rejected");
+    let traversal = store
+        .rename(Path::new("../old.md"), Path::new("notes/new.md"))
+        .expect_err("parent traversal source must be rejected");
+
+    assert!(matches!(absolute, DocumentStoreError::UnsafePath { .. }));
+    assert!(matches!(traversal, DocumentStoreError::UnsafePath { .. }));
+}
+
+#[test]
+fn rename_does_not_overwrite_existing_destination() {
+    let root = temp_vault("rename-existing-destination");
+    write_document(&root, "notes/old.md", "old\n");
+    write_document(&root, "notes/new.md", "new\n");
+
+    let error = DocumentStore::new(&root)
+        .rename(Path::new("notes/old.md"), Path::new("notes/new.md"))
+        .expect_err("existing destination must not be overwritten");
+
+    assert!(matches!(
+        error,
+        DocumentStoreError::Io { source, .. }
+            if source.kind() == std::io::ErrorKind::AlreadyExists
+    ));
+    assert_eq!(
+        fs::read_to_string(root.join("notes/old.md")).unwrap(),
+        "old\n"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("notes/new.md")).unwrap(),
+        "new\n"
+    );
+}
+
+#[test]
+fn rename_rejects_corrupt_source_without_moving_it() {
+    let root = temp_vault("rename-corrupt");
+    let original = "---\nstatus: [broken\n---\nต้นฉบับ\n";
+    write_document(&root, "notes/corrupt.md", original);
+
+    let error = DocumentStore::new(&root)
+        .rename(Path::new("notes/corrupt.md"), Path::new("notes/renamed.md"))
+        .expect_err("corrupt source must not be renamed");
+
+    assert!(matches!(error, DocumentStoreError::Corrupt { .. }));
+    assert_eq!(
+        fs::read_to_string(root.join("notes/corrupt.md")).unwrap(),
+        original
+    );
+    assert!(!root.join("notes/renamed.md").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn rename_rejects_source_symlink_escape() {
+    use std::os::unix::fs::symlink;
+
+    let root = temp_vault("rename-source-symlink");
+    let outside = temp_vault("rename-source-symlink-outside");
+    write_document(&outside, "outside.md", "outside\n");
+    fs::create_dir_all(root.join("notes")).unwrap();
+    symlink(outside.join("outside.md"), root.join("notes/link.md")).unwrap();
+
+    let error = DocumentStore::new(&root)
+        .rename(Path::new("notes/link.md"), Path::new("notes/new.md"))
+        .expect_err("source symlink escaping root must be rejected");
+
+    assert!(matches!(error, DocumentStoreError::UnsafePath { .. }));
+    assert!(root.join("notes/link.md").exists());
+    assert!(outside.join("outside.md").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn rename_rejects_destination_parent_symlink_escape() {
+    use std::os::unix::fs::symlink;
+
+    let root = temp_vault("rename-destination-symlink");
+    let outside = temp_vault("rename-destination-symlink-outside");
+    write_document(&root, "notes/old.md", "old\n");
+    symlink(&outside, root.join("linked")).unwrap();
+
+    let error = DocumentStore::new(&root)
+        .rename(Path::new("notes/old.md"), Path::new("linked/new.md"))
+        .expect_err("destination parent symlink escaping root must be rejected");
+
+    assert!(matches!(error, DocumentStoreError::UnsafePath { .. }));
+    assert!(root.join("notes/old.md").exists());
+    assert!(!outside.join("new.md").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn rename_rejects_existing_destination_symlink_escape() {
+    use std::os::unix::fs::symlink;
+
+    let root = temp_vault("rename-existing-destination-symlink");
+    let outside = temp_vault("rename-existing-destination-symlink-outside");
+    write_document(&root, "notes/old.md", "old\n");
+    write_document(&outside, "outside.md", "outside\n");
+    symlink(outside.join("outside.md"), root.join("notes/new.md")).unwrap();
+
+    let error = DocumentStore::new(&root)
+        .rename(Path::new("notes/old.md"), Path::new("notes/new.md"))
+        .expect_err("destination symlink escaping root must be rejected");
+
+    assert!(matches!(error, DocumentStoreError::UnsafePath { .. }));
+    assert!(root.join("notes/old.md").exists());
+    assert_eq!(
+        fs::read_to_string(outside.join("outside.md")).unwrap(),
+        "outside\n"
+    );
+}
