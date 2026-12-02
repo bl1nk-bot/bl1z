@@ -155,11 +155,6 @@ jobs:
       - name: Cache dependencies
         uses: Swatinem/rust-cache@v2
 
-      - name: Install and run schema tooling
-        run: |
-          python3 -m pip install --requirement requirements-dev.txt
-          python3 tools/test_mylist_schemas.py
-
       - name: Check formatting
         run: cargo fmt --all -- --check
 
@@ -174,6 +169,20 @@ jobs:
 
       - name: Generate documentation
         run: cargo doc --workspace --no-deps --document-private-items
+
+  # Schema validation is Python-only and should run once, independently of the Rust matrix.
+  schema-tests:
+    name: Schema Tests
+    needs: commit-lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Install and run schema tooling
+        run: |
+          python3 -m pip install --requirement requirements-dev.txt
+          python3 tools/test_mylist_schemas.py
 
   # Test examples separately for better visibility
   examples:

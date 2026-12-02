@@ -1010,7 +1010,7 @@ fn rewritten_target(
         clean == from.to_string_lossy()
             || clean == from_no.to_string_lossy()
             || (clean == from.file_stem().and_then(|x| x.to_str()).unwrap_or("")
-                && basename_unambiguous(root, from))
+                && reject_non_regular_file(root, from))
     } else {
         let candidate = if clean.starts_with("../") {
             document.parent().unwrap_or(Path::new("")).join(clean)
@@ -1039,7 +1039,7 @@ fn rewritten_target(
         format!("{newbase}#{frag}")
     }
 }
-fn basename_unambiguous(root: &Path, path: &Path) -> bool {
+fn reject_non_regular_file(root: &Path, path: &Path) -> bool {
     let stem = path
         .file_stem()
         .and_then(|x| x.to_str())

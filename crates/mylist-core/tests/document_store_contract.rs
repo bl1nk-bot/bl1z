@@ -890,13 +890,13 @@ fn basename_matching_ignores_directory_symlinks_and_cycles() {
     use std::os::unix::fs::symlink;
     let root = temp_vault("basename-symlink-cycle");
     let outside = temp_vault("basename-symlink-cycle-outside");
-    write_document(&root, "old.md", "old\n");
+    write_document(&root, "notes/old.md", "old\n");
     write_document(&root, "index.md", "[[old]]\n");
     write_document(&outside, "old.md", "outside\n");
     symlink(&outside, root.join("linked")).unwrap();
     symlink(&root, root.join("cycle")).unwrap();
     DocumentStore::new(&root)
-        .rename(Path::new("old.md"), Path::new("new.md"))
+        .rename(Path::new("notes/old.md"), Path::new("notes/new.md"))
         .unwrap();
     assert_eq!(
         fs::read_to_string(root.join("index.md")).unwrap(),
