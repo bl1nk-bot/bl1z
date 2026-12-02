@@ -1,10 +1,12 @@
 [workspace]
 resolver = "2"
 members = [
+    "apps/mylist",
     "crates/base-rs",
     "crates/base-view",
     "crates/markdown-editor",
     "crates/bl1z",
+    "crates/mylist-core",
 ]
 
 [profile.release]

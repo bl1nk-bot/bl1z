@@ -15,7 +15,7 @@ Build order: `document-store → property-system → query-engine → view-schem
 
 ## Rules
 
-`document-store`, `property-system`, `query-engine`, `view-schema` และ `projection` อยู่ใน reusable crate โดยไม่มี GPUI. `app-renderer` อยู่ใน `apps/mylist` และไม่อ่านไฟล์หรือประเมินสูตรเอง
+`document-store`, `property-system`, `query-engine`, `view-schema` และ `projection` อยู่ใน `crates/mylist-core` โดยไม่มี GPUI. `app-renderer` อยู่ใน `apps/mylist` และไม่อ่านไฟล์หรือประเมินสูตรเอง. `base-view` และ `markdown-editor` เป็น legacy compatibility crates ระหว่าง migration ไม่ใช่ที่อยู่ของ feature ใหม่
 
 สูตรใช้ runtime owner เดิมของ `bl1z`; search behavior เดิมจาก ZIP เป็น compatibility fixture ของ `query-engine` ไม่ใช่ permission ให้สร้าง evaluator ชุดใหม่
 
