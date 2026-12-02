@@ -1727,6 +1727,9 @@ dependencies = [
 [[package]]
 name = "mylist-core"
 version = "0.1.0"
+dependencies = [
+ "serde_yaml",
+]
 
 [[package]]
 name = "naga"

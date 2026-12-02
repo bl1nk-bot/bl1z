@@ -3,6 +3,10 @@
 //! This crate intentionally has no UI, windowing, renderer, or asset ownership.
 //! Domain modules are added phase by phase behind contract tests.
 
+mod document_store;
+
+pub use document_store::{Document, DocumentStore, DocumentStoreError, PropertyValue};
+
 /// Stable package identity used by workspace smoke checks.
 pub const PACKAGE_NAME: &str = "mylist-core";
 

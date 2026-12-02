@@ -4,5 +4,8 @@ version = "0.1.0"
 edition = "2021"
 description = "Reusable document workspace domain and query contracts for mylist"
 
+[dependencies]
+serde_yaml = "0.9"
+
 [lib]
 path = "src/lib.rs"
