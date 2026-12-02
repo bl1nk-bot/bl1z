@@ -1,16 +1,45 @@
 use std::fs;
+use std::ops::Deref;
 use std::path::Path;
 
 use mylist_core::{DocumentStore, DocumentStoreError, Link, SourceSpec};
 
-fn temp_vault(name: &str) -> std::path::PathBuf {
+struct TempVault(std::path::PathBuf);
+
+impl Deref for TempVault {
+    type Target = Path;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for TempVault {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl From<&TempVault> for std::path::PathBuf {
+    fn from(vault: &TempVault) -> Self {
+        vault.0.clone()
+    }
+}
+
+impl Drop for TempVault {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn temp_vault(name: &str) -> TempVault {
     let path = std::env::temp_dir().join(format!(
         "mylist-document-store-{name}-{}",
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&path);
     fs::create_dir_all(&path).expect("create temporary vault");
-    path
+    TempVault(path)
 }
 
 fn write_document(root: &Path, relative: &str, content: &str) {

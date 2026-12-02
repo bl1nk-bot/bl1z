@@ -1,6 +1,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_yaml::{Mapping, Value};
 
@@ -173,7 +174,14 @@ impl LegacyMigration {
             .file_name()
             .expect("destination has file name")
             .to_string_lossy();
-        let temp = parent.join(format!(".{file_name}.migration-{}", std::process::id()));
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or_default();
+        let temp = parent.join(format!(
+            ".{file_name}.migration-{}-{stamp}",
+            std::process::id()
+        ));
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)

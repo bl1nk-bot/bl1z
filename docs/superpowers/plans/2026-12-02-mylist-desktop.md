@@ -6,7 +6,9 @@
 
 **Architecture:** `Vault adapter → Document → Property resolver → Query → Projection → ViewDefinition → app renderer`. Dashboard เป็น view composition; formula runtime มี owner เดียวคือ `bl1z`; GPUI อยู่ใน app เท่านั้น
 
-**Tech Stack:** Rust workspace, GPUI 0.2.2 เฉพาะ app, serde/serde_json/serde_yml/TOML/anyhow ตามการใช้งานจริง, `bl1z` formula runtime
+**Tech Stack:** Rust workspace, GPUI 0.2.2 เฉพาะ app, serde/serde_json/serde_yaml/TOML/anyhow ตามการใช้งานจริง, `bl1z` formula runtime
+
+> **บันทึก deviation:** แผนเดิมใช้ชื่อ `serde_yml` แต่ workspace ที่ตรวจสอบและ crate ที่รองรับ MSRV ปัจจุบันใช้ `serde_yaml = 0.9` อยู่แล้ว ทั้ง migration, DocumentStore และ schema fixture จึงคง `serde_yaml` เพื่อรักษา API/พฤติกรรมที่ผ่าน contract tests และไม่เปลี่ยน dependency โดยไม่มี compatibility proof
 
 **Spec:** `docs/mylist-desktop-spec.md`
 
