@@ -1,4 +1,5 @@
-use std::fs;
+use std::fs::{self, File, OpenOptions};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde_yaml::{Mapping, Value};
@@ -71,6 +72,7 @@ impl LegacyMigration {
         if !source.is_file() {
             return Ok(false);
         }
+        self.ensure_contained(&source, source_name)?;
         let raw = fs::read_to_string(&source).map_err(|source| MigrationError::Io {
             path: PathBuf::from(source_name),
             source,
@@ -82,20 +84,11 @@ impl LegacyMigration {
             }
         })?;
         let destination = self.root.join(destination_name);
-        if destination.exists() {
+        self.ensure_contained(&destination, destination_name)?;
+        if fs::symlink_metadata(&destination).is_ok() {
             return Ok(false);
         }
-        let parent = destination
-            .parent()
-            .expect("canonical migration destination has parent");
-        fs::create_dir_all(parent).map_err(|source| MigrationError::Io {
-            path: PathBuf::from(destination_name),
-            source,
-        })?;
-        fs::write(&destination, raw).map_err(|source| MigrationError::Io {
-            path: PathBuf::from(destination_name),
-            source,
-        })?;
+        self.atomic_write(&destination, destination_name, raw.as_bytes())?;
         Ok(true)
     }
 
@@ -104,6 +97,7 @@ impl LegacyMigration {
         if !source.is_file() {
             return Ok(());
         }
+        self.ensure_contained(&source, "dashboard.yaml")?;
         let raw = fs::read_to_string(&source).map_err(|source| MigrationError::Io {
             path: PathBuf::from("dashboard.yaml"),
             source,
@@ -114,29 +108,100 @@ impl LegacyMigration {
                 reason: source.to_string(),
             })?;
         let destination = self.root.join(".mylist/bases/dashboard.base.yaml");
-        if destination.exists() {
+        self.ensure_contained(&destination, ".mylist/bases/dashboard.base.yaml")?;
+        if fs::symlink_metadata(&destination).is_ok() {
             return Ok(());
         }
-        let normalized = normalize_dashboard(value);
+        let normalized = normalize_dashboard(value).map_err(|reason| MigrationError::Corrupt {
+            path: PathBuf::from("dashboard.yaml"),
+            reason,
+        })?;
         let output =
             serde_yaml::to_string(&normalized).map_err(|source| MigrationError::Corrupt {
                 path: PathBuf::from("dashboard.yaml"),
                 reason: source.to_string(),
             })?;
-        fs::create_dir_all(
-            destination
-                .parent()
-                .expect("canonical base destination has parent"),
-        )
-        .map_err(|source| MigrationError::Io {
-            path: PathBuf::from(".mylist/bases"),
-            source,
-        })?;
-        fs::write(destination, output).map_err(|source| MigrationError::Io {
-            path: PathBuf::from(".mylist/bases/dashboard.base.yaml"),
-            source,
-        })?;
+        self.atomic_write(
+            &destination,
+            ".mylist/bases/dashboard.base.yaml",
+            output.as_bytes(),
+        )?;
         migrated.push(PathBuf::from("dashboard.yaml"));
+        Ok(())
+    }
+
+    fn ensure_contained(&self, path: &Path, display: &str) -> Result<(), MigrationError> {
+        let root = fs::canonicalize(&self.root).map_err(|source| MigrationError::Io {
+            path: self.root.clone(),
+            source,
+        })?;
+        let mut existing = path;
+        while fs::symlink_metadata(existing).is_err() {
+            existing = existing.parent().ok_or_else(|| MigrationError::Corrupt {
+                path: PathBuf::from(display),
+                reason: "path has no existing parent inside vault".into(),
+            })?;
+        }
+        let resolved = fs::canonicalize(existing).map_err(|source| MigrationError::Io {
+            path: PathBuf::from(display),
+            source,
+        })?;
+        if !resolved.starts_with(&root) {
+            return Err(MigrationError::Corrupt {
+                path: PathBuf::from(display),
+                reason: "path resolves outside vault".into(),
+            });
+        }
+        Ok(())
+    }
+
+    fn atomic_write(
+        &self,
+        destination: &Path,
+        display: &str,
+        contents: &[u8],
+    ) -> Result<(), MigrationError> {
+        let parent = destination
+            .parent()
+            .expect("canonical migration destination has parent");
+        self.ensure_contained(parent, display)?;
+        fs::create_dir_all(parent).map_err(|source| MigrationError::Io {
+            path: PathBuf::from(display),
+            source,
+        })?;
+        let file_name = destination
+            .file_name()
+            .expect("destination has file name")
+            .to_string_lossy();
+        let temp = parent.join(format!(".{file_name}.migration-{}", std::process::id()));
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)
+            .map_err(|source| MigrationError::Io {
+                path: PathBuf::from(display),
+                source,
+            })?;
+        file.write_all(contents)
+            .and_then(|_| file.sync_all())
+            .map_err(|source| MigrationError::Io {
+                path: PathBuf::from(display),
+                source,
+            })?;
+        if fs::symlink_metadata(destination).is_ok() {
+            let _ = fs::remove_file(&temp);
+            return Ok(());
+        }
+        fs::rename(&temp, destination).map_err(|source| MigrationError::Io {
+            path: PathBuf::from(display),
+            source,
+        })?;
+        File::open(parent)
+            .and_then(|dir| dir.sync_all())
+            .map_err(|source| MigrationError::Io {
+                path: PathBuf::from(display),
+                source,
+            })?;
         Ok(())
     }
 }
@@ -145,101 +210,127 @@ pub fn migrate_legacy(root: impl AsRef<Path>) -> Result<MigrationReport, Migrati
     LegacyMigration::new(root.as_ref()).migrate()
 }
 
-fn normalize_dashboard(value: Value) -> Value {
-    let Value::Mapping(mut root) = value else {
-        return value;
-    };
+fn key(name: &str) -> Value {
+    Value::String(name.into())
+}
 
-    if let Some(properties) = root.remove(Value::String("properties".into())) {
-        root.insert(
-            Value::String("properties".into()),
-            normalize_properties(properties),
-        );
+fn mapping(value: Value, name: &str) -> Result<Mapping, String> {
+    match value {
+        Value::Mapping(value) => Ok(value),
+        _ => Err(format!("{name} must be a mapping")),
     }
-    if let Some(formulas) = root.remove(Value::String("formulas".into())) {
+}
+
+fn normalize_dashboard(value: Value) -> Result<Value, String> {
+    let mut root = mapping(value, "dashboard root")?;
+    if let Some(properties) = root.remove(key("properties")) {
+        root.insert(key("properties"), normalize_properties(properties)?);
+    }
+    if let Some(formulas) = root.remove(key("formulas")) {
+        let formulas = mapping(formulas, "formulas")?;
         let properties = root
-            .entry(Value::String("properties".into()))
+            .entry(key("properties"))
             .or_insert_with(|| Value::Mapping(Mapping::new()));
-        if let Value::Mapping(properties) = properties {
-            if let Value::Mapping(formulas) = formulas {
-                for (name, expression) in formulas {
-                    let mut declaration = Mapping::new();
-                    declaration.insert(
-                        Value::String("type".into()),
-                        Value::String("formula".into()),
-                    );
-                    declaration.insert(Value::String("expression".into()), expression);
-                    properties.insert(name, Value::Mapping(declaration));
-                }
-            }
-        }
-    }
-    if let Some(filters) = root.remove(Value::String("filters".into())) {
-        let query = root
-            .entry(Value::String("query".into()))
-            .or_insert_with(|| Value::Mapping(Mapping::new()));
-        if let Value::Mapping(query) = query {
-            query.insert(Value::String("filter".into()), filters);
-        }
-    }
-    if let Some(views) = root.remove(Value::String("views".into())) {
-        root.insert(Value::String("views".into()), normalize_views(views));
-    }
-    Value::Mapping(root)
-}
-
-fn normalize_properties(value: Value) -> Value {
-    let Value::Mapping(properties) = value else {
-        return value;
-    };
-    let mut output = Mapping::new();
-    for (key, value) in properties {
-        let Value::Mapping(mut declaration) = value else {
-            output.insert(key, value);
-            continue;
+        let properties = match properties {
+            Value::Mapping(properties) => properties,
+            _ => return Err("properties must be a mapping".into()),
         };
-        if let Some(display_name) = declaration.remove(Value::String("displayName".into())) {
-            declaration.insert(Value::String("display_name".into()), display_name);
+        for (name, expression) in formulas {
+            let mut declaration = Mapping::new();
+            declaration.insert(key("type"), Value::String("formula".into()));
+            declaration.insert(key("expression"), expression);
+            properties.insert(name, Value::Mapping(declaration));
         }
-        output.insert(key, Value::Mapping(declaration));
     }
-    Value::Mapping(output)
+    let filters = root.remove(key("filters"));
+    let order = root.remove(key("order"));
+    if filters.is_some() || order.is_some() {
+        let query = root
+            .entry(key("query"))
+            .or_insert_with(|| Value::Mapping(Mapping::new()));
+        let query = match query {
+            Value::Mapping(query) => query,
+            _ => return Err("query must be a mapping".into()),
+        };
+        if let Some(filters) = filters {
+            query.insert(key("filter"), filters);
+        }
+        if let Some(order) = order {
+            query.insert(key("sort"), order);
+        }
+    }
+    if let Some(query) = root.get(key("query")) {
+        if !matches!(query, Value::Mapping(_)) {
+            return Err("query must be a mapping".into());
+        }
+    }
+    if let Some(views) = root.remove(key("views")) {
+        root.insert(key("views"), normalize_views(views)?);
+    }
+    Ok(Value::Mapping(root))
 }
 
-fn normalize_views(value: Value) -> Value {
+fn normalize_properties(value: Value) -> Result<Value, String> {
+    let properties = mapping(value, "properties")?;
+    let mut output = Mapping::new();
+    for (property_key, value) in properties {
+        let mut declaration = mapping(value, "property declaration")?;
+        if let Some(display_name) = declaration.remove(key("displayName")) {
+            declaration.insert(key("display_name"), display_name);
+        }
+        output.insert(property_key, Value::Mapping(declaration));
+    }
+    Ok(Value::Mapping(output))
+}
+
+fn normalize_views(value: Value) -> Result<Value, String> {
     let Value::Sequence(views) = value else {
-        return value;
+        return Err("views must be a sequence".into());
     };
-    Value::Sequence(
-        views
-            .into_iter()
-            .map(|value| {
-                let Value::Mapping(mut view) = value else {
-                    return value;
-                };
-                if let Some(kind) = view.remove(Value::String("type".into())) {
-                    let kind = match kind.as_str() {
-                        Some("cards") => Value::String("card".into()),
-                        Some("board") => Value::String("kanban".into()),
-                        _ => kind,
-                    };
-                    view.insert(Value::String("kind".into()), kind);
-                }
-                if let Some(group_by) = view.remove(Value::String("groupBy".into())) {
-                    view.insert(Value::String("group_by".into()), group_by);
-                }
-                if let Some(limit) = view.remove(Value::String("limit".into())) {
-                    view.insert(
-                        Value::String("query".into()),
-                        Value::Mapping({
-                            let mut query = Mapping::new();
-                            query.insert(Value::String("limit".into()), limit);
-                            query
-                        }),
-                    );
-                }
-                Value::Mapping(view)
-            })
-            .collect(),
-    )
+    views
+        .into_iter()
+        .map(normalize_view)
+        .collect::<Result<Vec<_>, _>>()
+        .map(Value::Sequence)
+}
+
+fn normalize_view(value: Value) -> Result<Value, String> {
+    let mut view = mapping(value, "view")?;
+    let kind = view
+        .remove(key("type"))
+        .or_else(|| view.get(key("kind")).cloned());
+    if let Some(kind) = kind {
+        let kind = match kind.as_str() {
+            Some("cards") => Value::String("card".into()),
+            Some("board") => Value::String("kanban".into()),
+            _ => kind,
+        };
+        view.insert(key("kind"), kind);
+    }
+    if let Some(group_by) = view.remove(key("groupBy")) {
+        view.insert(key("group_by"), group_by);
+    }
+    let order = view.remove(key("order"));
+    let limit = view.remove(key("limit"));
+    if order.is_some() || limit.is_some() {
+        let query = view
+            .entry(key("query"))
+            .or_insert_with(|| Value::Mapping(Mapping::new()));
+        let query = match query {
+            Value::Mapping(query) => query,
+            _ => return Err("view query must be a mapping".into()),
+        };
+        if let Some(order) = order {
+            query.insert(key("sort"), order);
+        }
+        if let Some(limit) = limit {
+            query.insert(key("limit"), limit);
+        }
+    }
+    if let Some(query) = view.get(key("query")) {
+        if !matches!(query, Value::Mapping(_)) {
+            return Err("view query must be a mapping".into());
+        }
+    }
+    Ok(Value::Mapping(view))
 }

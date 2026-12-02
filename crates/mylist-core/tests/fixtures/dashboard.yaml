@@ -1,0 +1,41 @@
+version: 1
+id: legacy-dashboard
+name: Legacy dashboard
+properties:
+  status:
+    type: select
+    displayName: Status
+formulas:
+  score: len(file.tags)
+filters: 'status != "archived"'
+order:
+  - property: file.name
+    direction: asc
+query:
+  search:
+    mode: hybrid
+views:
+  - id: cards
+    name: Cards
+    type: cards
+    order:
+      - property: priority
+        direction: desc
+    limit: 10
+    query:
+      filter: 'status == "active"'
+      sort:
+        - property: created
+          direction: asc
+  - id: board
+    name: Board
+    kind: cards
+    groupBy:
+      property: status
+      direction: asc
+  - id: kanban
+    name: Kanban
+    type: board
+    groupBy:
+      property: status
+      direction: asc

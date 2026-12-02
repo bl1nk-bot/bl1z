@@ -19,7 +19,7 @@ fn write_fixture(root: &Path, relative: &str, contents: &str) {
 #[test]
 fn migrates_legacy_metadata_to_mylist_without_removing_sources() {
     let root = temp_vault("metadata");
-    let dashboard = include_str!("../../../..//mylist-source/assets/dashboard.yaml");
+    let dashboard = include_str!("fixtures/dashboard.yaml");
     let workspace = r#"{"open":["notes/today.md"],"lastView":"dashboard","viewIndex":2}"#;
     let types = r#"{"types":{"item":{"properties":["id","kind","done","file.name"]}}}"#;
     let backlinks = r#"{"links":{"notes/today.md":["notes/plan.md"]}}"#;
@@ -133,4 +133,101 @@ fn migration_skips_absent_legacy_files_without_inventing_schema() {
 
     assert!(report.migrated.is_empty());
     assert!(!root.join(".mylist").exists());
+}
+
+#[test]
+fn migration_rejects_canonical_destination_symlink_escape() {
+    use std::os::unix::fs::symlink;
+    let root = temp_vault("destination-symlink");
+    let outside = temp_vault("destination-symlink-outside");
+    write_fixture(&root, "types.json", r#"{"types":{}}"#);
+    symlink(&outside, root.join(".mylist")).unwrap();
+
+    let error = migrate_legacy(&root).expect_err("escaping canonical destination must be rejected");
+
+    assert!(matches!(error, MigrationError::Corrupt { .. }));
+    assert!(!outside.join("types.json").exists());
+}
+
+#[test]
+fn migration_rejects_legacy_source_symlink_escape() {
+    use std::os::unix::fs::symlink;
+    let root = temp_vault("source-symlink");
+    let outside = temp_vault("source-symlink-outside");
+    write_fixture(&outside, "types.json", r#"{"types":{}}"#);
+    symlink(outside.join("types.json"), root.join("types.json")).unwrap();
+
+    let error = migrate_legacy(&root).expect_err("escaping legacy source must be rejected");
+
+    assert!(matches!(error, MigrationError::Corrupt { .. }));
+    assert!(!root.join(".mylist/types.json").exists());
+}
+
+#[test]
+fn migration_normalizes_and_merges_dashboard_and_view_queries() {
+    let root = temp_vault("query-merge");
+    write_fixture(
+        &root,
+        "dashboard.yaml",
+        include_str!("fixtures/dashboard.yaml"),
+    );
+
+    migrate_legacy(&root).expect("legacy migration");
+    let normalized: serde_yaml::Value = serde_yaml::from_str(
+        &fs::read_to_string(root.join(".mylist/bases/dashboard.base.yaml")).unwrap(),
+    )
+    .unwrap();
+    let root_map = normalized.as_mapping().unwrap();
+    let query = root_map.get("query").unwrap().as_mapping().unwrap();
+    assert!(query.get("filter").is_some());
+    assert!(query.get("search").is_some());
+    assert!(query.get("sort").is_some());
+    let views = root_map.get("views").unwrap().as_sequence().unwrap();
+    let first = views[0].as_mapping().unwrap();
+    assert_eq!(first.get("kind").unwrap().as_str(), Some("card"));
+    let view_query = first.get("query").unwrap().as_mapping().unwrap();
+    assert!(view_query.get("filter").is_some());
+    assert!(view_query.get("sort").is_some());
+    assert_eq!(view_query.get("limit").unwrap().as_i64(), Some(10));
+    assert_eq!(views[1].get("kind").unwrap().as_str(), Some("card"));
+}
+
+#[test]
+fn migration_rejects_non_mapping_schema_sections_without_dropping_data() {
+    for (name, field) in [
+        ("properties", "properties"),
+        ("formulas", "formulas"),
+        ("query", "query"),
+    ] {
+        let root = temp_vault(&format!("non-mapping-{name}"));
+        write_fixture(&root, "dashboard.yaml", &format!("{field}: []\n"));
+        let error = migrate_legacy(&root).expect_err("invalid section must be corrupt");
+        assert!(matches!(error, MigrationError::Corrupt { .. }));
+        assert!(!root.join(".mylist/bases/dashboard.base.yaml").exists());
+    }
+}
+
+#[test]
+fn migration_rejects_non_mapping_view_entries() {
+    let root = temp_vault("non-mapping-view");
+    write_fixture(&root, "dashboard.yaml", "views:\n  - broken\n");
+
+    let error = migrate_legacy(&root).expect_err("invalid view must be corrupt");
+
+    assert!(matches!(error, MigrationError::Corrupt { .. }));
+}
+
+#[test]
+fn migration_preserves_existing_dashboard_output() {
+    let root = temp_vault("dashboard-preserve");
+    write_fixture(&root, "dashboard.yaml", "version: 1\n");
+    let existing = "existing: true\n";
+    write_fixture(&root, ".mylist/bases/dashboard.base.yaml", existing);
+
+    migrate_legacy(&root).expect("existing output should be preserved");
+
+    assert_eq!(
+        fs::read_to_string(root.join(".mylist/bases/dashboard.base.yaml")).unwrap(),
+        existing
+    );
 }
