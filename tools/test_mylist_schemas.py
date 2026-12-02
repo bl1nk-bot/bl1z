@@ -3,15 +3,14 @@
 
 import json
 import unittest
-import warnings
 from pathlib import Path
 
 import jsonschema
-
-warnings.filterwarnings("ignore", message=".*RefResolver is deprecated.*")
+from referencing import Registry, Resource
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMAS = ROOT / "schemas"
+DRAFT_07_URI = "http://json-schema.org/draft-07/schema#"
 
 
 def load_json(path: Path):
@@ -25,12 +24,18 @@ class MylistSchemaContractTests(unittest.TestCase):
         cls.base = load_json(cls.base_path)
         cls.property = load_json(SCHEMAS / "mylist-property.schema.json")
         cls.query = load_json(SCHEMAS / "mylist-query.schema.json")
-        store = {
-            (SCHEMAS / "mylist-property.schema.json").as_uri(): cls.property,
-            (SCHEMAS / "mylist-query.schema.json").as_uri(): cls.query,
-        }
-        resolver = jsonschema.RefResolver(cls.base_path.as_uri(), cls.base, store=store)
-        cls.base_validator = jsonschema.Draft7Validator(cls.base, resolver=resolver)
+        base_for_validation = dict(cls.base)
+        # The old resolver supplied this base URI explicitly. Keep relative
+        # external refs equivalent without changing the schema documents.
+        base_for_validation["$id"] = cls.base_path.as_uri()
+        registry = Registry()
+        for path, schema in (
+            (cls.base_path, base_for_validation),
+            (SCHEMAS / "mylist-property.schema.json", cls.property),
+            (SCHEMAS / "mylist-query.schema.json", cls.query),
+        ):
+            registry = registry.with_resource(path.as_uri(), Resource.from_contents(schema))
+        cls.base_validator = jsonschema.Draft7Validator(base_for_validation, registry=registry)
         cls.property_validator = jsonschema.Draft7Validator(cls.property)
         cls.query_validator = jsonschema.Draft7Validator(cls.query)
 
@@ -101,8 +106,11 @@ class MylistSchemaContractTests(unittest.TestCase):
         )
 
     def test_all_schemas_use_draft_07_definitions(self):
-        for path in SCHEMAS.glob("*.schema.json"):
+        schema_paths = sorted(SCHEMAS.glob("*.schema.json"))
+        self.assertTrue(schema_paths, "schema glob must match at least one schema")
+        for path in schema_paths:
             schema = load_json(path)
+            self.assertEqual(DRAFT_07_URI, schema.get("$schema"), path)
             self.assertNotIn("$defs", schema, path)
             self.assertIn("definitions", schema, path)
 

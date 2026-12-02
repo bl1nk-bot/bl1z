@@ -155,6 +155,11 @@ jobs:
       - name: Cache dependencies
         uses: Swatinem/rust-cache@v2
 
+      - name: Install and run schema tooling
+        run: |
+          python3 -m pip install --requirement requirements-dev.txt
+          python3 tools/test_mylist_schemas.py
+
       - name: Check formatting
         run: cargo fmt --all -- --check
 
