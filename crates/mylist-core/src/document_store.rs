@@ -92,6 +92,24 @@ impl fmt::Display for DocumentStoreError {
 
 impl std::error::Error for DocumentStoreError {}
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum CleanupStatus {
+    Complete,
+    Pending { entry: PathBuf, reason: String },
+}
+
+impl CleanupStatus {
+    pub fn is_complete(&self) -> bool {
+        matches!(self, Self::Complete)
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct RestoreReceipt {
+    pub destination: PathBuf,
+    pub cleanup: CleanupStatus,
+}
+
 #[derive(Debug, Clone)]
 pub struct DocumentStore {
     root: PathBuf,
@@ -260,7 +278,8 @@ impl DocumentStore {
         let write_result = temporary
             .write_all(contents.as_bytes())
             .and_then(|()| temporary.sync_all())
-            .and_then(|()| fs::rename(&temporary_path, &path));
+            .and_then(|()| fs::rename(&temporary_path, &path))
+            .and_then(|()| sync_directory(parent));
         if let Err(source) = write_result {
             let _ = fs::remove_file(&temporary_path);
             return Err(DocumentStoreError::Io {
@@ -483,24 +502,49 @@ impl DocumentStore {
                 path: relative_path.to_path_buf(),
                 reason: source.to_string(),
             })?;
-        if let Err(source) = fs::write(&metadata_path, metadata_contents) {
+        let metadata_temp_path = entry.join(".metadata.yaml.tmp");
+        let metadata_write_result = (|| -> std::io::Result<()> {
+            let mut metadata_temp = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&metadata_temp_path)?;
+            metadata_temp.write_all(metadata_contents.as_bytes())?;
+            metadata_temp.sync_all()?;
+            fs::rename(&metadata_temp_path, &metadata_path)?;
+            sync_directory(&entry)
+        })();
+        if let Err(source) = metadata_write_result {
+            let _ = fs::remove_file(&metadata_temp_path);
             let _ = fs::remove_dir_all(&entry);
             return Err(DocumentStoreError::Io {
-                path: metadata_path,
+                path: metadata_path.clone(),
                 source,
             });
         }
         if let Err(source) = fs::rename(&source, &payload_path) {
-            let _ = fs::remove_dir_all(&entry);
             return Err(DocumentStoreError::Io {
                 path: relative_path.to_path_buf(),
                 source,
             });
         }
+        if let Some(source_parent) = source.parent() {
+            sync_directory(source_parent).map_err(|source| DocumentStoreError::Io {
+                path: relative_path.to_path_buf(),
+                source,
+            })?;
+        }
+        sync_directory(&entry).map_err(|source| DocumentStoreError::Io {
+            path: entry.clone(),
+            source,
+        })?;
+        sync_directory(&canonical_trash_root).map_err(|source| DocumentStoreError::Io {
+            path: canonical_trash_root,
+            source,
+        })?;
         Ok(entry)
     }
 
-    pub fn restore(&self, trash_entry: &Path) -> Result<(), DocumentStoreError> {
+    pub fn restore(&self, trash_entry: &Path) -> Result<RestoreReceipt, DocumentStoreError> {
         let canonical_root = self.canonical_root()?;
         let trash_root = self.root.join(".trash");
         let canonical_trash_root =
@@ -521,12 +565,18 @@ impl DocumentStore {
         } else {
             self.root.join(trash_entry)
         };
-        let canonical_entry = entry
-            .canonicalize()
-            .map_err(|source| DocumentStoreError::Io {
-                path: trash_entry.to_path_buf(),
-                source,
-            })?;
+        let canonical_entry = entry.canonicalize().map_err(|source| {
+            if source.kind() == std::io::ErrorKind::NotFound {
+                DocumentStoreError::Missing {
+                    path: trash_entry.to_path_buf(),
+                }
+            } else {
+                DocumentStoreError::Io {
+                    path: trash_entry.to_path_buf(),
+                    source,
+                }
+            }
+        })?;
         if !canonical_entry.starts_with(&canonical_trash_root)
             || canonical_entry == canonical_trash_root
         {
@@ -537,11 +587,18 @@ impl DocumentStore {
         }
         let metadata_path = canonical_entry.join("metadata.yaml");
         let payload_path = canonical_entry.join("payload");
-        let metadata_raw =
-            fs::read_to_string(&metadata_path).map_err(|source| DocumentStoreError::Io {
-                path: metadata_path.clone(),
-                source,
-            })?;
+        let metadata_raw = fs::read_to_string(&metadata_path).map_err(|source| {
+            if source.kind() == std::io::ErrorKind::NotFound {
+                DocumentStoreError::Missing {
+                    path: metadata_path.clone(),
+                }
+            } else {
+                DocumentStoreError::Io {
+                    path: metadata_path.clone(),
+                    source,
+                }
+            }
+        })?;
         let metadata: serde_yaml::Value =
             serde_yaml::from_str(&metadata_raw).map_err(|source| DocumentStoreError::Corrupt {
                 path: metadata_path.clone(),
@@ -582,15 +639,33 @@ impl DocumentStore {
                 reason: "restore destination escapes workspace root".to_owned(),
             });
         }
-        fs::rename(&payload_path, &destination).map_err(|source| DocumentStoreError::Io {
-            path: destination.clone(),
+        fs::rename(&payload_path, &destination).map_err(|source| {
+            if source.kind() == std::io::ErrorKind::NotFound {
+                DocumentStoreError::Missing {
+                    path: payload_path.clone(),
+                }
+            } else {
+                DocumentStoreError::Io {
+                    path: destination.clone(),
+                    source,
+                }
+            }
+        })?;
+        sync_directory(parent).map_err(|source| DocumentStoreError::Io {
+            path: parent.to_path_buf(),
             source,
         })?;
-        fs::remove_dir_all(&canonical_entry).map_err(|source| DocumentStoreError::Io {
-            path: canonical_entry,
-            source,
-        })?;
-        Ok(())
+        let cleanup = match fs::remove_dir_all(&canonical_entry) {
+            Ok(()) => CleanupStatus::Complete,
+            Err(source) => CleanupStatus::Pending {
+                entry: canonical_entry,
+                reason: source.to_string(),
+            },
+        };
+        Ok(RestoreReceipt {
+            destination: original,
+            cleanup,
+        })
     }
 
     fn canonical_root(&self) -> Result<PathBuf, DocumentStoreError> {
@@ -832,6 +907,19 @@ fn rewrite_link_targets(
         cursor = content_start + end_offset + close.len();
     }
     rewritten
+}
+
+// On Unix, syncing the directory makes a completed rename durable across a
+// crash. Other platforms retain atomic namespace semantics but do not promise
+// directory fsync through this API.
+#[cfg(unix)]
+fn sync_directory(path: &Path) -> std::io::Result<()> {
+    fs::File::open(path)?.sync_all()
+}
+
+#[cfg(not(unix))]
+fn sync_directory(_path: &Path) -> std::io::Result<()> {
+    Ok(())
 }
 
 fn parse_markdown(

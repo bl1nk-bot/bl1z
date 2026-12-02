@@ -7,7 +7,8 @@ mod document_store;
 mod migration;
 
 pub use document_store::{
-    Dataset, Document, DocumentStore, DocumentStoreError, Link, PropertyValue, SourceSpec,
+    CleanupStatus, Dataset, Document, DocumentStore, DocumentStoreError, Link, PropertyValue,
+    RestoreReceipt, SourceSpec,
 };
 pub use migration::{migrate_legacy, LegacyMigration, MigrationError, MigrationReport};
 

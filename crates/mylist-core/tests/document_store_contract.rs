@@ -473,12 +473,63 @@ fn trashes_and_restores_markdown_with_original_path_and_filename() {
     assert!(trash_entry.join("metadata.yaml").is_file());
     assert!(trash_entry.join("payload").is_file());
 
-    store.restore(&trash_entry).expect("restore document");
+    let receipt = store.restore(&trash_entry).expect("restore document");
+    assert_eq!(receipt.destination, Path::new("notes/Meeting Notes.md"));
+    assert!(receipt.cleanup.is_complete());
     assert_eq!(
         fs::read_to_string(root.join("notes/Meeting Notes.md")).unwrap(),
         original
     );
     assert!(!trash_entry.exists());
+}
+
+#[test]
+fn restore_reports_missing_metadata_as_missing_and_keeps_entry() {
+    let root = temp_vault("restore-missing-metadata");
+    write_document(&root, "notes/original.md", "original\n");
+    let store = DocumentStore::new(&root);
+    let trash_entry = store.trash(Path::new("notes/original.md")).unwrap();
+    fs::remove_file(trash_entry.join("metadata.yaml")).unwrap();
+
+    let error = store
+        .restore(&trash_entry)
+        .expect_err("metadata is required");
+
+    assert!(matches!(error, DocumentStoreError::Missing { .. }));
+    assert!(trash_entry.exists());
+    assert!(!root.join("notes/original.md").exists());
+}
+
+#[test]
+fn restore_reports_missing_payload_as_missing_and_keeps_metadata_for_repair() {
+    let root = temp_vault("restore-missing-payload");
+    write_document(&root, "notes/original.md", "original\n");
+    let store = DocumentStore::new(&root);
+    let trash_entry = store.trash(Path::new("notes/original.md")).unwrap();
+    fs::remove_file(trash_entry.join("payload")).unwrap();
+
+    let error = store
+        .restore(&trash_entry)
+        .expect_err("payload is required");
+
+    assert!(matches!(error, DocumentStoreError::Missing { .. }));
+    assert!(trash_entry.join("metadata.yaml").is_file());
+    assert!(!root.join("notes/original.md").exists());
+}
+
+#[test]
+fn restoring_an_already_consumed_entry_reports_missing_instead_of_ambiguous_io() {
+    let root = temp_vault("restore-retry");
+    write_document(&root, "notes/original.md", "original\n");
+    let store = DocumentStore::new(&root);
+    let trash_entry = store.trash(Path::new("notes/original.md")).unwrap();
+    store.restore(&trash_entry).unwrap();
+
+    let error = store
+        .restore(&trash_entry)
+        .expect_err("consumed entry is gone");
+
+    assert!(matches!(error, DocumentStoreError::Missing { .. }));
 }
 
 #[test]
