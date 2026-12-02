@@ -6,9 +6,10 @@ tags:
   - checkpoint
   - document-store
   - architecture
-status: ready-for-pr
+status: pr-open
 branch: feat/mylist-document-store
 commit: 111b7a0edeed9670a82b4c4d8c487561a495f972
+pull_request: https://github.com/bl1nk-bot/bl1z/pull/69
 ---
 
 # DocumentStore Phase Checkpoint
@@ -48,6 +49,8 @@ commit: 111b7a0edeed9670a82b4c4d8c487561a495f972
 - `git diff HEAD^ HEAD --check`
 - `cargo test -p mylist-core`
 - `cargo test --workspace`
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`
+- `cargo test --workspace --doc`
 - ไม่มี conflict markers ใน source ที่เปลี่ยน
 - working tree สะอาดหลัง implementation
 
@@ -59,7 +62,7 @@ commit: 111b7a0edeed9670a82b4c4d8c487561a495f972
 
 ## Gate status
 
-สถานะรอบนี้คือพร้อมเปิด PR เพื่อ review บน GitHub ไม่ใช่การ merge เข้า `main` และยังไม่อนุมัติให้เริ่ม PropertyResolver จนกว่า PR จะผ่าน human review และตรวจ public contract ของ `DocumentStore` ใน integration branch
+เปิด PR #69 เพื่อ review บน GitHub แล้ว แต่ยังไม่ merge เข้า `main` และยังไม่อนุมัติให้เริ่ม PropertyResolver จนกว่า PR จะผ่าน human review และตรวจ public contract ของ `DocumentStore` ใน integration branch
 
 ข้อจำกัดที่บันทึกไว้: บน platform ที่ไม่ใช่ Unix ไม่มี directory fsync จึงรับประกัน atomic namespace semantics แต่ไม่อ้าง crash durability ของ directory entry
 

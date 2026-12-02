@@ -22,5 +22,6 @@
 - [x] Migration contract added and verified
 - [x] Parallel agent worktrees reviewed, merged, and removed
 - [x] Full workspace verification passed before PR preparation
+- [x] GitHub PR #69 opened from `feat/mylist-document-store`
 - [ ] Human review and merge of the GitHub PR
 - [ ] Review public DocumentStore contract before branching `feat/mylist-property-system`

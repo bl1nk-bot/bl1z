@@ -31,7 +31,7 @@
   - Acceptance: filename/title fallback, missing/corrupt/path safety และ migration tests ผ่าน
   - Verify: `cargo test -p mylist-core --test document_store_contract --test migration_contract`
   - Checkpoint: `docs/checkpoints/2026-12-02-document-store.md`; implementation commit `111b7a0`
-  - Gate: เปิด PR เพื่อ human review ก่อนแตก `feat/mylist-property-system`
+  - Gate: เปิด PR #69 เพื่อ human review แล้ว; ห้ามแตก `feat/mylist-property-system` จนกว่า PR จะผ่าน review และ merge
 
 - [ ] `property-system`: สร้าง PropertyValue, PropertyType, resolver และ legacy mapping บน branch `feat/mylist-property-system` หลัง review document-store
   - Acceptance: stored/file/link/formula/rollup source แยกได้; formula ไม่เขียนกลับ
