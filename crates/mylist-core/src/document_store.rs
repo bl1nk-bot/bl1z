@@ -866,7 +866,17 @@ fn previous_markdown_label(body: &str, destination_start: usize) -> Option<&str>
     let prefix = &body[..destination_start];
     let label_start = prefix.rfind('[')? + 1;
     let label = &prefix[label_start..];
-    (!label.contains(']')).then_some(label)
+    let has_unescaped_close = label.char_indices().any(|(index, ch)| {
+        ch == ']'
+            && label[..index]
+                .bytes()
+                .rev()
+                .take_while(|&byte| byte == b'\\')
+                .count()
+                % 2
+                == 0
+    });
+    (!has_unescaped_close).then_some(label)
 }
 
 fn rewrite_document_links(

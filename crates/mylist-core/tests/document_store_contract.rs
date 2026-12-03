@@ -98,6 +98,30 @@ fn reads_markdown_and_obsidian_links_without_treating_external_urls_as_documents
 }
 
 #[test]
+fn reads_markdown_alias_with_escaped_closing_bracket() {
+    let root = temp_vault("escaped-link-alias");
+    write_document(
+        &root,
+        "index.md",
+        r#"[A \] B](target.md)
+"#,
+    );
+
+    let document = DocumentStore::new(&root)
+        .read(Path::new("index.md"))
+        .expect("read document");
+
+    assert_eq!(
+        document.links,
+        [Link {
+            target: "target.md".to_owned(),
+            alias: Some(r"A \] B".to_owned()),
+            embed: false,
+        }]
+    );
+}
+
+#[test]
 fn reads_markdown_without_frontmatter() {
     let root = temp_vault("no-frontmatter");
     write_document(&root, "notes/ไม่มีชื่อ.md", "# หัวข้อ\n\nข้อความ\n");
