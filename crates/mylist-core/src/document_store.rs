@@ -281,19 +281,13 @@ impl DocumentStore {
             let _ = fs::rename(&destination, &source);
             return Err(error);
         }
-        sync_directory(source.parent().unwrap_or(&self.root)).map_err(|source_error| {
-            DocumentStoreError::Io {
-                path: from.to_path_buf(),
-                source: source_error,
-            }
-        })?;
+        // The move and backlink replacements are already committed at this point. A directory
+        // sync failure therefore cannot be returned as if the operation were unapplied: callers
+        // could retry and receive `Missing` even though the rename succeeded. Durability is best
+        // effort here; the filesystem still reports the committed move to the caller.
+        let _ = sync_directory(source.parent().unwrap_or(&self.root));
         if destination.parent() != source.parent() {
-            sync_directory(destination.parent().unwrap_or(&self.root)).map_err(|source_error| {
-                DocumentStoreError::Io {
-                    path: to.to_path_buf(),
-                    source: source_error,
-                }
-            })?;
+            let _ = sync_directory(destination.parent().unwrap_or(&self.root));
         }
         Ok(())
     }
@@ -849,7 +843,7 @@ fn scan_tokens(line: &str, mut visit: impl FnMut(&str, Option<&str>, bool)) {
                     .unwrap_or_default()
                     .trim_matches('<');
                 if is_internal_link(t) {
-                    let label = line[..i].rsplit_once('[').map(|(_, x)| x);
+                    let label = previous_markdown_label(line, i);
                     visit(t, label, false);
                 }
                 i += end + 3;
@@ -866,6 +860,13 @@ fn is_internal_link(t: &str) -> bool {
         && !t.starts_with('/')
         && !t.contains("://")
         && !t.starts_with("mailto:")
+}
+
+fn previous_markdown_label(body: &str, destination_start: usize) -> Option<&str> {
+    let prefix = &body[..destination_start];
+    let label_start = prefix.rfind('[')? + 1;
+    let label = &prefix[label_start..];
+    (!label.contains(']')).then_some(label)
 }
 
 fn rewrite_document_links(
