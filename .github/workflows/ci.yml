@@ -4,8 +4,14 @@ name: CI
 on:
   push:
     branches: [ main, develop ]
-  # Validate stacked PRs whose base is another feature/integration branch.
+  # Validate the documented mainline and stacked branch families.
   pull_request:
+    branches:
+      - main
+      - develop
+      - 'feature/**'
+      - 'refactor/**'
+      - 'feat/**'
 
 # Global permissions - Least Privilege
 permissions:
