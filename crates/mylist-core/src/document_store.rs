@@ -287,6 +287,14 @@ impl DocumentStore {
                 source: source_error,
             }
         })?;
+        if destination.parent() != source.parent() {
+            sync_directory(destination.parent().unwrap_or(&self.root)).map_err(|source_error| {
+                DocumentStoreError::Io {
+                    path: to.to_path_buf(),
+                    source: source_error,
+                }
+            })?;
+        }
         Ok(())
     }
 
@@ -1010,7 +1018,7 @@ fn rewritten_target(
         clean == from.to_string_lossy()
             || clean == from_no.to_string_lossy()
             || (clean == from.file_stem().and_then(|x| x.to_str()).unwrap_or("")
-                && reject_non_regular_file(root, from))
+                && basename_is_unambiguous(root, from))
     } else {
         let candidate = if clean.starts_with("../") {
             document.parent().unwrap_or(Path::new("")).join(clean)
@@ -1039,7 +1047,7 @@ fn rewritten_target(
         format!("{newbase}#{frag}")
     }
 }
-fn reject_non_regular_file(root: &Path, path: &Path) -> bool {
+fn basename_is_unambiguous(root: &Path, path: &Path) -> bool {
     let stem = path
         .file_stem()
         .and_then(|x| x.to_str())
