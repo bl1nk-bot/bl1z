@@ -24,6 +24,6 @@
 - [x] Full workspace verification passed after Cubic review fixes (`3fc930d`)
 - [x] GitHub PR #69 updated with Cubic review fixes through head `3fc930d`
 - [x] Cubic review `6143698394` findings inspected, regression-tested, fixed, and pushed
-- [ ] Resolve pre-existing GitHub commit-lint failures or obtain repository-owner decision on history rewrite
+- [x] Record repository decision: commit-lint is not a merge gate; do not rewrite existing PR history for old commit messages
 - [ ] Human review and merge of the GitHub PR
 - [ ] Review public DocumentStore contract before branching `feat/mylist-property-system`

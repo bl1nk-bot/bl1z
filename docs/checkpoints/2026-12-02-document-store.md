@@ -57,13 +57,13 @@ pull_request: https://github.com/bl1nk-bot/bl1z/pull/69
 - ไม่มี conflict markers ใน source ที่เปลี่ยน
 - changed Rust lines ไม่มี `unsafe`
 
-ผลล่าสุดจาก GitHub หลัง push: PR #69 เปิดอยู่, head เป็น `3fc930d552ee2d2b0a27c7f81e693d266d6fd571`, mergeable เป็น `true`; Cubic review `6143698394` ถูกตรวจและแก้ตาม findings แล้ว โดยมี self-link และ Unicode regression เพิ่มเติมจากการตรวจ diff จริง
+ผลล่าสุดจาก GitHub หลัง push รอบก่อน: PR #69 เปิดอยู่และยังไม่ merge; Cubic review `6143698394` ถูกตรวจและแก้ตาม findings แล้ว โดยมี self-link และ Unicode regression เพิ่มเติมจากการตรวจ diff จริง
 
-GitHub มี check บางรายการยัง pending หลัง push ล่าสุด; `Lint Commit Message` ของรอบก่อนเคย fail จาก commit เก่าที่อยู่นอก review-fix รอบนี้ (`docs: establish mylist schema authority and contracts`, merge commit และ `fix: make trash restore persistence outcomes explicit`) จึงไม่แก้ประวัติ branch โดยพลการ
+Decision ของ repository สำหรับ commit message: Conventional Commits เป็นคำแนะนำเท่านั้น ไม่ใช่ merge gate และจะไม่ rewrite history ของ PR เดิมเพื่อแก้รูปแบบข้อความ. ดังนั้น `commit-lint` ที่ตรวจ commit เก่าย้อนหลังจึงถูกถอดออกโดยตั้งใจ; failure เดิมเป็นข้อจำกัดของ workflow จากแพลตฟอร์ม ไม่ใช่ปัญหาของ DocumentStore และไม่ควรสร้างงาน CI เพิ่มเพื่อบังคับตาม failure นี้
 
 ## Gate status
 
-เปิด PR #69 เพื่อ review บน GitHub แล้วและ push review fixes แล้ว แต่ยังไม่ merge เข้า `main` และยังไม่อนุมัติให้เริ่ม PropertyResolver จนกว่า PR จะผ่าน human review, checks ที่เกี่ยวข้อง และตรวจ public contract ของ `DocumentStore` ใน integration branch
+เปิด PR #69 เพื่อ review บน GitHub แล้วและ push review fixes แล้ว แต่ยังไม่ merge เข้า `main` และยังไม่อนุมัติให้เริ่ม PropertyResolver จนกว่า PR จะผ่าน human review, checks ที่เกี่ยวข้อง และตรวจ public contract ของ `DocumentStore` ใน integration branch. Decision เรื่อง commit-lint ถูกปิดแล้ว; human review/merge ยังเป็น gate แยกต่างหาก
 
 ข้อจำกัดที่บันทึกไว้: บน platform ที่ไม่ใช่ Unix ไม่มี directory fsync จึงรับประกัน atomic namespace semantics แต่ไม่อ้าง crash durability ของ directory entry
 
