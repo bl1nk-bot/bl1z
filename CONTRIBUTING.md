@@ -243,7 +243,9 @@ mod tests {
 
 ### Commit Messages
 
-Follow conventional commit format:
+Use a clear, descriptive commit message. Conventional Commits are recommended because
+they make history easier to scan, but commit wording is not a PR merge gate. Do not
+rewrite an existing PR history only to satisfy a formatting preference.
 
 ```
 type(scope): description
@@ -277,30 +279,15 @@ docs(api): update function documentation
 - **Documentation**: Update docs if needed
 - **Breaking Changes**: Clearly mark and explain
 - **Related Issues**: Reference issue numbers
+- **Validation evidence**: Include the commands run and the meaningful results
+- **Reviewer focus**: Call out areas where feedback is most useful
 
 ### PR Template
 
-```markdown
-## Description
-Brief description of changes
-
-## Type of Change
-- [ ] Bug fix
-- [ ] New feature
-- [ ] Breaking change
-- [ ] Documentation update
-
-## Testing
-- [ ] All existing tests pass
-- [ ] New tests added
-- [ ] Manual testing performed
-
-## Checklist
-- [ ] Code compiles without warnings
-- [ ] Tests pass
-- [ ] Documentation updated
-- [ ] Commit messages follow conventions
-```
+Use `.github/PULL_REQUEST_TEMPLATE.md`. It is intentionally focused on change scope,
+behavioral contracts, validation evidence, risks, rollback, and reviewer focus. The
+template is a communication and review aid; CI remains responsible for executable
+quality checks such as formatting, linting, tests, schema validation, and security.
 
 ## Reporting Issues
 
