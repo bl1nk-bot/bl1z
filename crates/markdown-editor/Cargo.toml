@@ -5,4 +5,4 @@ edition = "2021"
 description = "In-memory Markdown editor component for egui hosts"
 
 [dependencies]
-egui = "0.29"
+egui = "0.37"
