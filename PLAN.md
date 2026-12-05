@@ -219,7 +219,7 @@
 - ✅ `bl1z` CLI binary ใช้งานได้ (eval/repl/functions/plugins, exit codes 0/1/2)
 - ✅ ปลั๊กอิน JSON ลงทะเบียนฟังก์ชันได้จริงผ่าน script runner (python3/node/shell)
 - ✅ Plugin store จัดการ install/enable/disable พร้อม auto-load ใน eval/repl
-- ✅ schema.json ทั้ง 3 (manifest/store/protocol) gen จาก proto — ไม่มีมือแก้
+- ✅ schema.json ทั้ง 3 ของ plugin (manifest/store/protocol) gen จาก `proto/bl1z_plugin.proto` — ไม่มีมือแก้; ไม่ใช่ schema ของ Mylist Base/Document/Query
 
 ---
 

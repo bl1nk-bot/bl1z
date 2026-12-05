@@ -1718,6 +1718,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "mylist"
+version = "0.1.0"
+dependencies = [
+ "mylist-core",
+]
+
+[[package]]
+name = "mylist-core"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "serde_yaml",
+]
+
+[[package]]
 name = "naga"
 version = "22.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

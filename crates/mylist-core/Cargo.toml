@@ -1,0 +1,13 @@
+[package]
+name = "mylist-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.90.0"
+description = "Reusable document workspace domain and query contracts for mylist"
+
+[dependencies]
+serde_json = "1"
+serde_yaml = "0.9"
+
+[lib]
+path = "src/lib.rs"

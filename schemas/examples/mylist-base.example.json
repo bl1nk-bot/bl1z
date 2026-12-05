@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "id": "project-overview",
+  "name": "ภาพรวมโปรเจกต์",
+  "source": {
+    "include": ["notes/**/*.md"],
+    "exclude": ["archive/**", ".mylist/**"]
+  },
+  "properties": {
+    "status": {
+      "type": "select",
+      "display_name": "สถานะ",
+      "options": [
+        {"id": "todo", "label": "ต้องทำ", "color": "gray", "position": 0},
+        {"id": "doing", "label": "กำลังทำ", "color": "blue", "position": 1},
+        {"id": "done", "label": "เสร็จแล้ว", "color": "green", "position": 2}
+      ]
+    },
+    "tag_count": {
+      "type": "formula",
+      "expression": "len(file.tags)",
+      "result_type": "number"
+    }
+  },
+  "query": {
+    "filter": "status != \"archived\"",
+    "sort": [{"property": "file.name", "direction": "asc"}]
+  },
+  "views": [
+    {
+      "id": "all-items",
+      "name": "ทั้งหมด",
+      "kind": "table",
+      "columns": ["file.name", "status", "tag_count"]
+    },
+    {
+      "id": "by-status",
+      "name": "ตามสถานะ",
+      "kind": "kanban",
+      "group_by": {"property": "status", "direction": "asc", "empty_column": true},
+      "card": {"title": "file.name", "properties": ["tag_count"]}
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Mylist Property Declaration",
+  "type": "object",
+  "required": ["type"],
+  "properties": {
+    "type": {
+      "type": "string",
+      "description": "Built-ins include text, number, boolean, date, datetime, duration, list, link, select, multi_select, formula and rollup. Other stable names are extension types.",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+    },
+    "display_name": { "type": "string", "minLength": 1 },
+    "searchable": { "type": "boolean" },
+    "multiple": { "type": "boolean" },
+    "target": { "type": "string", "enum": ["document"] },
+    "expression": { "type": "string", "minLength": 1 },
+    "result_type": { "type": "string", "minLength": 1 },
+    "options": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/select_option" },
+      "uniqueItems": true
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "type": { "enum": ["select", "multi_select"] } } },
+      "then": { "required": ["options"] }
+    },
+    {
+      "if": { "properties": { "type": { "enum": ["formula", "rollup"] } } },
+      "then": { "required": ["expression", "result_type"] }
+    },
+    {
+      "if": { "properties": { "type": { "const": "link" } } },
+      "then": { "required": ["target"] }
+    }
+  ],
+  "definitions": {
+    "select_option": {
+      "type": "object",
+      "required": ["id", "label"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" },
+        "label": { "type": "string", "minLength": 1 },
+        "color": { "type": "string", "minLength": 1 },
+        "position": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": true
+}

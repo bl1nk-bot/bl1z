@@ -2,7 +2,7 @@
 
 | สถานะ CI (CI Status) | คุณภาพโค้ด (Code Quality) | ความปลอดภัย (Security) |
 |:---:|:---:|:---:|
-| [![CI](https://github.com/bl1nk-bot/bl1z/actions/workflows/ci.yml/badge.svg)](https://github.com/bl1nk-bot/bl1z/actions/workflows/ci.yml) | [![CodeQL](https://github.com/bl1nk-bot/bl1z/actions/workflows/codeql.yml/badge.svg)](https://github.com/bl1nk-bot/bl1z/actions/workflows/codeql.yml) | [![CI Failure Handler](https://github.com/bl1nk-bot/bl1z/actions/workflows/ci-fail.yml/badge.svg)](https://github.com/bl1nk-bot/bl1z/actions/workflows/ci-fail.yml) |
+| [![CI](https://github.com/bl1nk-bot/bl1z/actions/workflows/ci.yml/badge.svg)](https://github.com/bl1nk-bot/bl1z/actions/workflows/ci.yml) | [Code scanning](https://github.com/bl1nk-bot/bl1z/security/code-scanning) | [![CI Failure Handler](https://github.com/bl1nk-bot/bl1z/actions/workflows/ci-fail.yml/badge.svg)](https://github.com/bl1nk-bot/bl1z/actions/workflows/ci-fail.yml) |
 
 @SPEC.th.md
 @PLAN.th.md
@@ -27,7 +27,8 @@
 - **ห้ามขอโทษ (No Apologies):** ห้ามขอโทษสำหรับข้อผิดพลาดหรือข้อจำกัด ให้ระบุแนวทางแก้ไขทางเทคนิคทันทีหรือระบุความต้องการที่ขาดหายไป
 - **รีวิวก่อนรวมโค้ด (Review Before Merge):** อ่านคอมเมนต์การรีวิวทั้งหมดเสมอ (โดยเฉพาะจากบอทตัวอื่นหรือผู้รีวิวที่เป็นมนุษย์) และแก้ไขให้เรียบร้อยก่อนรวม Pull Request
 - **การตรวจสอบก่อน Commit (Pre-Commit Checks):** การรันเครื่องมือจัดรูปแบบ (เช่น `cargo fmt`) และการตรวจสอบคุณภาพโค้ด (เช่น `cargo clippy`) เป็นขั้นตอนบังคับก่อนการ commit ทุกครั้ง
-- **มาตรฐาน Commit (Commit Standards):** บังคับใช้รูปแบบ Conventional Commits อย่างเคร่งครัด ความยาวหัวข้อต้องไม่เกิน 50 ตัวอักษร
+- **มาตรฐาน Commit (Commit Standards):** แนะนำให้ใช้ Conventional Commits และหัวข้อที่สั้นชัดเจน แต่ไม่บล็อก PR หรือบังคับ rewrite history เพื่อรูปแบบข้อความ
+- **PR Context:** ใช้ `.github/PULL_REQUEST_TEMPLATE.md` เพื่อบันทึก scope, contract, validation evidence, risk และจุดที่ reviewer ควรโฟกัส
 - **Issues-First:** ทุกงานต้องมี GitHub Issue เสมอ ข้อความต้นฉบับจากมนุษย์ต้องถูกรักษาไว้ในรายละเอียดหรือคอมเมนต์ของ Issue
 - **การยืนยัน (Verification):** ทุกการเปลี่ยนแปลงต้องได้รับการยืนยันด้วยบันทึกเหตุการณ์หรือผลการทดสอบ งานที่ไม่มีการยืนยันจะถือว่าไม่เสร็จสิ้น
 - **Zero Warnings:** การตรวจสอบผ่าน Clippy และการทดสอบต้องไม่มีคำเตือนใด ๆ (-D warnings)
