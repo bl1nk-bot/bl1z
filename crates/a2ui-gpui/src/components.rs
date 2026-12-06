@@ -70,6 +70,10 @@ pub(super) struct Walk<'a> {
     /// URLs a background fetch is already in flight for, so a not-yet-decoded
     /// image isn't refetched every frame.
     pub image_pending: &'a RefCell<HashSet<String>>,
+    /// generation ตอน render — ใช้กัน task โหลดรูปจาก sample เก่า
+    pub image_generation: &'a u64,
+    /// ระดับ recursion ของ render นี้ — กัน cycle ใน component graph
+    pub depth: std::cell::Cell<usize>,
     /// Locally-tracked active tab index for Tabs components whose `activeTab`
     /// is **not** a data binding (the gallery samples fall here). Keyed by
     /// component id. Bound Tabs write to the model instead.
@@ -98,9 +102,15 @@ fn render_child(
     render_node(child_id, base_path, walk, window, cx)
 }
 
-/// Cache key ของ widget state: component + base path (แถว template ใช้ component_id ซ้ำกัน)
+/// Cache key ของ widget state: surface + component + base path
+/// (แถว template ใช้ component_id ซ้ำกัน)
 fn state_key(ctx: &ComponentContext) -> String {
-    format!("{}#{}", ctx.component_id, ctx.data_context.base_path())
+    format!(
+        "{}:{}#{}",
+        ctx.surface_id,
+        ctx.component_id,
+        ctx.data_context.base_path()
+    )
 }
 
 /// Plan a node's children as `(child_id, child_base_path)` pairs, honoring all
@@ -123,6 +133,7 @@ fn build_child_plan(model: &ComponentModel, ctx: &ComponentContext) -> Vec<(Stri
             }
         }
         Some(ChildList::Template { component_id, path }) => {
+            let path = ctx.data_context.resolve_pointer(&path);
             if let Some(Value::Array(arr)) = ctx.data_context.get(&path) {
                 for i in 0..arr.len() {
                     plan.push((component_id.clone(), format!("{path}/{i}")));
@@ -392,6 +403,7 @@ pub(super) fn render_image(
     if should_spawn {
         walk.image_pending.borrow_mut().insert(url.clone());
         let url_task = url.clone();
+        let generation = *walk.image_generation;
         cx.spawn(async move |view, cx| {
             let url_fetch = url_task.clone();
             let bytes = cx
@@ -399,6 +411,9 @@ pub(super) fn render_image(
                 .spawn(async move { images::resolve_bytes(&url_fetch) })
                 .await;
             let _ = view.update(cx, |this, cx| {
+                if this.image_generation != generation {
+                    return; // sample เปลี่ยนแล้ว — ทิ้งผลจาก task เก่า
+                }
                 let decoded = bytes
                     .as_ref()
                     .and_then(|b| images::decode_image(&url_task, b));
@@ -718,7 +733,7 @@ fn ensure_slider_state(
 
     let step_opt = steps.filter(|&s| s > 0.0).map(|s| s as f32);
     let new_state = cx.new(|_cx| {
-        let base = SliderState::new().min(min).max(max);
+        let base = SliderState::new().max(max).min(min);
         let base = if let Some(step) = step_opt {
             base.step(step)
         } else {

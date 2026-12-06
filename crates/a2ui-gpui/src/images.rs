@@ -42,10 +42,11 @@ fn detect_format(url: &str, bytes: &[u8]) -> Option<ImageFormat> {
     if let Some(fmt) = from_data_uri_mime(url) {
         return Some(fmt);
     }
-    if let Some(fmt) = from_extension(url) {
+    // payload ชนะ extension: ชื่อไฟล์ผิดไม่ควรทำให้ภาพดี decode ไม่ได้
+    if let Some(fmt) = from_magic(bytes) {
         return Some(fmt);
     }
-    from_magic(bytes)
+    from_extension(url)
 }
 
 /// Parse a `data:image/<subtype>[;...],<payload>` URI's mime subtype. The mime
@@ -102,11 +103,26 @@ fn from_magic(bytes: &[u8]) -> Option<ImageFormat> {
         Some(ImageFormat::Webp)
     } else if bytes.starts_with(b"BM") {
         Some(ImageFormat::Bmp)
-    } else if bytes.starts_with(b"<?xml") || bytes.starts_with(b"<svg") {
+    } else if bytes.starts_with(&[0x49, 0x49, 0x2A, 0x00])
+        || bytes.starts_with(&[0x4D, 0x4D, 0x00, 0x2A])
+    {
+        Some(ImageFormat::Tiff)
+    } else if is_svg_text(bytes) {
         Some(ImageFormat::Svg)
     } else {
         None
     }
+}
+
+/// SVG เป็น XML: ข้าม UTF-8 BOM และ whitespace นำหน้าได้
+fn is_svg_text(bytes: &[u8]) -> bool {
+    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+    let start = bytes
+        .iter()
+        .position(|b| !b.is_ascii_whitespace())
+        .unwrap_or(bytes.len());
+    let text = &bytes[start..];
+    text.starts_with(b"<?xml") || text.starts_with(b"<svg")
 }
 
 #[cfg(test)]
@@ -163,5 +179,35 @@ mod tests {
         );
         assert_eq!(from_magic(b"<svg xmlns="), Some(ImageFormat::Svg));
         assert_eq!(from_magic(&[0x00, 0x01, 0x02]), None);
+    }
+
+    #[test]
+    fn magic_skips_bom_and_whitespace_for_svg() {
+        assert_eq!(from_magic(b"\xEF\xBB\xBF  <svg/>"), Some(ImageFormat::Svg));
+        assert_eq!(
+            from_magic(b"\n\t<?xml version=\"1.0\"?>"),
+            Some(ImageFormat::Svg)
+        );
+    }
+
+    #[test]
+    fn magic_detects_tiff() {
+        assert_eq!(
+            from_magic(&[0x49, 0x49, 0x2A, 0x00]),
+            Some(ImageFormat::Tiff)
+        );
+        assert_eq!(
+            from_magic(&[0x4D, 0x4D, 0x00, 0x2A]),
+            Some(ImageFormat::Tiff)
+        );
+    }
+
+    #[test]
+    fn payload_wins_over_extension() {
+        // นามสกุลผิด (.png) แต่ bytes เป็น GIF → ใช้ magic
+        assert_eq!(
+            detect_format("https://x.com/a.png", b"GIF89a"),
+            Some(ImageFormat::Gif)
+        );
     }
 }

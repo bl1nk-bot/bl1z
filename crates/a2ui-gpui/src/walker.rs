@@ -46,6 +46,23 @@ pub(super) fn render_node(
     window: &mut Window,
     cx: &mut Context<GpuiApp>,
 ) -> AnyElement {
+    const MAX_RENDER_DEPTH: usize = 64;
+    struct DepthGuard<'a>(&'a std::cell::Cell<usize>);
+    impl Drop for DepthGuard<'_> {
+        fn drop(&mut self) {
+            self.0.set(self.0.get().saturating_sub(1));
+        }
+    }
+
+    let depth = walk.depth.get();
+    if depth >= MAX_RENDER_DEPTH {
+        return gpui::div()
+            .child("Render depth limit reached")
+            .into_any_element();
+    }
+    walk.depth.set(depth + 1);
+    let _guard = DepthGuard(&walk.depth);
+
     let comp_model = match walk.components.get(component_id) {
         Some(m) => m,
         None => {

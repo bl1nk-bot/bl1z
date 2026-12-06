@@ -19,6 +19,7 @@
 //! [`IcedApp`]: a2ui_iced::IcedApp
 //! [`open_modals`]: GpuiApp::open_modals
 
+use std::cell::Cell;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -55,7 +56,7 @@ pub struct GpuiApp {
     focus: FocusManager,
     samples: Vec<(String, Vec<A2uiMessage>)>,
     selected_sample: usize,
-    open_modals: HashSet<String>,
+    open_modals: HashMap<String, String>,
     /// Remote-image cache: a resolved URL → its decoded gpui [`Image`] once the
     /// background fetch completes (`None` = attempted but failed, so it isn't
     /// refetched). Cleared on sample switch. Mirrors the iced/egui image caches.
@@ -63,6 +64,8 @@ pub struct GpuiApp {
     /// URLs a background fetch is already in flight for (so a not-yet-decoded
     /// image isn't refetched every frame).
     pub(crate) image_pending: RefCell<HashSet<String>>,
+    /// เพิ่มขึ้นทุกครั้งที่สลับ sample — task โหลดรูปเก่าจะไม่เขียนทับ cache ใหม่
+    pub(crate) image_generation: u64,
     /// Locally-tracked active tab index for Tabs components whose `activeTab`
     /// is **not** a data binding (the gallery samples fall here). Keyed by
     /// component id. Bound Tabs write to the model instead.
@@ -91,9 +94,10 @@ impl GpuiApp {
             focus: FocusManager::new(),
             samples: Vec::new(),
             selected_sample: 0,
-            open_modals: HashSet::new(),
+            open_modals: HashMap::new(),
             image_cache: HashMap::new(),
             image_pending: RefCell::new(HashSet::new()),
+            image_generation: 0,
             local_tabs: HashMap::new(),
             text_states: RefCell::new(HashMap::new()),
             slider_states: RefCell::new(HashMap::new()),
@@ -129,6 +133,7 @@ impl GpuiApp {
         // don't grow unbounded / leak across many sample switches.
         self.image_cache.clear();
         self.image_pending.borrow_mut().clear();
+        self.image_generation = self.image_generation.wrapping_add(1);
         self.local_tabs.clear();
         self.text_states.borrow_mut().clear();
         self.slider_states.borrow_mut().clear();
@@ -343,6 +348,8 @@ impl GpuiApp {
             focused_id: focused_id.as_deref(),
             image_cache: &self.image_cache,
             image_pending: &self.image_pending,
+            image_generation: &self.image_generation,
+            depth: Cell::new(0),
             local_tabs: &self.local_tabs,
             text_states: &self.text_states,
             slider_states: &self.slider_states,
@@ -359,6 +366,7 @@ impl GpuiApp {
     fn render_modal_overlay(
         &mut self,
         modal_id: &str,
+        base_path: &str,
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -391,13 +399,15 @@ impl GpuiApp {
                 focused_id: focused_id.as_deref(),
                 image_cache: &self.image_cache,
                 image_pending: &self.image_pending,
+                image_generation: &self.image_generation,
+                depth: Cell::new(0),
                 local_tabs: &self.local_tabs,
                 text_states: &self.text_states,
                 slider_states: &self.slider_states,
                 select_states: &self.select_states,
                 subscriptions: &self.subscriptions,
             };
-            render_node(&content_id, "", &walk, window, cx)
+            render_node(&content_id, base_path, &walk, window, cx)
         };
 
         // ── Panel chrome ───────────────────────────────────────────────────
@@ -505,13 +515,13 @@ impl GpuiApp {
         if let Some(result) = result {
             let _ = apply_event_result(&mut self.processor, result);
         }
-        self.apply_modal_interaction(node_id);
+        self.apply_modal_interaction(node_id, base_path);
     }
 
     /// Resolve a node activation into a local Modal state change. Activating a
     /// component that is some Modal's `trigger` opens that Modal; activating a
     /// Modal node directly toggles it closed. Ported from the iced/egui hosts.
-    fn apply_modal_interaction(&mut self, node_id: &str) {
+    fn apply_modal_interaction(&mut self, node_id: &str, base_path: &str) {
         let modal_id = {
             let Some(surface) = self.processor.model.surfaces().next() else {
                 return;
@@ -522,7 +532,11 @@ impl GpuiApp {
                 .map(|m| m.component_type == "Modal")
                 .unwrap_or(false);
             if is_modal {
-                if self.open_modals.insert(node_id.to_string()) {
+                if self
+                    .open_modals
+                    .insert(node_id.to_string(), base_path.to_string())
+                    .is_none()
+                {
                     return; // was closed → now open
                 }
                 Some(node_id.to_string()) // was open → close
@@ -540,7 +554,7 @@ impl GpuiApp {
                 self.open_modals.remove(&id);
             }
             Some(id) => {
-                self.open_modals.insert(id);
+                self.open_modals.insert(id, base_path.to_string());
             }
             None => {}
         }
@@ -551,8 +565,12 @@ impl Render for GpuiApp {
     fn render(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Deterministic overlay order: iterate modals sorted by id. Collected
         // up front so each overlay is built as a discrete sequential borrow.
-        let mut modal_ids: Vec<String> = self.open_modals.iter().cloned().collect();
-        modal_ids.sort();
+        let mut modal_ids: Vec<(String, String)> = self
+            .open_modals
+            .iter()
+            .map(|(id, base)| (id.clone(), base.clone()))
+            .collect();
+        modal_ids.sort_by(|a, b| a.0.cmp(&b.0));
 
         let sidebar = self.render_sidebar(cx);
         let main = self.render_main(window, cx);
@@ -563,8 +581,8 @@ impl Render for GpuiApp {
             .bg(theme::CRUST)
             .child(sidebar)
             .child(main);
-        for modal_id in modal_ids {
-            if let Some(overlay) = self.render_modal_overlay(&modal_id, window, cx) {
+        for (modal_id, base) in modal_ids {
+            if let Some(overlay) = self.render_modal_overlay(&modal_id, &base, window, cx) {
                 root = root.child(overlay);
             }
         }
