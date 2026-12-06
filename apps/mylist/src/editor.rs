@@ -396,8 +396,7 @@ impl EditorView {
     fn replace_every(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let query = self.find_input.read(cx).value().to_string();
         let replacement = self.find_replacement.read(cx).value().to_string();
-        let current = self.editor.read(cx).value().to_string();
-        if replace_all_text(&current, &query, &replacement).is_none() {
+        if !replace_all_allowed(&query) {
             return;
         }
         self.editor.update(cx, |state, cx| {
@@ -966,11 +965,8 @@ fn marker_store_path() -> PathBuf {
     Settings::config_dir().join("markers.json")
 }
 
-fn replace_all_text(text: &str, query: &str, replacement: &str) -> Option<String> {
-    if query.is_empty() || !text.contains(query) {
-        return None;
-    }
-    Some(text.replace(query, replacement))
+fn replace_all_allowed(query: &str) -> bool {
+    !query.is_empty()
 }
 
 fn load_marker_store() -> MarkerStore {
@@ -1048,19 +1044,15 @@ fn find_button(
 
 #[cfg(test)]
 mod tests {
-    use super::replace_all_text;
+    use super::replace_all_allowed;
 
     #[test]
-    fn replace_all_text_replaces_every_occurrence() {
-        assert_eq!(
-            replace_all_text("foo foo", "foo", "bar"),
-            Some("bar bar".to_owned())
-        );
+    fn replace_all_allows_case_insensitive_search_queries() {
+        assert!(replace_all_allowed("FOO"));
     }
 
     #[test]
-    fn replace_all_text_returns_none_for_empty_query_or_no_match() {
-        assert_eq!(replace_all_text("foo", "", "bar"), None);
-        assert_eq!(replace_all_text("foo", "baz", "bar"), None);
+    fn replace_all_rejects_only_empty_query() {
+        assert!(!replace_all_allowed(""));
     }
 }
