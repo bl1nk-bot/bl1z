@@ -1,7 +1,7 @@
 //! หน้าตา editor ของแอป (GPUI): sidebar + header + editor + autocomplete
 //! + theme picker + document search (fuzzy/literal จาก mylist-core)
 
-use crate::actions::{AcceptCompletion, ToggleStar};
+use crate::actions::{AcceptCompletion, AcceptOrIndent, ToggleStar};
 use crate::settings::Settings;
 use crate::{autocomplete, icons, theme, themes};
 use gpui::prelude::*;
@@ -117,10 +117,10 @@ impl EditorView {
             .map(|(i, _)| i)
             .unwrap_or(cursor);
 
-        let insert = match symbol.kind {
-            SymbolKind::Function => format!("{}()", symbol.name),
+        let (insert, cursor_back) = match symbol.kind {
+            SymbolKind::Function => (format!("{}()", symbol.name), 1usize),
             SymbolKind::Variable | SymbolKind::Keyword | SymbolKind::Operator => {
-                symbol.name.clone()
+                (symbol.name.clone(), 0)
             }
         };
 
@@ -129,15 +129,21 @@ impl EditorView {
         new_text.push_str(&insert);
         new_text.push_str(&text[cursor..]);
 
-        let position = position_at(&new_text, start_byte + insert.len());
+        let new_cursor_byte = start_byte + insert.len().saturating_sub(cursor_back);
+        let position = position_at(&new_text, new_cursor_byte);
         self.editor.update(cx, |state, cx| {
             state.set_value(new_text, window, cx);
             state.set_cursor_position(position, window, cx);
         });
 
-        self.open = false;
-        self.suggest.clear();
-        cx.notify();
+        // คำนวณ candidate ใหม่ที่ cursor ใหม่ เพื่อให้ tab-tab ต่อเนื่องได้
+        self.refresh(cx);
+    }
+
+    /// Tab เมื่อไม่มี popup: แทรก tab เข้า editor
+    fn indent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.editor
+            .update(cx, |state, cx| state.insert("\t", window, cx));
     }
 
     fn pick_theme(&mut self, name: String, cx: &mut Context<Self>) {
@@ -490,6 +496,13 @@ impl Render for EditorView {
             .on_action(cx.listener(|this, _: &AcceptCompletion, window, cx| {
                 if this.open {
                     this.accept(0, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &AcceptOrIndent, window, cx| {
+                if this.open {
+                    this.accept(0, window, cx);
+                } else {
+                    this.indent(window, cx);
                 }
             }))
             .child(

@@ -2,4 +2,4 @@
 
 use gpui::actions;
 
-actions!(mylist, [AcceptCompletion, ToggleStar]);
+actions!(mylist, [AcceptCompletion, AcceptOrIndent, ToggleStar]);
