@@ -98,6 +98,11 @@ fn render_child(
     render_node(child_id, base_path, walk, window, cx)
 }
 
+/// Cache key ของ widget state: component + base path (แถว template ใช้ component_id ซ้ำกัน)
+fn state_key(ctx: &ComponentContext) -> String {
+    format!("{}#{}", ctx.component_id, ctx.data_context.base_path())
+}
+
 /// Plan a node's children as `(child_id, child_base_path)` pairs, honoring all
 /// three A2UI child shapes (`child`, static `children`, template `children`).
 ///
@@ -207,13 +212,14 @@ pub(super) fn render_card(
 /// tree), so the trigger keeps its place and focus.
 pub(super) fn render_modal(
     walk: &Walk,
-    _ctx: &ComponentContext,
+    ctx: &ComponentContext,
     model: &ComponentModel,
     window: &mut gpui::Window,
     cx: &mut Context<GpuiApp>,
 ) -> AnyElement {
     if let Some(trigger_id) = model.get_property::<String>("trigger") {
-        render_child(walk, &trigger_id, "", window, cx)
+        let base = ctx.data_context.base_path().to_string();
+        render_child(walk, &trigger_id, &base, window, cx)
     } else {
         div().into_any_element()
     }
@@ -469,8 +475,9 @@ pub(super) fn render_button(
         btn = btn.disabled(true);
     }
     let id = ctx.component_id.clone();
+    let base = ctx.data_context.base_path().to_string();
     btn.on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-        this.handle_activate(&id);
+        this.handle_activate(&id, &base);
         cx.notify();
     }))
     .into_any_element()
@@ -518,7 +525,7 @@ fn render_labeled_input(
         .as_ref()
         .map(|ds| ctx.data_context.resolve_dynamic_string(ds))
         .unwrap_or_default();
-    let id = ctx.component_id.clone();
+    let id = state_key(ctx);
 
     let state = ensure_input_state(
         walk,
@@ -663,7 +670,7 @@ pub(super) fn render_slider(
     let (range_min, range_max, clamped) = resolve_slider_range_and_value(min, max, resolved_value);
     let state = ensure_slider_state(
         walk,
-        &ctx.component_id,
+        &state_key(ctx),
         range_min,
         range_max,
         steps,
@@ -819,7 +826,7 @@ pub(super) fn render_choice_picker(
     } else {
         let state = ensure_select_state(
             walk,
-            &ctx.component_id,
+            &state_key(ctx),
             options,
             selected_values,
             path,

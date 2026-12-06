@@ -472,7 +472,7 @@ impl GpuiApp {
     /// A node was activated (button press): dispatch `Enter` via the shared core
     /// logic, apply the result, then resolve any local Modal state change.
     /// Ported from `crates/iced/src/app.rs::handle_activate`.
-    pub(crate) fn handle_activate(&mut self, node_id: &str) {
+    pub(crate) fn handle_activate(&mut self, node_id: &str, base_path: &str) {
         let result = {
             let surface = match self.processor.model.surfaces().next() {
                 Some(s) => s,
@@ -490,7 +490,7 @@ impl GpuiApp {
                 &data_model,
                 &components,
                 &self.functions,
-                "",
+                base_path,
                 Some(node_id.to_string()),
             );
             dispatch_event(
