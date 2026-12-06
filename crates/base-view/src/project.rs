@@ -57,8 +57,41 @@ fn compare(left: Option<&str>, right: Option<&str>, descending: bool) -> Orderin
 }
 
 fn compare_values(left: &str, right: &str) -> Ordering {
-    if let (Ok(left), Ok(right)) = (left.parse::<f64>(), right.parse::<f64>()) {
-        return left.partial_cmp(&right).unwrap_or(Ordering::Equal);
+    // จัดตัวเลขก่อนข้อความ และวาง NaN ไว้ท้าย
+    #[derive(Clone, Copy)]
+    enum Value<'a> {
+        Number(f64),
+        Text(&'a str),
+        Nan,
     }
-    left.to_lowercase().cmp(&right.to_lowercase())
+
+    fn classify(value: &str) -> Value<'_> {
+        match value.parse::<f64>() {
+            Ok(number) if number.is_nan() => Value::Nan,
+            Ok(number) => Value::Number(number),
+            Err(_) => Value::Text(value),
+        }
+    }
+
+    let left = classify(left);
+    let right = classify(right);
+    let rank = |value: Value<'_>| match value {
+        Value::Number(_) => 0,
+        Value::Text(_) => 1,
+        Value::Nan => 2,
+    };
+
+    match rank(left).cmp(&rank(right)) {
+        Ordering::Equal => match (left, right) {
+            (Value::Number(left), Value::Number(right)) => {
+                left.partial_cmp(&right).unwrap_or(Ordering::Equal)
+            }
+            (Value::Text(left), Value::Text(right)) => {
+                left.to_lowercase().cmp(&right.to_lowercase())
+            }
+            (Value::Nan, Value::Nan) => Ordering::Equal,
+            _ => unreachable!("equal ranks have matching value classes"),
+        },
+        ordering => ordering,
+    }
 }

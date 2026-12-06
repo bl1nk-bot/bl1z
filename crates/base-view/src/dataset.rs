@@ -4,7 +4,7 @@
 //! โดยไม่ผูกกับ GPUI และไม่รู้จัก `.base` schema
 
 use serde_yaml::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -16,8 +16,12 @@ pub enum DatasetError {
     Yaml(#[from] serde_yaml::Error),
     #[error("CSV error: {0}")]
     Csv(#[from] csv::Error),
+    #[error("CSV record has more fields than headers: expected {expected}, got {actual}")]
+    CsvMoreFields { expected: usize, actual: usize },
     #[error("unsupported extension: {0}")]
     UnsupportedExtension(String),
+    #[error("dataset path escapes dataset root: {0}")]
+    PathOutsideRoot(PathBuf),
 }
 
 pub type Result<T> = std::result::Result<T, DatasetError>;
@@ -61,10 +65,12 @@ impl Format {
 /// ถูกต่อท้าย. `order` ว่าง = ใช้คอลัมน์ทั้งหมดเรียงตามชื่อ
 pub fn load(root: &Path, files: &[PathBuf], order: &[String]) -> Result<Table> {
     let mut rows = Vec::new();
-    let mut discovered: BTreeSet<String> = BTreeSet::new();
+    // คอลัมน์จากไฟล์มาก่อน (เรียงตามลำดับจริง) แล้วค่อยเติมที่เหลือ
+    let mut discovered: Vec<String> = Vec::new();
 
+    let root = fs::canonicalize(root)?;
     for relative in files {
-        let path = root.join(relative);
+        let path = resolve_within_root(&root, relative)?;
         let Some(format) = Format::from_path(&path) else {
             return Err(DatasetError::UnsupportedExtension(
                 path.display().to_string(),
@@ -76,7 +82,11 @@ pub fn load(root: &Path, files: &[PathBuf], order: &[String]) -> Result<Table> {
             Format::Csv => load_delimited(&path, &label, b',')?,
             Format::Tsv => load_delimited(&path, &label, b'\t')?,
         };
-        discovered.extend(columns);
+        for column in columns {
+            if !discovered.contains(&column) {
+                discovered.push(column);
+            }
+        }
         rows.extend(loaded_rows);
     }
 
@@ -92,20 +102,51 @@ pub fn load_single(path: &Path) -> Result<Table> {
     let Some(format) = Format::from_path(path) else {
         return Err(DatasetError::UnsupportedExtension(label));
     };
+    let source_path = resolve_single_within_parent(path)?;
     let (columns, rows) = match format {
-        Format::Frontmatter => load_frontmatter(path, &label)?,
-        Format::Csv => load_delimited(path, &label, b',')?,
-        Format::Tsv => load_delimited(path, &label, b'\t')?,
+        Format::Frontmatter => load_frontmatter(&source_path, &label)?,
+        Format::Csv => load_delimited(&source_path, &label, b',')?,
+        Format::Tsv => load_delimited(&source_path, &label, b'\t')?,
     };
-    Ok(Table {
-        columns: columns.into_iter().collect(),
-        rows,
-    })
+    Ok(Table { columns, rows })
 }
 
-fn resolve_order(order: &[String], discovered: &BTreeSet<String>) -> Vec<String> {
+fn resolve_within_root(root: &Path, relative: &Path) -> Result<PathBuf> {
+    if relative.is_absolute()
+        || relative
+            .components()
+            .any(|component| component == std::path::Component::ParentDir)
+    {
+        return Err(DatasetError::PathOutsideRoot(relative.to_path_buf()));
+    }
+
+    let path = root.join(relative);
+    let canonical = fs::canonicalize(&path)?;
+    if !canonical.starts_with(root) {
+        return Err(DatasetError::PathOutsideRoot(relative.to_path_buf()));
+    }
+    Ok(canonical)
+}
+
+fn resolve_single_within_parent(path: &Path) -> Result<PathBuf> {
+    if path.is_relative()
+        && path
+            .components()
+            .any(|component| component == std::path::Component::ParentDir)
+    {
+        return Err(DatasetError::PathOutsideRoot(path.to_path_buf()));
+    }
+    let root = fs::canonicalize(path.parent().unwrap_or(Path::new(".")))?;
+    let canonical = fs::canonicalize(path)?;
+    if !canonical.starts_with(root) {
+        return Err(DatasetError::PathOutsideRoot(path.to_path_buf()));
+    }
+    Ok(canonical)
+}
+
+fn resolve_order(order: &[String], discovered: &[String]) -> Vec<String> {
     if order.is_empty() {
-        return discovered.iter().cloned().collect();
+        return discovered.to_vec();
     }
     let mut columns = order.to_vec();
     for column in discovered {
@@ -117,17 +158,20 @@ fn resolve_order(order: &[String], discovered: &BTreeSet<String>) -> Vec<String>
 }
 
 /// Markdown: YAML frontmatter เป็น property, เติม `file.*` ให้ด้วย
-fn load_frontmatter(path: &Path, label: &str) -> Result<(BTreeSet<String>, Vec<Row>)> {
+fn load_frontmatter(path: &Path, label: &str) -> Result<(Vec<String>, Vec<Row>)> {
     let source = fs::read_to_string(path)?;
     let mut cells = file_properties(label);
 
     if let Some(frontmatter) = extract_frontmatter(&source)? {
         for (key, value) in frontmatter {
-            cells.insert(key, value_to_string(&value));
+            if !key.starts_with("file.") {
+                cells.insert(key, value_to_string(&value));
+            }
         }
     }
 
-    let columns = cells.keys().cloned().collect();
+    let mut columns: Vec<String> = cells.keys().cloned().collect();
+    columns.sort();
     Ok((
         columns,
         vec![Row {
@@ -169,7 +213,7 @@ fn extract_frontmatter(source: &str) -> Result<Option<BTreeMap<String, Value>>> 
 }
 
 /// CSV/TSV: header เป็นชื่อคอลัมน์, ทุกแถวเป็น string
-fn load_delimited(path: &Path, label: &str, delimiter: u8) -> Result<(BTreeSet<String>, Vec<Row>)> {
+fn load_delimited(path: &Path, label: &str, delimiter: u8) -> Result<(Vec<String>, Vec<Row>)> {
     let mut reader = csv::ReaderBuilder::new()
         .delimiter(delimiter)
         .flexible(true)
@@ -179,6 +223,12 @@ fn load_delimited(path: &Path, label: &str, delimiter: u8) -> Result<(BTreeSet<S
     let mut rows = Vec::new();
     for (index, record) in reader.records().enumerate() {
         let record = record?;
+        if record.len() > headers.len() {
+            return Err(DatasetError::CsvMoreFields {
+                expected: headers.len(),
+                actual: record.len(),
+            });
+        }
         let mut cells = file_properties(label);
         for (column, value) in headers.iter().zip(record.iter()) {
             cells.insert(column.clone(), value.to_owned());
@@ -189,7 +239,7 @@ fn load_delimited(path: &Path, label: &str, delimiter: u8) -> Result<(BTreeSet<S
         });
     }
 
-    Ok((headers.into_iter().collect::<BTreeSet<_>>(), rows))
+    Ok((headers, rows))
 }
 
 /// file properties ขั้นต้นตามสเปก Obsidian
@@ -199,6 +249,13 @@ fn file_properties(label: &str) -> BTreeMap<String, String> {
     cells.insert(
         "file.name".to_owned(),
         path.file_stem()
+            .and_then(|name| name.to_str())
+            .unwrap_or(label)
+            .to_owned(),
+    );
+    cells.insert(
+        "file.basename".to_owned(),
+        path.file_name()
             .and_then(|name| name.to_str())
             .unwrap_or(label)
             .to_owned(),
@@ -242,12 +299,14 @@ pub fn collect_markdown(root: &Path) -> Result<Vec<PathBuf>> {
             let entry = entry?;
             let path = entry.path();
             let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with('.') {
-                continue;
-            }
-            if path.is_dir() {
-                walk(&path, base, out)?;
-            } else if Format::from_path(&path) == Some(Format::Frontmatter) {
+            let file_type = entry.file_type()?;
+            if file_type.is_dir() {
+                if !name.starts_with('.') {
+                    walk(&path, base, out)?;
+                }
+            } else if !file_type.is_symlink()
+                && Format::from_path(&path) == Some(Format::Frontmatter)
+            {
                 if let Ok(relative) = path.strip_prefix(base) {
                     out.push(relative.to_path_buf());
                 }

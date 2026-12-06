@@ -225,7 +225,6 @@ bl1z/
 │   ├── bl1z/             # formula engine และ CLI (package: bl1z)
 │   ├── base-rs/          # typed Base/Dataview values (package: base-rs)
 │   ├── base-view/        # filesystem-backed views (package: base-view)
-│   └── markdown-editor/  # in-memory egui editor (package: markdown-editor)
 ├── docs/                 # เอกสารประกอบ
 ├── Cargo.toml
 ├── LICENSE
@@ -284,7 +283,6 @@ just verify
 cargo test -p bl1z
 cargo test -p base-rs
 cargo test -p base-view
-cargo test -p markdown-editor
 ```
 
 รัน doc-tests:
@@ -335,6 +333,6 @@ cargo test -p bl1z --doc
 หากมีคำถามหรือต้องการความช่วยเหลือ กรุณาเปิด Issue ใน GitHub repository นี้
 ## Cargo workspace integration
 
-This repository is organized as a Cargo workspace. The original `bl1z` formula engine lives in `crates/bl1z`, while the Base value layer, filesystem-backed view, and Markdown editor live in `crates/base-rs`, `crates/base-view`, and `crates/markdown-editor`.
+This repository is organized as a Cargo workspace. The original `bl1z` formula engine lives in `crates/bl1z`, while the Base value layer and the Obsidian `.base` parser/dataset layer live in `crates/base-rs` and `crates/base-view`.
 
 Formula parsing and evaluation remain owned by `bl1z`. The `base-rs` crate exposes the engine through `base_rs::formula` without duplicating the parser, evaluator, built-in registry, or formula cache. See [`docs/function-ownership.md`](docs/function-ownership.md) and [`docs/bl1z-integration.md`](docs/bl1z-integration.md) for the ownership boundary and verification contract.

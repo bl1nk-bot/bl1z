@@ -1,8 +1,7 @@
 //! ตั้งค่าแอปจาก `settings.json` (ไม่ hardcode)
 //!
 //! ตำแหน่งไฟล์: `$XDG_CONFIG_HOME/mylist/settings.json` หรือ `~/.config/mylist/`
-//! ถ้าไม่มี จะเขียนค่าเริ่มต้นให้แล้วโหลดกลับ — ธีม/ภาษา/เอดิเตอร์/keymap/
-//! workspace ทั้งหมดมาจากไฟล์นี้
+//! ไฟล์เก็บเฉพาะค่าที่ผู้ใช้เปลี่ยน; ค่าดีฟอลต์อยู่ในโค้ด (ไม่มีไฟล์ = ใช้ดีฟอลต์)
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;

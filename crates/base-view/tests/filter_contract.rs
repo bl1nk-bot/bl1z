@@ -57,8 +57,14 @@ fn not_negates_its_only_child() {
 fn nested_and_or_not_filters_evaluate_recursively() {
     let filters: Value =
         serde_yaml::from_str("and: [first, {or: [second, {not: [third]}]}]").unwrap();
-    let result = matches(&filters, &mut |expression| expression != "third");
+    let mut seen = Vec::new();
+    // first = true, second = false → or ต้องไม่ short-circuit และต้องประเมิน not:[third] จริง
+    let result = matches(&filters, &mut |expression| {
+        seen.push(expression.to_owned());
+        expression == "first"
+    });
     assert!(result.unwrap());
+    assert_eq!(seen, ["first", "second", "third"]);
 }
 
 #[test]

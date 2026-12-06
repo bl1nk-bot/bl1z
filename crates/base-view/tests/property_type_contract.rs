@@ -5,6 +5,14 @@ fn kind(column: &str, values: &[&str]) -> PropertyType {
 }
 
 #[test]
+fn numeric_text_detection_ignores_blank_and_supports_signs() {
+    assert!(base_view::property_type::is_numeric_text(" 9.5 "));
+    assert!(base_view::property_type::is_numeric_text("+1"));
+    assert!(!base_view::property_type::is_numeric_text(""));
+    assert!(!base_view::property_type::is_numeric_text("11x"));
+}
+
+#[test]
 fn infers_scalar_types() {
     assert_eq!(kind("status", &["todo", "done"]), PropertyType::Text);
     assert_eq!(kind("priority", &["1", "2.5"]), PropertyType::Number);

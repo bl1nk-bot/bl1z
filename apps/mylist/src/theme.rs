@@ -1,4 +1,4 @@
-//! token ระยะ/มุมโค้งของ chrome
+//! token ระยะ/มุมโค้ง/ขนาดตัวอักษรของ chrome
 //!
 //! สีทั้งหมดมาจาก `Theme` ที่โหลดจาก JSON (settings.theme) ไม่มี palette
 //! hardcode ในแอปแล้ว — ที่นี่เก็บเฉพาะ spacing/radius

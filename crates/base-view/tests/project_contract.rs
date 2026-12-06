@@ -42,6 +42,55 @@ fn sorts_numbers_numerically_ascending() {
 }
 
 #[test]
+fn sorts_mixed_numbers_before_text_consistently() {
+    let rows = [("a", "10"), ("b", "11x"), ("c", "2")];
+    let sort = [Sort {
+        property: "score".into(),
+        direction: Some("ASC".into()),
+    }];
+    let mut first = table(&rows);
+    let mut second = table(&rows);
+
+    apply_sort(&mut first, &sort);
+    apply_sort(&mut second, &sort);
+
+    assert_eq!(scores(&first), ["2", "10", "11x"]);
+    assert_eq!(scores(&first), scores(&second));
+}
+
+#[test]
+fn sorts_nan_after_numbers_and_text() {
+    let mut t = table(&[("a", "NaN"), ("b", "z"), ("c", "2")]);
+    apply_sort(
+        &mut t,
+        &[Sort {
+            property: "score".into(),
+            direction: Some("ASC".into()),
+        }],
+    );
+    assert_eq!(scores(&t), ["2", "z", "NaN"]);
+}
+
+#[test]
+fn sorts_offset_datetimes_lexicographically() {
+    let mut t = table(&[
+        ("a", "2026-01-01T10:00:00+07:00"),
+        ("b", "2026-01-01T04:00:00Z"),
+    ]);
+    apply_sort(
+        &mut t,
+        &[Sort {
+            property: "score".into(),
+            direction: Some("ASC".into()),
+        }],
+    );
+    assert_eq!(
+        scores(&t),
+        ["2026-01-01T04:00:00Z", "2026-01-01T10:00:00+07:00"]
+    );
+}
+
+#[test]
 fn sorts_descending_and_keeps_empty_last() {
     let mut t = table(&[("a", "10"), ("b", ""), ("c", "2")]);
     apply_sort(

@@ -1,5 +1,5 @@
 use base_view::dataset::Row;
-use base_view::filter::apply;
+use base_view::filter::{apply, FilterError};
 use base_view::Table;
 use std::collections::BTreeMap;
 
@@ -34,9 +34,27 @@ fn keeps_rows_matching_expression() {
 }
 
 #[test]
-fn drops_expression_errors_instead_of_keeping_rows() {
+fn invalid_expression_leaves_the_table_untouched() {
     let mut t = table(&["done"]);
     let filters = serde_yaml::from_str("and: ['status ==']").unwrap();
-    apply(&mut t, &filters).unwrap();
-    assert!(t.rows.is_empty());
+    let error = apply(&mut t, &filters).unwrap_err();
+    assert!(matches!(error, FilterError::Unsupported(_)), "{error:?}");
+    assert_eq!(statuses(&t), ["done"]);
+}
+
+#[test]
+fn unsupported_function_leaves_the_table_untouched() {
+    let mut t = table(&["done"]);
+    // ฟังก์ชันของ Obsidian ที่ bl1z ยังไม่มี → ต้อง error ไม่ใช่ตัดแถวทิ้ง
+    let filters = serde_yaml::from_str(r#"and: ['file.hasTag("x")']"#).unwrap();
+    assert!(apply(&mut t, &filters).is_err());
+    assert_eq!(statuses(&t), ["done"]);
+}
+
+#[test]
+fn malformed_filter_structure_is_an_error() {
+    let mut t = table(&["done"]);
+    let filters = serde_yaml::from_str("nope: [x]").unwrap();
+    assert_eq!(apply(&mut t, &filters), Err(FilterError::Invalid));
+    assert_eq!(statuses(&t), ["done"]);
 }

@@ -39,7 +39,6 @@ pub struct PropertyConfig {
 
 /// view หนึ่งรายการใน `views:`
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct View {
     /// `table`, `cards`, `list`, `map`, `kanban` หรือชนิดที่ plugin เพิ่ม
     #[serde(rename = "type")]
@@ -58,6 +57,9 @@ pub struct View {
     pub sort: Vec<Sort>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub summaries: BTreeMap<String, String>,
+    /// คีย์เสริมของ view type (plugin ของ Obsidian เพิ่มได้) — เก็บไว้ ไม่ตีความ
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -74,8 +76,27 @@ pub struct GroupBy {
 #[serde(deny_unknown_fields)]
 pub struct Sort {
     pub property: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_sort_direction",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub direction: Option<String>,
+}
+
+fn deserialize_sort_direction<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let direction = Option::<String>::deserialize(deserializer)?;
+    if let Some(value) = &direction {
+        if !value.eq_ignore_ascii_case("asc") && !value.eq_ignore_ascii_case("desc") {
+            return Err(serde::de::Error::custom(format!(
+                "invalid sort direction: {value}"
+            )));
+        }
+    }
+    Ok(direction)
 }
 
 impl BaseFile {

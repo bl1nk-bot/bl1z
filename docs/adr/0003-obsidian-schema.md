@@ -20,8 +20,13 @@ Accepted (2026-12-06)
 1. **คีย์ของ `.base` ต้องตรงกับ Obsidian Bases** — ชื่อคีย์ ตำแหน่ง และ casing
    ใช้ตามสเปก Obsidian: <https://obsidian.md/help/bases/syntax>
 2. **ไม่มีคีย์เสริมของเรา** ในไฟล์ `.base` เว้นแต่จะตัดสินใจเป็นรายคีย์
-   (ต้องมีเหตุผลว่าคุ้มและบันทึกไว้) — parser จึงใช้ `deny_unknown_fields`
-   และรายงาน error เมื่อเจอคีย์นอกสเปก แทนที่จะเงียบ
+   (ต้องมีเหตุผลว่าคุ้มและบันทึกไว้) — `BaseFile`, `GroupBy`, `Sort`,
+   `PropertyConfig` จึงใช้ `deny_unknown_fields` และรายงาน error เมื่อเจอคีย์นอกสเปก
+   แทนที่จะเงียบ
+   - **ข้อยกเว้นที่ตัดสินใจแล้ว:** ใน `views[]` คีย์เสริมถูกเก็บไว้ใน
+     `View::extra` (flatten) เพราะ Obsidian อนุญาตให้ view type ของ plugin
+     มี key ของตัวเอง — เราเก็บโดยไม่ตีความ และยัง reject คีย์นอกสเปกใน
+     `groupBy`/`sort` และระดับไฟล์
 3. ค่า/ข้อมูลส่วนเกิน (ปริมาณ, จำนวน view, จำนวน property) ไม่จำกัด —
    ข้อจำกัดอยู่ที่ "ชื่อคีย์" ไม่ใช่ปริมาณ
 4. สคีมา legacy (`schemas/mylist-*.schema.json`, `docs/specs/SPEC-view-base-schema.md`,

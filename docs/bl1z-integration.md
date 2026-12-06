@@ -4,7 +4,7 @@
 - Imported source revision: `f82231d`
 - Imported package version: `0.2.16`
 - Workspace location: `crates/bl1z`
-- Workspace packages: `bl1z`, `base-rs`, `base-view`, `markdown-editor`
+- Workspace packages: `bl1z`, `base-rs`, `base-view`
 
 ## Integrated capabilities
 
@@ -12,7 +12,7 @@ The workspace now includes bl1z's lexer, parser, AST, evaluator, formula value m
 
 ## Ownership boundary
 
-`bl1z` owns formula parsing and evaluation. `base-rs` owns the typed Base/Dataview value layer and exposes `base_rs::formula` as a facade that re-exports bl1z's engine API. `base-view` owns filesystem-backed views and `markdown-editor` owns in-memory egui editing state.
+`bl1z` owns formula parsing and evaluation. `base-rs` owns the typed Base/Dataview value layer and exposes `base_rs::formula` as a facade that re-exports bl1z's engine API. `base-view` owns the Obsidian `.base` parser plus the frontmatter/CSV/TSV dataset layer.
 
 Formula runtime code must be added to `bl1z` or accessed through `base_rs::formula`; other crates must not introduce a second parser, evaluator, built-in registry or formula cache.
 

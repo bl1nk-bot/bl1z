@@ -176,7 +176,7 @@ impl ProjectionEngine {
 |---|---|---|
 | `base-view::BaseView` ใน `lib.rs` | freeze และใช้เป็น compatibility adapter ชั่วคราว | มี filesystem + view + mutation + rendering policy ใน interface เดียว |
 | `base-view::editor::BaseView` | freeze และห้ามเพิ่ม view kind ใหม่ | มี `ViewKind`, Document และ projections ซ้ำกับอีก implementation |
-| `markdown-editor` | คงไว้จน app มี editor consumer จริง | เป็น editor state adapter ไม่ใช่ domain DocumentStore |
+
 | `base-rs::formula` | คงเป็น facade ของ `bl1z` | เป็น seam ที่ได้รับการยอมรับ ไม่สร้าง evaluator ใหม่ |
 | ZIP `dashboard.rs` evaluator | ไม่ย้าย | เป็น legacy compatibility reference; semantics ต้องผ่าน `bl1z` |
 

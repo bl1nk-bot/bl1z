@@ -17,6 +17,12 @@ pub enum PropertyType {
     Email,
 }
 
+/// ตัวเลขสำหรับจัดวางในตาราง (ใช้ร่วมกับ renderer)
+pub fn is_numeric_text(value: &str) -> bool {
+    let trimmed = value.trim();
+    !trimmed.is_empty() && trimmed.parse::<f64>().is_ok()
+}
+
 /// อนุมานชนิดจากชื่อคอลัมน์ + ตัวอย่างค่า (ข้ามค่าว่าง)
 pub fn infer_property_type<'a>(
     column: &str,
@@ -69,7 +75,7 @@ pub fn infer_property_type<'a>(
 }
 
 fn looks_like_number(value: &str) -> bool {
-    value.parse::<f64>().is_ok() && !value.starts_with('+')
+    value.parse::<f64>().is_ok()
 }
 
 fn looks_like_date(value: &str) -> bool {

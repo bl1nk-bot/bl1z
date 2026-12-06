@@ -44,6 +44,7 @@ pub struct EditorView {
     table_open: bool,
     table: Option<base_view::Table>,
     table_labels: Vec<(String, String)>,
+    table_note: Option<String>,
     markers: Markers,
     marker_store: MarkerStore,
     current_path: Option<String>,
@@ -84,6 +85,7 @@ impl EditorView {
             table_open: false,
             table: None,
             table_labels: Vec::new(),
+            table_note: None,
             markers: Markers::default(),
             marker_store: load_marker_store(),
             current_path: None,
@@ -219,45 +221,97 @@ impl EditorView {
     }
 
     /// โหลดตารางจาก settings: `.base` (view แรก) หรือ `.csv`/`.tsv`
+    ///
+    /// เก็บเหตุผลที่โหลดไม่ได้ไว้ใน `table_note` — ไม่แสดงตารางว่างเงียบ ๆ
     fn load_table(&mut self) {
         self.table = None;
         self.table_labels.clear();
+        self.table_note = None;
+
         let (Some(root), Some(relative)) = (
             self.settings.workspace.root.clone(),
             self.settings.workspace.table.clone(),
         ) else {
+            self.table_note = Some("ตั้ง workspace.root และ workspace.table ก่อน".to_owned());
             return;
         };
+        if PathBuf::from(&relative).is_absolute() {
+            self.table_note = Some("workspace.table ต้องเป็น path สัมพัทธ์จาก root".to_owned());
+            return;
+        }
+
         let root = PathBuf::from(root);
         let path = root.join(&relative);
-        let Ok(source) = std::fs::read_to_string(&path) else {
+        let is_base = path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("base"));
+
+        if !is_base {
+            match base_view::dataset::load_single(&path) {
+                Ok(table) => self.table = Some(table),
+                Err(error) => self.table_note = Some(format!("อ่านตารางไม่ได้: {error}")),
+            }
+            return;
+        }
+
+        let source = match std::fs::read_to_string(&path) {
+            Ok(source) => source,
+            Err(error) => {
+                self.table_note = Some(format!("อ่าน .base ไม่ได้: {error}"));
+                return;
+            }
+        };
+        let base = match base_view::BaseFile::parse(&source) {
+            Ok(base) => base,
+            Err(error) => {
+                self.table_note = Some(format!(".base ไม่ถูกต้อง: {error}"));
+                return;
+            }
+        };
+        let Some(view) = base.views.first() else {
+            self.table_note = Some(".base ไม่มี view".to_owned());
             return;
         };
-
-        if path.extension().and_then(|ext| ext.to_str()) == Some("base") {
-            let Ok(base) = base_view::BaseFile::parse(&source) else {
-                return;
-            };
-            let Some(view) = base.views.first() else {
-                return;
-            };
-            let labels = base.columns(view);
-            let files = base_view::dataset::collect_markdown(&root).unwrap_or_default();
-            if let Ok(mut table) = base_view::dataset::load(&root, &files, &view.order) {
-                if let Some(filters) = &base.filters {
-                    let _ = base_view::filter::apply(&mut table, filters);
-                }
-                if let Some(filters) = &view.filters {
-                    let _ = base_view::filter::apply(&mut table, filters);
-                }
-                base_view::apply_sort(&mut table, &view.sort);
-                base_view::apply_limit(&mut table, view.limit);
-                self.table = Some(table);
-                self.table_labels = labels;
-            }
-        } else if let Ok(table) = base_view::dataset::load_single(&path) {
-            self.table = Some(table);
+        if view.kind != "table" {
+            self.table_note = Some(format!(
+                "view `{}` เป็นชนิด {} — ยังรองรับเฉพาะ table",
+                view.name, view.kind
+            ));
+            return;
         }
+
+        let labels = base.columns(view);
+        let files = match base_view::dataset::collect_markdown(&root) {
+            Ok(files) => files,
+            Err(error) => {
+                self.table_note = Some(format!("อ่าน vault ไม่ได้: {error}"));
+                return;
+            }
+        };
+        let mut table = match base_view::dataset::load(&root, &files, &view.order) {
+            Ok(table) => table,
+            Err(error) => {
+                self.table_note = Some(format!("โหลด dataset ไม่ได้: {error}"));
+                return;
+            }
+        };
+
+        for filters in [base.filters.as_ref(), view.filters.as_ref()]
+            .into_iter()
+            .flatten()
+        {
+            if let Err(error) = base_view::filter::apply(&mut table, filters) {
+                // ฟังก์ชันของ Obsidian ที่ยังไม่รองรับ → แสดงข้อมูลทั้งชุดพร้อมบอกเหตุ
+                self.table_note = Some(format!("filter ใช้ไม่ได้ ({error}) — แสดงข้อมูลทั้งชุด"));
+                break;
+            }
+        }
+        base_view::apply_sort(&mut table, &view.sort);
+        base_view::apply_limit(&mut table, view.limit);
+
+        self.table = Some(table);
+        self.table_labels = labels;
     }
 
     /// ค้นเอกสารใน vault (settings.workspace.root) ด้วย fuzzy + literal
@@ -649,6 +703,9 @@ impl Render for EditorView {
             .on_action(cx.listener(|this, _: &ToggleTable, _window, cx| {
                 this.table_open = !this.table_open;
                 if this.table_open {
+                    // ปิด autocomplete popup ไม่ให้ค้างทับตาราง
+                    this.open = false;
+                    this.suggest.clear();
                     this.load_table();
                 }
                 cx.notify();

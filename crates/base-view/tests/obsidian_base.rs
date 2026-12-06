@@ -64,15 +64,42 @@ fn columns_follow_order_and_use_display_names() {
 }
 
 #[test]
+fn declared_property_uses_its_display_name_as_the_header() {
+    let yaml = "properties:\n  status:\n    displayName: Status\nviews:\n  - type: table\n    name: T\n    order: [file.name, status]\n";
+    let base = BaseFile::parse(yaml).unwrap();
+    let columns = base.columns(&base.views[0]);
+    assert_eq!(columns[1], ("status".to_owned(), "Status".to_owned()));
+    assert_eq!(columns[0].1, "file.name");
+}
+
+#[test]
 fn empty_file_is_an_empty_base() {
     let base = BaseFile::parse("").unwrap();
     assert!(base.views.is_empty());
 }
 
 #[test]
-fn unknown_key_is_rejected_not_silently_ignored() {
-    // คีย์นอกสเปก Obsidian ต้อง error — จะเพิ่มได้ต่อเมื่อตัดสินใจรายตัว
-    let yaml = "views:\n  - type: table\n    name: T\n    columns: [file.name]\n";
-    let err = BaseFile::parse(yaml).expect_err("columns is not an Obsidian key");
+fn unknown_top_level_key_is_rejected() {
+    // คีย์ระดับไฟล์นอกสเปก Obsidian ต้อง error
+    let yaml = "sources: [a.md]\nviews: []\n";
+    let err = BaseFile::parse(yaml).expect_err("sources is not an Obsidian key");
     assert!(err.to_string().contains("unknown field"), "{err}");
+}
+
+#[test]
+fn unknown_group_key_inside_view_is_rejected() {
+    let yaml = "views:\n  - type: table\n    name: T\n    groupBy:\n      property: p\n      sideways: true\n";
+    assert!(
+        BaseFile::parse(yaml).is_err(),
+        "groupBy key นอกสเปกต้อง error"
+    );
+}
+
+#[test]
+fn plugin_specific_view_keys_are_preserved_not_rejected() {
+    // Obsidian อนุญาตให้ view type ของ plugin มี key เสริมของตัวเอง
+    let yaml = "views:\n  - type: table\n    name: T\n    cardSize: 200\n    image: cover\n";
+    let base = BaseFile::parse(yaml).expect("plugin keys ต้องไม่ถูกปฏิเสธ");
+    assert_eq!(base.views[0].extra.len(), 2);
+    assert!(base.views[0].extra.contains_key("cardSize"));
 }

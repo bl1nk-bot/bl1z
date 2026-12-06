@@ -8,7 +8,7 @@ Workspace นี้มี 4 crates และใช้ `bl1z` เป็น implem
 - `crates/base-rs`: typed Base/Dataview values เช่น date/duration, link, file, image, icon, HTML และ dynamic methods ที่เป็นสัญญาเดิมของ Base API
 - `crates/base-rs/src/lib.rs`: `base_rs::formula` facade ที่ re-export API จาก `bl1z`; ห้ามสร้าง parser/evaluator/built-ins ชุดที่สองใน facade
 - `crates/base-view`: filesystem-backed view and editor adapter; ไม่เป็นเจ้าของ formula evaluation
-- `crates/markdown-editor`: in-memory egui editing state; ไม่อ่าน/เขียนไฟล์และไม่เป็นเจ้าของ formula evaluation
+
 
 การตรวจสอบระดับ workspace ใช้ `cargo check --workspace --all-targets`, `cargo test --workspace` และ `cargo clippy --workspace --all-targets --all-features -- -D warnings`; การตรวจสอบ engine โดยตรงใช้ `cargo test -p bl1z`.
 

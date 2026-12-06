@@ -17,7 +17,9 @@ const CELL_PX: f32 = 10.0;
 pub fn render(table: &Table, labels: &[(String, String)], cx: &App) -> AnyElement {
     let theme = cx.theme();
     let head_bg = theme.tokens.table_head;
+    let head_fg = theme.table_head_foreground;
     let row_bg = theme.tokens.table;
+    let row_hover = theme.table_hover;
     let line = theme.table_row_border;
     let fg = theme.foreground;
     let muted = theme.muted_foreground;
@@ -41,13 +43,12 @@ pub fn render(table: &Table, labels: &[(String, String)], cx: &App) -> AnyElemen
             );
             cell()
                 .bg(head_bg)
-                .text_color(fg)
+                .text_color(head_fg)
                 .text_size(px(crate::theme::FONT_UI))
                 .gap(px(6.))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(
-                    icon_for(kind)
-                        .icon(crate::icons::IconStyle::Regular)
+                    crate::icons::in_app(icon_for(kind))
                         .size(px(12.))
                         .text_color(muted),
                 )
@@ -68,10 +69,7 @@ pub fn render(table: &Table, labels: &[(String, String)], cx: &App) -> AnyElemen
                 .map(|column| {
                     let value = row.cells.get(column).cloned().unwrap_or_default();
                     let empty = value.is_empty();
-                    let numeric = value
-                        .trim()
-                        .parse::<f64>()
-                        .is_ok_and(|_| !value.trim().is_empty());
+                    let numeric = base_view::property_type::is_numeric_text(&value);
                     let mut el = cell()
                         .bg(row_bg)
                         .text_color(if empty { muted } else { fg })
@@ -95,6 +93,7 @@ pub fn render(table: &Table, labels: &[(String, String)], cx: &App) -> AnyElemen
                 .h(px(ROW_H))
                 .border_b_1()
                 .border_color(line)
+                .hover(move |style| style.bg(row_hover))
                 .children(cells)
                 .into_any_element()
         })
@@ -117,7 +116,14 @@ pub fn render(table: &Table, labels: &[(String, String)], cx: &App) -> AnyElemen
                 .border_color(line)
                 .children(header),
         )
-        .children(rows)
+        .child(
+            div()
+                .id("table-body")
+                .flex()
+                .flex_col()
+                .overflow_y_scroll()
+                .children(rows),
+        )
         .into_any_element()
 }
 

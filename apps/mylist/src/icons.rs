@@ -53,9 +53,9 @@ pub enum AppIcon {
 /// รูปแบบภาพของ Fluent
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IconStyle {
-    /// แบบทึบ — ใช้ในแอป
+    /// แบบทึบ — ใช้กับไอคอน **ในเนื้อหา**
     Filled,
-    /// แบบเส้น (outline) — ใช้กับมาร์กแอป
+    /// แบบเส้น (outline) — ใช้กับไอคอน **UI** และมาร์กแอป
     Regular,
 }
 
