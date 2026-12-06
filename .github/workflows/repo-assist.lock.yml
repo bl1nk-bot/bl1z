@@ -91,7 +91,7 @@ on:
     - created
     - edited
   schedule:
-  - cron: "51 */12 * * *"
+  - cron: "51 3 * * *"
   # steps: # Steps injected into pre-activation job
   # - id: check
     # run: |

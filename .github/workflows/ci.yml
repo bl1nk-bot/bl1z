@@ -76,6 +76,8 @@ jobs:
   examples:
     name: Test Examples
     runs-on: ubuntu-latest
+    # examples compile ทั้ง crate; พอสำหรับ push main เท่านั้น
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
