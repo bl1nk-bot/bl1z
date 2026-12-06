@@ -378,15 +378,19 @@ impl Render for EditorView {
                             .gap(px(6.))
                             .child(
                                 div()
-                                    .text_size(px(10.))
+                                    .text_size(px(crate::theme::FONT_UI))
                                     .text_color(accent)
                                     .child(symbol.kind.marker()),
                             )
-                            .child(div().text_size(px(12.5)).child(symbol.name.clone())),
+                            .child(
+                                div()
+                                    .text_size(px(crate::theme::FONT_UI))
+                                    .child(symbol.name.clone()),
+                            ),
                     )
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(px(crate::theme::FONT_UI))
                             .text_color(muted_fg)
                             .child(signature),
                     )
@@ -426,7 +430,7 @@ impl Render for EditorView {
                     .px(px(theme::SPACE_SM))
                     .py(px(theme::SPACE_XS))
                     .rounded(px(theme::RADIUS_SM))
-                    .text_size(px(12.))
+                    .text_size(px(crate::theme::FONT_UI))
                     .text_color(if active { accent } else { fg })
                     .child(name)
                     .on_click(cx.listener(move |this, _ev, _window, cx| {
@@ -476,8 +480,13 @@ impl Render for EditorView {
                     .px(px(theme::SPACE_SM))
                     .py(px(theme::SPACE_XS))
                     .rounded(px(theme::RADIUS_SM))
-                    .child(div().text_size(px(12.5)).child(filename))
-                    .child(div().text_size(px(11.)).text_color(muted_fg).child(snippet))
+                    .child(div().text_size(px(crate::theme::FONT_UI)).child(filename))
+                    .child(
+                        div()
+                            .text_size(px(crate::theme::FONT_UI))
+                            .text_color(muted_fg)
+                            .child(snippet),
+                    )
                     .on_click(cx.listener(move |this, _ev, window, cx| {
                         this.open_result(index, window, cx);
                     }))
@@ -506,7 +515,7 @@ impl Render for EditorView {
                 None => div()
                     .p(px(theme::SPACE_MD))
                     .text_color(muted_fg)
-                    .text_size(px(13.))
+                    .text_size(px(crate::theme::FONT_UI))
                     .child("ไม่มีตาราง — ตั้ง workspace.table เป็น .base/.csv/.tsv")
                     .into_any_element(),
             }
@@ -538,7 +547,7 @@ impl Render for EditorView {
                             .size(px(16.))
                             .text_color(muted_fg),
                     )
-                    .child(div().text_size(px(14.)).child("Untitled")),
+                    .child(div().text_size(px(crate::theme::FONT_UI)).child("Untitled")),
             )
             .child(
                 div()
@@ -579,7 +588,7 @@ impl Render for EditorView {
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(px(crate::theme::FONT_UI))
                                     .text_color(muted_fg)
                                     .child(current_theme),
                             )
@@ -601,7 +610,7 @@ impl Render for EditorView {
                             .child(star.size(px(18.)).text_color(star_color))
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(px(crate::theme::FONT_UI))
                                     .text_color(muted_fg)
                                     .child(if starred { "Starred" } else { "Star" }),
                             )
@@ -721,7 +730,7 @@ impl Render for EditorView {
                             .gap(px(theme::SPACE_SM))
                             .pb(px(theme::SPACE_MD))
                             .child(icons::app_mark().size(px(22.)).text_color(accent))
-                            .child(div().text_size(px(16.)).child("Mylist")),
+                            .child(div().text_size(px(crate::theme::FONT_UI)).child("Mylist")),
                     )
                     .child(nav_item(icons::AppIcon::Search, "Search", sidebar_fg))
                     .child(nav_item(icons::AppIcon::Agent, "Agent", sidebar_fg))
@@ -730,7 +739,7 @@ impl Render for EditorView {
                     .child(
                         div()
                             .pt(px(theme::SPACE_MD))
-                            .text_size(px(11.))
+                            .text_size(px(crate::theme::FONT_UI))
                             .text_color(muted_fg)
                             .child("Marks"),
                     )
@@ -766,8 +775,17 @@ fn mark_row(
         .px(px(theme::SPACE_SM))
         .py(px(theme::SPACE_XS))
         .rounded(px(theme::RADIUS_SM))
-        .child(div().text_size(px(10.)).text_color(color).child(label))
-        .child(div().text_size(px(12.)).child(format!("{}", line + 1)))
+        .child(
+            div()
+                .text_size(px(crate::theme::FONT_UI))
+                .text_color(color)
+                .child(label),
+        )
+        .child(
+            div()
+                .text_size(px(crate::theme::FONT_UI))
+                .child(format!("{}", line + 1)),
+        )
         .on_click(cx.listener(move |this, _ev, window, cx| {
             this.goto_line(line, window, cx);
         }))
@@ -784,5 +802,10 @@ fn nav_item(icon: icons::AppIcon, label: &'static str, fg: Hsla) -> impl IntoEle
         .py(px(theme::SPACE_XS))
         .rounded(px(theme::RADIUS_SM))
         .child(icons::in_app(icon).size(px(16.)).text_color(fg))
-        .child(div().text_size(px(13.)).text_color(fg).child(label))
+        .child(
+            div()
+                .text_size(px(crate::theme::FONT_UI))
+                .text_color(fg)
+                .child(label),
+        )
 }

@@ -1,8 +1,9 @@
 //! ไอคอน Fluent UI System (MIT, © Microsoft) สำหรับแอป GPUI
 //!
 //! กฎการใช้งาน:
-//! - ไอคอน **ในแอป** (chrome / navigation) ใช้แบบ **Filled**
-//! - **มาร์กของแอป** (โลโก้) ใช้แบบ **Regular** (outline)
+//! - ไอคอน **UI** (chrome / navigation / หัวตาราง) ใช้แบบ **Regular** (outline)
+//! - ไอคอน **ในเนื้อหา** (ค่า/แถว/การ์ด) ใช้แบบ **Filled**
+//! - **มาร์กของแอป** (โลโก้) ใช้แบบ **Regular**
 //!
 //! ไฟล์ SVG เก็บที่ `assets/fluent/{filled,regular}/` และเสิร์ฟผ่าน
 //! [`crate::assets::AppAssets`] GPUI จะทาสี SVG ตามสีตัวอักษรของ element
@@ -156,8 +157,13 @@ impl AppIcon {
 /// มาร์กของแอป — ใช้แบบ Regular (outline) เสมอ
 pub const APP_ICON: AppIcon = AppIcon::Book;
 
-/// ไอคอนในแอป (Filled)
+/// ไอคอน UI (outline) — chrome, navigation, หัวตาราง
 pub fn in_app(icon: AppIcon) -> Svg {
+    icon.icon(IconStyle::Regular)
+}
+
+/// ไอคอนในเนื้อหา (filled) — ค่า/แถว/การ์ด
+pub fn in_content(icon: AppIcon) -> Svg {
     icon.icon(IconStyle::Filled)
 }
 

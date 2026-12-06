@@ -42,10 +42,12 @@ pub fn render(table: &Table, labels: &[(String, String)], cx: &App) -> AnyElemen
             cell()
                 .bg(head_bg)
                 .text_color(fg)
+                .text_size(px(crate::theme::FONT_UI))
                 .gap(px(6.))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(
-                    crate::icons::in_app(icon_for(kind))
+                    icon_for(kind)
+                        .icon(crate::icons::IconStyle::Regular)
                         .size(px(12.))
                         .text_color(muted),
                 )
@@ -144,6 +146,6 @@ fn cell() -> gpui::Div {
         .h_full()
         .px(px(CELL_PX))
         .border_r_1()
-        .text_size(px(12.5))
+        .text_size(px(crate::theme::FONT_CONTENT))
         .overflow_hidden()
 }

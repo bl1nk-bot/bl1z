@@ -4,6 +4,11 @@
 //! hardcode ในแอปแล้ว — ที่นี่เก็บเฉพาะ spacing/radius
 #![allow(dead_code)]
 
+/// ตัวอักษร UI (chrome/label) — ไม่ใช่เนื้อหา
+pub const FONT_UI: f32 = 12.0;
+/// ตัวอักษรเนื้อหา (ค่าในตาราง/เนื้อหาเอกสาร)
+pub const FONT_CONTENT: f32 = 10.0;
+
 pub const RADIUS_SM: f32 = 4.0;
 pub const RADIUS_MD: f32 = 8.0;
 pub const RADIUS_LG: f32 = 12.0;
