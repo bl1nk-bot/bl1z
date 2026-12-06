@@ -27,7 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        rust: [ stable, beta ]
+        # beta เฉพาะ push ขึ้น main; PR ใช้ stable ตัวเดียวเพื่อลด runner minutes
+        rust: ${{ github.event_name == 'push' && fromJSON('["stable","beta"]') || fromJSON('["stable"]') }}
 
     steps:
       - name: Checkout repository
@@ -55,6 +56,7 @@ jobs:
         run: cargo test --workspace --doc
 
       - name: Generate documentation
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: cargo doc --workspace --no-deps --document-private-items
 
   # Schema validation is Python-only and should run once, independently of the Rust matrix.
@@ -111,6 +113,8 @@ jobs:
   audit:
     name: Security Audit
     runs-on: ubuntu-latest
+    # audit ต้องการ network + advisory DB; รันเฉพาะตอน push ขึ้น main
+    if: github.event_name == 'push'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
