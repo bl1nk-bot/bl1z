@@ -145,14 +145,17 @@ pub fn app_mark() -> Svg {
 #[cfg(test)]
 mod tests {
     use super::{AppIcon, IconStyle};
+    use crate::assets::AppAssets;
+    use gpui::AssetSource;
 
     #[test]
-    fn every_icon_has_both_variants() {
-        for icon in AppIcon::ALL {
-            let filled = icon.path(IconStyle::Filled);
-            let regular = icon.path(IconStyle::Regular);
-            assert!(filled.starts_with("filled/") && filled.ends_with(".svg"));
-            assert!(regular.starts_with("regular/") && regular.ends_with(".svg"));
+    fn every_icon_asset_exists_in_both_variants() {
+        for &icon in AppIcon::ALL {
+            for style in [IconStyle::Filled, IconStyle::Regular] {
+                let path = icon.path(style);
+                let found = AppAssets.load(&path).expect("asset load").is_some();
+                assert!(found, "missing icon asset: {path}");
+            }
         }
     }
 }

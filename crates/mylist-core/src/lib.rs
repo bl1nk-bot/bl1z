@@ -8,7 +8,7 @@ mod document_store;
 pub mod i18n;
 mod migration;
 
-pub use complete::{Completion, CompletionEngine, Symbol, SymbolKind};
+pub use complete::{CompletionEngine, Symbol, SymbolKind};
 pub use document_store::{
     CleanupStatus, Dataset, Document, DocumentStore, DocumentStoreError, Link, PropertyValue,
     RestoreReceipt, SourceSpec,

@@ -5,7 +5,7 @@
 //! character-index safe (Thai / multibyte text), match by identifier prefix, and
 //! stay free of any UI dependency.
 
-use mylist_core::complete::{Completion, CompletionEngine, Symbol, SymbolKind};
+use mylist_core::complete::{CompletionEngine, Symbol, SymbolKind};
 
 fn engine() -> CompletionEngine {
     CompletionEngine::new(vec![
@@ -24,7 +24,7 @@ fn matches_function_by_prefix() {
     let got: Vec<String> = e
         .candidates("= su", 4)
         .into_iter()
-        .map(|c| c.name)
+        .map(|c| c.name.clone())
         .collect();
     assert_eq!(got, vec!["substring", "sum"]);
 }
@@ -35,7 +35,7 @@ fn matches_variables_too() {
     let got: Vec<String> = e
         .candidates("score + sc", 10)
         .into_iter()
-        .map(|c| c.name)
+        .map(|c| c.name.clone())
         .collect();
     assert_eq!(got, vec!["score"]);
 }
@@ -59,7 +59,7 @@ fn cursor_in_middle_of_token_uses_left_prefix() {
     let got: Vec<String> = e
         .candidates("= sumx", 4)
         .into_iter()
-        .map(|c| c.name)
+        .map(|c| c.name.clone())
         .collect();
     assert_eq!(got, vec!["substring", "sum"]);
 }
@@ -73,13 +73,13 @@ fn multibyte_text_before_token_is_character_index_safe() {
     let got: Vec<String> = e
         .candidates(buffer, cursor)
         .into_iter()
-        .map(|c| c.name)
+        .map(|c| c.name.clone())
         .collect();
     assert_eq!(got, vec!["substring", "sum"]);
 }
 
 #[test]
-fn thai_before_cursor_without_ascii_token_returns_empty() {
+fn thai_identifier_without_symbol_match_returns_empty() {
     let e = engine();
     let buffer = "สวัสดี";
     let cursor = buffer.chars().count();
@@ -87,9 +87,26 @@ fn thai_before_cursor_without_ascii_token_returns_empty() {
 }
 
 #[test]
+fn unicode_identifier_completes() {
+    // The formula lexer accepts Unicode identifiers, so completion must too.
+    let e = CompletionEngine::new(vec![
+        Symbol::variable("ราคา"),
+        Symbol::function("รวม", "รวม(a)"),
+    ]);
+    let buffer = "= ราคา";
+    let cursor = buffer.chars().count();
+    let got: Vec<String> = e
+        .candidates(buffer, cursor)
+        .into_iter()
+        .map(|c| c.name.clone())
+        .collect();
+    assert_eq!(got, vec!["ราคา"]);
+}
+
+#[test]
 fn candidates_are_sorted_alphabetically_and_carry_kind() {
     let e = engine();
-    let got: Vec<Completion> = e.candidates("s", 1);
+    let got: Vec<&Symbol> = e.candidates("s", 1);
     let names: Vec<&str> = got.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(names, vec!["score", "sort", "stock", "substring", "sum"]);
     assert_eq!(got[0].kind, SymbolKind::Variable);
@@ -101,7 +118,7 @@ fn cursor_past_end_is_clamped() {
     let got: Vec<String> = e
         .candidates("= su", 999)
         .into_iter()
-        .map(|c| c.name)
+        .map(|c| c.name.clone())
         .collect();
     assert_eq!(got, vec!["substring", "sum"]);
 }

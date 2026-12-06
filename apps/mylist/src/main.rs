@@ -1,10 +1,5 @@
-#![allow(unused_crate_dependencies)]
-
-#[allow(dead_code)]
 mod assets;
-#[allow(dead_code)]
 mod icons;
-#[allow(dead_code)]
 mod theme;
 
 use gpui::prelude::*;
@@ -68,7 +63,7 @@ fn main() {
             theme::apply(cx);
 
             // 3) localized app title from mylist-core's YAML catalogs
-            let i18n = mylist_core::I18n::with_builtin("th");
+            let i18n = mylist_core::I18n::with_builtin(mylist_core::i18n::LOCALE_TH);
             let title = i18n.t("app.window_title").to_string();
 
             let window_options = WindowOptions {
@@ -82,12 +77,11 @@ fn main() {
                 ..Default::default()
             };
 
-            cx.spawn(async move |cx| {
-                let _ = cx.open_window(window_options, |window, cx| {
+            let _window = cx
+                .open_window(window_options, |window, cx| {
                     let view = cx.new(|_cx| MylistView);
                     cx.new(|cx| Root::new(view, window, cx))
-                });
-            })
-            .detach();
+                })
+                .expect("open main window");
         });
 }

@@ -49,17 +49,6 @@ impl Symbol {
     }
 }
 
-/// A resolved completion candidate.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Completion {
-    /// Identifier to insert.
-    pub name: String,
-    /// Whether the candidate is a function or a variable.
-    pub kind: SymbolKind,
-    /// Optional display signature.
-    pub signature: Option<String>,
-}
-
 /// Prefix-based completion over a fixed symbol table.
 #[derive(Debug, Clone, Default)]
 pub struct CompletionEngine {
@@ -79,66 +68,66 @@ impl CompletionEngine {
         }
     }
 
-    /// The symbol table backing this engine.
-    pub fn symbols(&self) -> &[Symbol] {
-        &self.symbols
-    }
-
     /// Candidates for the identifier immediately left of `cursor`.
     ///
     /// `cursor` is a **character index** (matching the editor's selection model),
     /// not a byte offset, so multibyte text such as Thai is handled correctly.
-    /// Returns an alphabetical, de-duplicated list; empty when there is no
-    /// identifier prefix at the cursor.
-    pub fn candidates(&self, buffer: &str, cursor: usize) -> Vec<Completion> {
-        let Some((_start, prefix)) = token_at(buffer, cursor) else {
+    /// Returns borrows into the symbol table (alphabetical, de-duplicated); empty
+    /// when there is no identifier prefix at the cursor.
+    pub fn candidates(&self, buffer: &str, cursor: usize) -> Vec<&Symbol> {
+        let Some(prefix) = token_prefix(buffer, cursor) else {
             return Vec::new();
         };
 
-        let mut out: Vec<Completion> = self
+        let mut out: Vec<&Symbol> = self
             .symbols
             .iter()
-            .filter(|symbol| symbol.name.starts_with(&prefix))
-            .map(|symbol| Completion {
-                name: symbol.name.clone(),
-                kind: symbol.kind,
-                signature: symbol.signature.clone(),
-            })
+            .filter(|symbol| symbol.name.starts_with(prefix))
             .collect();
 
         out.sort_by(|a, b| {
-            a.name
-                .cmp(&b.name)
+            (*a).name
+                .cmp(&(*b).name)
                 .then_with(|| kind_rank(a.kind).cmp(&kind_rank(b.kind)))
         });
-        out.dedup_by(|a, b| a.name == b.name);
+        out.dedup_by(|a, b| (*a).name == (*b).name);
         out
     }
 }
 
-/// The identifier prefix ending at `cursor`, as `(start_char, prefix)`.
+/// The identifier prefix ending at `cursor` (a character index), as a slice of
+/// `buffer`.
 ///
-/// Identifiers are ASCII `[A-Za-z0-9_]`, matching formula identifiers. Returns
-/// `None` when the character just before the cursor is not an identifier char
-/// (so an empty prefix yields no candidates).
-pub fn token_at(buffer: &str, cursor: usize) -> Option<(usize, String)> {
-    let chars: Vec<char> = buffer.chars().collect();
-    let cursor = cursor.min(chars.len());
+/// Identifiers follow the formula lexer: Unicode alphanumeric or `_`
+/// (`is_alphanumeric() || '_'`), so Thai identifiers such as `ราคา` complete.
+/// Returns `None` when the character just before the cursor is not an identifier
+/// char (so an empty prefix yields no candidates). Allocation-free: it resolves
+/// the cursor to a byte boundary and scans backwards over the original `&str`.
+pub fn token_prefix(buffer: &str, cursor: usize) -> Option<&str> {
+    let byte = buffer
+        .char_indices()
+        .nth(cursor)
+        .map(|(i, _)| i)
+        .unwrap_or(buffer.len());
+    let head = &buffer[..byte];
 
-    let mut start = cursor;
-    while start > 0 && is_identifier_char(chars[start - 1]) {
-        start -= 1;
-    }
-    if start == cursor {
-        return None;
-    }
+    let start = head
+        .char_indices()
+        .rev()
+        .take_while(|(_, c)| is_identifier_char(*c))
+        .last()
+        .map(|(i, _)| i)
+        .unwrap_or(byte);
 
-    let prefix: String = chars[start..cursor].iter().collect();
-    Some((start, prefix))
+    if start == byte {
+        None
+    } else {
+        Some(&buffer[start..byte])
+    }
 }
 
 fn is_identifier_char(c: char) -> bool {
-    c.is_ascii_alphanumeric() || c == '_'
+    c.is_alphanumeric() || c == '_'
 }
 
 fn kind_rank(kind: SymbolKind) -> u8 {

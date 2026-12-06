@@ -5,8 +5,8 @@
 //! global gpui-component `Theme` so native widgets (Button, Input, Scrollbar,
 //! focus rings, …) agree with the bespoke palette.
 //!
-//! Mirrors the palette + `customize` pattern proven in the vendored
-//! `crates/a2ui-gpui/src/theme.rs` against gpui-component 0.5.1.
+//! The palette is the single source of truth for the app; A2UI surfaces should
+//! reference these tokens rather than carry their own copy.
 #![allow(dead_code)]
 
 use gpui::{Hsla, Rgba};
@@ -78,61 +78,14 @@ pub const SPACE_SM: f32 = 8.0;
 pub const SPACE_MD: f32 = 12.0;
 pub const SPACE_LG: f32 = 16.0;
 
-/// Brand accent as gpui's native [`Hsla`].
-pub const fn accent_hsla() -> Hsla {
-    gpui_to_hsla(ACCENT)
-}
-
-/// Convert an [`Rgba`] constant to [`Hsla`] at compile time.
-const fn gpui_to_hsla(c: Rgba) -> Hsla {
-    let (r, g, b) = (c.r, c.g, c.b);
-    let max = if r >= g && r >= b {
-        r
-    } else if g >= b {
-        g
-    } else {
-        b
-    };
-    let min = if r <= g && r <= b {
-        r
-    } else if g <= b {
-        g
-    } else {
-        b
-    };
-    let l = (max + min) * 0.5;
-    let d = max - min;
-    let s = if d == 0.0 {
-        0.0
-    } else if l > 0.5 {
-        d / (2.0 - max - min)
-    } else {
-        d / (max + min)
-    };
-    let h_deg = if d == 0.0 {
-        0.0
-    } else if max == r {
-        60.0 * (((g - b) / d) % 6.0)
-    } else if max == g {
-        60.0 * (((b - r) / d) + 2.0)
-    } else {
-        60.0 * (((r - g) / d) + 4.0)
-    };
-    let h = if h_deg < 0.0 {
-        (h_deg + 360.0) / 360.0
-    } else {
-        h_deg / 360.0
-    };
-    Hsla { h, s, l, a: c.a }
-}
-
 /// Apply the app theme once at boot, after `gpui_component::init`.
 ///
 /// Flips gpui-component to dark mode and sets `primary`/`accent` to the brand
 /// green so native widgets not restyled explicitly still match the chrome.
 pub fn apply(cx: &mut gpui::App) {
     Theme::change(ThemeMode::Dark, None, cx);
+    let accent: Hsla = ACCENT.into();
     let theme = Theme::global_mut(cx);
-    theme.primary = accent_hsla();
-    theme.accent = accent_hsla();
+    theme.primary = accent;
+    theme.accent = accent;
 }

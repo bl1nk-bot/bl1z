@@ -13,8 +13,12 @@ use std::fmt;
 pub const BUILTIN_EN: &str = include_str!("../locales/en.yaml");
 /// The embedded Thai catalog.
 pub const BUILTIN_TH: &str = include_str!("../locales/th.yaml");
+/// Locale identifier for English.
+pub const LOCALE_EN: &str = "en";
+/// Locale identifier for Thai.
+pub const LOCALE_TH: &str = "th";
 /// The default locale used when a requested locale has no matching key.
-pub const DEFAULT_LOCALE: &str = "en";
+pub const DEFAULT_LOCALE: &str = LOCALE_EN;
 
 /// Errors produced while loading a YAML catalog.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,9 +61,9 @@ impl I18n {
     /// Build with the embedded `en`/`th` catalogs and `preferred` selected.
     pub fn with_builtin(preferred: impl Into<String>) -> Self {
         let mut i18n = Self::new(DEFAULT_LOCALE);
-        i18n.add_catalog("en", BUILTIN_EN)
+        i18n.add_catalog(LOCALE_EN, BUILTIN_EN)
             .expect("embedded en.yaml must be valid");
-        i18n.add_catalog("th", BUILTIN_TH)
+        i18n.add_catalog(LOCALE_TH, BUILTIN_TH)
             .expect("embedded th.yaml must be valid");
         i18n.set_locale(preferred);
         i18n

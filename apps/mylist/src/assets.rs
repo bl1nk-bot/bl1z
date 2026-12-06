@@ -20,8 +20,10 @@ pub struct AppAssets;
 
 impl AssetSource for AppAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        if path.starts_with("filled/") || path.starts_with("regular/") {
-            return Ok(FluentAssets::get(path).map(|file| file.data));
+        // Try the embedded Fluent bundle first; fall back to gpui-component's
+        // glyphs. No hardcoded subfolder list, so a new Fluent group just works.
+        if let Some(file) = FluentAssets::get(path) {
+            return Ok(Some(file.data));
         }
         gpui_component_assets::Assets.load(path)
     }
