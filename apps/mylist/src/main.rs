@@ -5,6 +5,8 @@
 //! `cargo run -p mylist --features desktop`
 
 #[cfg(feature = "desktop")]
+mod actions;
+#[cfg(feature = "desktop")]
 mod assets;
 #[cfg(feature = "desktop")]
 mod autocomplete;
@@ -12,6 +14,8 @@ mod autocomplete;
 mod editor;
 #[cfg(feature = "desktop")]
 mod icons;
+#[cfg(feature = "desktop")]
+mod keymap;
 #[cfg(feature = "desktop")]
 mod settings;
 #[cfg(feature = "desktop")]
@@ -52,6 +56,7 @@ mod gui {
                 // ธีมทั้งหมดมาจาก JSON ตาม settings.theme; ภาษาตาม settings.locale
                 gpui_component::init(cx);
                 crate::themes::init(cx, &settings);
+                crate::keymap::bind(cx, &settings);
 
                 let i18n = mylist_core::I18n::with_builtin(locale);
                 let title = i18n.t("app.window_title").to_string();
@@ -69,7 +74,7 @@ mod gui {
 
                 let _window = cx
                     .open_window(window_options, |window, cx| {
-                        let view = cx.new(|cx| EditorView::new(window, cx));
+                        let view = cx.new(|cx| EditorView::new(window, cx, settings.clone()));
                         cx.new(|cx| Root::new(view, window, cx))
                     })
                     .expect("open main window");

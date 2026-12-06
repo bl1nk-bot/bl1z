@@ -1,10 +1,11 @@
-//! หน้าตา editor ของแอป (GPUI): sidebar + แถบหัวเรื่อง + ช่องเขียน + autocomplete
+//! หน้าตา editor ของแอป (GPUI): sidebar + header + editor + autocomplete + theme picker
 //!
 //! สีอ่านจาก `Theme` (ธีม JSON ตาม settings). ช่องเขียนใช้ `InputState`.
-//! autocomplete ใช้ `mylist_core::complete` กับ symbol จริงจาก `bl1z`;
-//! ผู้ใช้คลิกรายการเพื่อเติม (คีย์บอร์ดยังไม่ผูก)
+//! autocomplete ใช้ symbol จริงจาก `bl1z`; theme picker เลือกจากธีมที่ฝังมา
 
-use crate::{autocomplete, icons, theme};
+use crate::actions::{AcceptCompletion, ToggleStar};
+use crate::settings::Settings;
+use crate::{autocomplete, icons, theme, themes};
 use gpui::prelude::*;
 use gpui::{
     div, px, AnyElement, Context, Entity, Hsla, InteractiveElement, Render, SharedString,
@@ -20,11 +21,13 @@ pub struct EditorView {
     suggest: Vec<Symbol>,
     open: bool,
     starred: bool,
+    theme_open: bool,
+    settings: Settings,
     _sub: Subscription,
 }
 
 impl EditorView {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>, settings: Settings) -> Self {
         let editor = cx.new(|cx| {
             InputState::new(window, cx)
                 .multi_line(true)
@@ -45,6 +48,8 @@ impl EditorView {
             suggest: Vec::new(),
             open: false,
             starred: false,
+            theme_open: false,
+            settings,
             _sub: sub,
         }
     }
@@ -106,6 +111,15 @@ impl EditorView {
 
         self.open = false;
         self.suggest.clear();
+        cx.notify();
+    }
+
+    fn pick_theme(&mut self, name: String, cx: &mut Context<Self>) {
+        self.settings.theme = name;
+        self.settings.save();
+        let dark = self.settings.is_dark();
+        themes::apply_named(cx, &self.settings.theme, dark);
+        self.theme_open = false;
         cx.notify();
     }
 }
@@ -190,6 +204,45 @@ impl Render for EditorView {
             .gap(px(1.))
             .children(rows);
 
+        // theme picker: รายชื่อธีมทั้งหมด (chip)
+        let current_theme = self.settings.theme.clone();
+        let theme_rows: Vec<AnyElement> = themes::names()
+            .into_iter()
+            .enumerate()
+            .map(|(index, name)| {
+                let active = name.eq_ignore_ascii_case(&current_theme);
+                let chosen = name.clone();
+                div()
+                    .id(SharedString::from(format!("theme-{index}")))
+                    .px(px(theme::SPACE_SM))
+                    .py(px(theme::SPACE_XS))
+                    .rounded(px(theme::RADIUS_SM))
+                    .text_size(px(12.))
+                    .text_color(if active { accent } else { fg })
+                    .child(name)
+                    .on_click(cx.listener(move |this, _ev, _window, cx| {
+                        this.pick_theme(chosen.clone(), cx);
+                        cx.notify();
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+
+        let theme_panel = div()
+            .mx(px(theme::SPACE_MD))
+            .mb(px(theme::SPACE_SM))
+            .p(px(theme::SPACE_SM))
+            .bg(popover)
+            .text_color(popover_fg)
+            .border_1()
+            .border_color(border)
+            .rounded(px(theme::RADIUS_MD))
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .gap(px(4.))
+            .children(theme_rows);
+
         let mut editor_area = div()
             .flex_1()
             .relative()
@@ -199,12 +252,106 @@ impl Render for EditorView {
             editor_area = editor_area.child(popup);
         }
 
+        let header = div()
+            .h(px(48.))
+            .px(px(theme::SPACE_MD))
+            .bg(bg)
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(theme::SPACE_SM))
+                    .child(
+                        icons::in_app(icons::AppIcon::Document)
+                            .size(px(16.))
+                            .text_color(muted_fg),
+                    )
+                    .child(div().text_size(px(14.)).child("Untitled")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(theme::SPACE_SM))
+                    .child(
+                        div()
+                            .id("theme-toggle")
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(theme::SPACE_XS))
+                            .px(px(theme::SPACE_SM))
+                            .py(px(theme::SPACE_XS))
+                            .rounded(px(theme::RADIUS_SM))
+                            .child(
+                                icons::in_app(icons::AppIcon::Theme)
+                                    .size(px(16.))
+                                    .text_color(muted_fg),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(muted_fg)
+                                    .child(current_theme),
+                            )
+                            .on_click(cx.listener(|this, _ev, _window, cx| {
+                                this.theme_open = !this.theme_open;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id("star-toggle")
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(theme::SPACE_XS))
+                            .px(px(theme::SPACE_SM))
+                            .py(px(theme::SPACE_XS))
+                            .rounded(px(theme::RADIUS_SM))
+                            .child(star.size(px(18.)).text_color(star_color))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(muted_fg)
+                                    .child(if starred { "Starred" } else { "Star" }),
+                            )
+                            .on_click(cx.listener(|this, _ev, _window, cx| {
+                                this.starred = !this.starred;
+                                cx.notify();
+                            })),
+                    ),
+            );
+
+        let mut main_col = div().flex_1().h_full().flex().flex_col().child(header);
+        if self.theme_open {
+            main_col = main_col.child(theme_panel);
+        }
+        main_col = main_col.child(editor_area);
+
         div()
+            .id("editor-root")
+            .key_context("Editor")
             .size_full()
             .bg(bg)
             .text_color(fg)
             .flex()
             .flex_row()
+            .on_action(cx.listener(|this, _: &ToggleStar, _window, cx| {
+                this.starred = !this.starred;
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &AcceptCompletion, window, cx| {
+                if this.open {
+                    this.accept(0, window, cx);
+                }
+            }))
             // ---------- sidebar ----------
             .child(
                 div()
@@ -231,61 +378,7 @@ impl Render for EditorView {
                     .child(nav_item(icons::AppIcon::Star, "Starred", sidebar_fg)),
             )
             // ---------- main ----------
-            .child(
-                div()
-                    .flex_1()
-                    .h_full()
-                    .flex()
-                    .flex_col()
-                    // แถบหัวเรื่อง + ปุ่มปักดาว
-                    .child(
-                        div()
-                            .h(px(48.))
-                            .px(px(theme::SPACE_MD))
-                            .bg(bg)
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap(px(theme::SPACE_SM))
-                                    .child(
-                                        icons::in_app(icons::AppIcon::Document)
-                                            .size(px(16.))
-                                            .text_color(muted_fg),
-                                    )
-                                    .child(div().text_size(px(14.)).child("Untitled")),
-                            )
-                            .child(
-                                div()
-                                    .id("star-toggle")
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap(px(theme::SPACE_XS))
-                                    .px(px(theme::SPACE_SM))
-                                    .py(px(theme::SPACE_XS))
-                                    .rounded(px(theme::RADIUS_SM))
-                                    .child(star.size(px(18.)).text_color(star_color))
-                                    .child(
-                                        div()
-                                            .text_size(px(12.))
-                                            .text_color(muted_fg)
-                                            .child(if starred { "Starred" } else { "Star" }),
-                                    )
-                                    .on_click(cx.listener(|this, _ev, _window, cx| {
-                                        this.starred = !this.starred;
-                                        cx.notify();
-                                    })),
-                            ),
-                    )
-                    // พื้นที่เขียน + popup autocomplete
-                    .child(editor_area),
-            )
+            .child(main_col)
     }
 }
 

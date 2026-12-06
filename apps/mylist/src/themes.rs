@@ -1,15 +1,16 @@
 //! โหลดธีมทั้งหมดที่ฝังมากับแอป (21 ชุดจาก GPUI Kit, Apache-2.0)
 //!
-//! ธีมถูก materialize ลง `<config>/mylist/themes/` แล้ว `ThemeRegistry::watch_dir`
-//! จะโหลด/รีโหลดให้อัตโนมัติ (ผู้ใช้เพิ่มธีมเองได้) จากนั้นเลือกธีมตาม
-//! `settings.theme` ด้วย `Theme::apply_config`
+//! ธีมถูก materialize ลง `<config>/mylist/themes/` เพื่อให้ `ThemeRegistry`
+//! ดูไฟล์ได้ (ผู้ใช้เพิ่มธีมเองได้) แต่การเลือกธีมทำจาก JSON ที่ฝังมาโดยตรง
+//! จึงไม่ต้องรอ watcher — `names()` ใช้ทำ theme picker
 
 use crate::settings::Settings;
 use gpui::App;
 use gpui_component::theme::{ThemeMode, ThemeRegistry};
-use gpui_component::Theme;
+use gpui_component::{Theme, ThemeConfig, ThemeSet};
 use rust_embed::RustEmbed;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 #[derive(RustEmbed)]
 #[folder = "themes/"]
@@ -19,16 +20,54 @@ pub fn init(cx: &mut App, settings: &Settings) {
     let dir = themes_dir();
     materialize(&dir);
 
+    // ใช้ธีมที่เลือกทันที (ไม่รอ watcher)
+    apply_named(cx, &settings.theme, settings.is_dark());
+
     let name = settings.theme.clone();
     let dark = settings.is_dark();
-
     let _ = ThemeRegistry::watch_dir(dir, cx, move |cx| {
-        apply(cx, &name, dark);
+        apply_named(cx, &name, dark);
     });
 }
 
 pub fn themes_dir() -> PathBuf {
     Settings::config_dir().join("themes")
+}
+
+/// ชื่อธีมทั้งหมดที่ฝังมา (เรียงตัวอักษร) สำหรับ picker
+pub fn names() -> Vec<String> {
+    let mut out = Vec::new();
+    for file in ThemeAssets::iter() {
+        let Some(asset) = ThemeAssets::get(file.as_ref()) else {
+            continue;
+        };
+        let Ok(set) = serde_json::from_slice::<ThemeSet>(&asset.data) else {
+            continue;
+        };
+        out.extend(set.themes.into_iter().map(|theme| theme.name.to_string()));
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+fn config_for(name: &str) -> Option<Rc<ThemeConfig>> {
+    for file in ThemeAssets::iter() {
+        let Some(asset) = ThemeAssets::get(file.as_ref()) else {
+            continue;
+        };
+        let Ok(set) = serde_json::from_slice::<ThemeSet>(&asset.data) else {
+            continue;
+        };
+        if let Some(theme) = set
+            .themes
+            .into_iter()
+            .find(|theme| theme.name.to_string().eq_ignore_ascii_case(name))
+        {
+            return Some(Rc::new(theme));
+        }
+    }
+    None
 }
 
 fn materialize(dir: &PathBuf) {
@@ -48,34 +87,33 @@ fn materialize(dir: &PathBuf) {
     }
 }
 
-fn apply(cx: &mut App, name: &str, dark: bool) {
+/// เลือกธีมตามชื่อ (ไม่สนตัวพิมพ์) แล้ว apply; ถ้าไม่พบใช้ค่า default ของ mode
+pub fn apply_named(cx: &mut App, name: &str, dark: bool) {
     let mode = if dark {
         ThemeMode::Dark
     } else {
         ThemeMode::Light
     };
 
-    let config = {
-        let registry = ThemeRegistry::global(cx);
-        registry
-            .themes()
-            .get(name)
-            .cloned()
-            .or_else(|| {
+    let config = config_for(name)
+        .or_else(|| {
+            let registry = ThemeRegistry::global(cx);
+            registry.themes().get(name).cloned().or_else(|| {
                 registry
                     .themes()
                     .values()
                     .find(|t| t.name.to_string().eq_ignore_ascii_case(name))
                     .cloned()
             })
-            .unwrap_or_else(|| {
-                if dark {
-                    registry.default_dark_theme().clone()
-                } else {
-                    registry.default_light_theme().clone()
-                }
-            })
-    };
+        })
+        .unwrap_or_else(|| {
+            let registry = ThemeRegistry::global(cx);
+            if dark {
+                registry.default_dark_theme().clone()
+            } else {
+                registry.default_light_theme().clone()
+            }
+        });
 
     if !cx.has_global::<Theme>() {
         Theme::change(mode, None, cx);

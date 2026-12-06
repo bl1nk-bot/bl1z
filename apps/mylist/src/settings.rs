@@ -50,7 +50,18 @@ impl Default for Settings {
             mode: "dark".into(),
             locale: "en".into(),
             editor: EditorSettings::default(),
-            keymap: Vec::new(),
+            keymap: vec![
+                KeyBindingSpec {
+                    keystroke: "ctrl-enter".into(),
+                    action: "accept_completion".into(),
+                    context: None,
+                },
+                KeyBindingSpec {
+                    keystroke: "ctrl-shift-s".into(),
+                    action: "toggle_star".into(),
+                    context: None,
+                },
+            ],
             workspace: WorkspaceSettings::default(),
         }
     }
