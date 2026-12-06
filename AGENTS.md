@@ -18,6 +18,8 @@
 - commit local ก่อน; push หรือ trigger CI เมื่อได้รับอนุญาต (CI แพง)
 - ก่อนบอกว่าเสร็จ ให้รัน: `cargo check -p mylist`, `cargo check -p mylist --features desktop`,
   `cargo check --tests -p mylist --features desktop`, `cargo test -p mylist-core`
+- ติดตั้ง/ตรวจ system deps ของ GPUI: `scripts/setup-gpui-env.sh --check` หรือ `--install`;
+  ทาง Docker: `docker compose -f docker/compose.dev.yml run --rm dev`
 - host แบบ headless เปิดหน้าต่าง GUI ไม่ได้ — ให้บอกคำสั่ง `cargo run -p mylist --features desktop` แทนการอ้างว่าตรวจด้วยตา
 
 ## กติกาแก้ไข
