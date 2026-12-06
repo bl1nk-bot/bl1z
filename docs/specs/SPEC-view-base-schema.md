@@ -1,5 +1,9 @@
 # Spec: Base YAML, ViewDefinition และ view kinds
 
+> **Legacy (ดู ADR 0002):** สคีมาในเอกสารนี้เป็น dialect เดิมของ repo
+> ไม่ตรงกับ Obsidian Bases และห้ามใช้กับไฟล์ `.base` ใหม่ — คีย์ของ `.base`
+> ยึดตาม <https://obsidian.md/help/bases/syntax>
+
 ## Objective
 
 กำหนด schema ที่ทำให้ Base/YAML เป็นโครงสร้างของ Dataset, Query และ View โดยไม่เก็บ Document state และทำให้เพิ่ม property type, view type และ widget ได้โดยไม่เปลี่ยน persistence ของเอกสาร

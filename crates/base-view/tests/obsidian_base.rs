@@ -68,3 +68,11 @@ fn empty_file_is_an_empty_base() {
     let base = BaseFile::parse("").unwrap();
     assert!(base.views.is_empty());
 }
+
+#[test]
+fn unknown_key_is_rejected_not_silently_ignored() {
+    // คีย์นอกสเปก Obsidian ต้อง error — จะเพิ่มได้ต่อเมื่อตัดสินใจรายตัว
+    let yaml = "views:\n  - type: table\n    name: T\n    columns: [file.name]\n";
+    let err = BaseFile::parse(yaml).expect_err("columns is not an Obsidian key");
+    assert!(err.to_string().contains("unknown field"), "{err}");
+}

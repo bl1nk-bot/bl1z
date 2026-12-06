@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 
 /// ไฟล์ `.base` หนึ่งไฟล์ (YAML)
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct BaseFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filters: Option<serde_yaml::Value>,
@@ -26,13 +27,19 @@ pub struct BaseFile {
 
 /// การตั้งค่าที่ใช้แสดงผลต่อ property (ไม่ใช้ใน filter/formula)
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct PropertyConfig {
-    #[serde(default, rename = "displayName", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        rename = "displayName",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub display_name: Option<String>,
 }
 
 /// view หนึ่งรายการใน `views:`
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct View {
     /// `table`, `cards`, `list`, `map`, `kanban` หรือชนิดที่ plugin เพิ่ม
     #[serde(rename = "type")]
@@ -54,6 +61,7 @@ pub struct View {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct GroupBy {
     pub property: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -63,6 +71,7 @@ pub struct GroupBy {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Sort {
     pub property: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
