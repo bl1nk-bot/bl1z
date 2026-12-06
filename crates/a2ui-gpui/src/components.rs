@@ -240,9 +240,18 @@ pub(super) fn render_tabs(
         DynamicNumber::Binding(b) => Some(ctx.data_context.resolve_pointer(&b.path)),
         _ => None,
     });
+    let literal_active = active_dn
+        .as_ref()
+        .map(|dn| ctx.data_context.resolve_dynamic_number(dn) as usize)
+        .unwrap_or(0);
+    // literal `activeTab` ไม่ควรชนะ local state จากการคลิก; ใช้ local เมื่อไม่ใช่ binding
     let active = match &active_dn {
-        Some(dn) => ctx.data_context.resolve_dynamic_number(dn) as usize,
-        None => walk.local_tabs.get(&ctx.component_id).copied().unwrap_or(0),
+        Some(DynamicNumber::Binding(_)) => literal_active,
+        _ => walk
+            .local_tabs
+            .get(&ctx.component_id)
+            .copied()
+            .unwrap_or(literal_active),
     }
     .min(tabs.len() - 1);
 
@@ -823,6 +832,14 @@ pub(super) fn render_choice_picker(
     col.into_any_element()
 }
 
+/// label (ที่ SearchableVec เก็บ) -> value (ที่ data เก็บ)
+fn value_for_label(options: &[(String, String)], label: &str) -> Option<String> {
+    options
+        .iter()
+        .find(|(l, _)| l == label)
+        .map(|(_, v)| v.clone())
+}
+
 /// Lazily create (or fetch) the single-select [`SelectState`] for `id`,
 /// populating option labels, the selected index, and subscribing for write-back
 /// of `json!([value])` on confirm.
@@ -861,11 +878,7 @@ fn ensure_select_state(
             if let SelectEvent::Confirm(Some(picked)) = ev
                 && let Some(path) = &path
             {
-                let val = mapping
-                    .iter()
-                    .find(|(_, v)| v == picked)
-                    .map(|(_, v)| v.clone())
-                    .unwrap_or_default();
+                let val = value_for_label(&mapping, picked).unwrap_or_default();
                 this.set_data_value(path, serde_json::json!([val]));
                 cx.notify();
             }
@@ -1064,6 +1077,13 @@ fn map_icon(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn select_label_maps_to_value() {
+        let opts = vec![("One".into(), "1".into()), ("Two".into(), "2".into())];
+        assert_eq!(value_for_label(&opts, "Two").as_deref(), Some("2"));
+        assert_eq!(value_for_label(&opts, "2"), None);
+    }
 
     #[test]
     fn parse_tab_entry_literal_title() {
