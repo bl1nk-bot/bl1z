@@ -124,6 +124,36 @@ pub fn token_prefix(buffer: &str, cursor: usize) -> Option<&str> {
     }
 }
 
+/// นำ `completion` ไปแทน prefix ที่ลงท้าย `cursor` (char index)
+///
+/// ใช้ร่วมกับ [`token_prefix`]; คืน (ข้อความใหม่, cursor ใหม่เป็น char index)
+/// ถ้าไม่มี prefix จะแทรกที่ cursor ตรง ๆ
+pub fn apply_completion(buffer: &str, cursor: usize, completion: &str) -> (String, usize) {
+    let cursor = cursor.min(buffer.chars().count());
+    let prefix_len = token_prefix(buffer, cursor)
+        .map(|prefix| prefix.chars().count())
+        .unwrap_or(0);
+    let start = cursor - prefix_len;
+
+    let start_byte = buffer
+        .char_indices()
+        .nth(start)
+        .map(|(i, _)| i)
+        .unwrap_or(buffer.len());
+    let cursor_byte = buffer
+        .char_indices()
+        .nth(cursor)
+        .map(|(i, _)| i)
+        .unwrap_or(buffer.len());
+
+    let mut out = String::with_capacity(buffer.len() + completion.len());
+    out.push_str(&buffer[..start_byte]);
+    out.push_str(completion);
+    out.push_str(&buffer[cursor_byte..]);
+
+    (out, start + completion.chars().count())
+}
+
 fn is_identifier_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
