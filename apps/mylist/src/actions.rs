@@ -8,8 +8,12 @@ actions!(
         AcceptCompletion,
         AcceptOrIndent,
         AcceptOrNewline,
+        NextBookmark,
+        PrevBookmark,
         SelectNext,
         SelectPrev,
+        ToggleBookmark,
+        ToggleBreakpoint,
         ToggleStar
     ]
 );

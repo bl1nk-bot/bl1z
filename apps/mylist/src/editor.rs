@@ -2,7 +2,8 @@
 //! + theme picker + document search (fuzzy/literal จาก mylist-core)
 
 use crate::actions::{
-    AcceptCompletion, AcceptOrIndent, AcceptOrNewline, SelectNext, SelectPrev, ToggleStar,
+    AcceptCompletion, AcceptOrIndent, AcceptOrNewline, NextBookmark, PrevBookmark, SelectNext,
+    SelectPrev, ToggleBookmark, ToggleBreakpoint, ToggleStar,
 };
 use crate::settings::Settings;
 use crate::{autocomplete, icons, theme, themes};
@@ -13,8 +14,10 @@ use gpui::{
 };
 use gpui_component::input::{Input, InputEvent, InputState, Position};
 use gpui_component::ActiveTheme;
-use mylist_core::complete::{cycle_index, token_prefix, CompletionEngine, Symbol, SymbolKind};
-use mylist_core::{DocumentStore, SourceSpec};
+use mylist_core::complete::{
+    cycle_index, token_prefix, word_candidates, CompletionEngine, Symbol, SymbolKind,
+};
+use mylist_core::{DocumentStore, MarkerKind, Markers, SourceSpec};
 use std::path::PathBuf;
 
 #[derive(Clone)]
@@ -35,6 +38,7 @@ pub struct EditorView {
     search_open: bool,
     search_input: Entity<InputState>,
     search_results: Vec<SearchRow>,
+    markers: Markers,
     settings: Settings,
     _sub: Subscription,
     _search_sub: Subscription,
@@ -77,6 +81,7 @@ impl EditorView {
             search_open: false,
             search_input,
             search_results: Vec::new(),
+            markers: Markers::default(),
             settings,
             _sub: sub,
             _search_sub: search_sub,
@@ -93,7 +98,13 @@ impl EditorView {
 
         let items: Vec<Symbol> = {
             let candidates = self.engine.candidates(&text, char_cursor);
-            candidates.into_iter().cloned().collect()
+            let mut items: Vec<Symbol> = candidates.into_iter().cloned().collect();
+            for word in word_candidates(&text, char_cursor, 20) {
+                if !items.iter().any(|symbol| symbol.name == word.name) {
+                    items.push(word);
+                }
+            }
+            items
         };
 
         self.suggest = items;
@@ -167,6 +178,18 @@ impl EditorView {
         });
     }
 
+    /// บรรทัดปัจจุบัน (0-based)
+    fn current_line(&self, cx: &Context<Self>) -> u32 {
+        self.editor.read(cx).cursor_position().line as u32
+    }
+
+    /// ย้าย cursor ไปต้นบรรทัด `line`
+    fn goto_line(&mut self, line: u32, window: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, |state, cx| {
+            state.set_cursor_position(Position::new(line, 0), window, cx);
+        });
+    }
+
     fn pick_theme(&mut self, name: String, cx: &mut Context<Self>) {
         self.settings.theme = name;
         self.settings.save();
@@ -229,7 +252,19 @@ fn position_at(text: &str, byte: usize) -> Position {
 
 impl Render for EditorView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (bg, fg, sidebar, sidebar_fg, muted_fg, accent, popover, popover_fg, border, selection) = {
+        let (
+            bg,
+            fg,
+            sidebar,
+            sidebar_fg,
+            muted_fg,
+            accent,
+            popover,
+            popover_fg,
+            border,
+            selection,
+            danger,
+        ) = {
             let t = cx.theme();
             (
                 t.background,
@@ -242,6 +277,7 @@ impl Render for EditorView {
                 t.popover_foreground,
                 t.border,
                 t.selection,
+                t.danger,
             )
         };
 
@@ -358,6 +394,14 @@ impl Render for EditorView {
             .children(theme_rows);
 
         // ผลค้นหา
+        let mut mark_rows: Vec<AnyElement> = Vec::new();
+        for line in self.markers.lines(MarkerKind::Bookmark) {
+            mark_rows.push(mark_row("BM", line, accent, cx));
+        }
+        for line in self.markers.lines(MarkerKind::Breakpoint) {
+            mark_rows.push(mark_row("BP", line, danger, cx));
+        }
+
         let search_rows: Vec<AnyElement> = self
             .search_results
             .iter()
@@ -559,6 +603,28 @@ impl Render for EditorView {
                     this.move_vertical(-1, window, cx);
                 }
             }))
+            .on_action(cx.listener(|this, _: &ToggleBookmark, _window, cx| {
+                let line = this.current_line(cx);
+                this.markers.toggle(MarkerKind::Bookmark, line);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ToggleBreakpoint, _window, cx| {
+                let line = this.current_line(cx);
+                this.markers.toggle(MarkerKind::Breakpoint, line);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &NextBookmark, window, cx| {
+                let line = this.current_line(cx);
+                if let Some(next) = this.markers.next(MarkerKind::Bookmark, line) {
+                    this.goto_line(next, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &PrevBookmark, window, cx| {
+                let line = this.current_line(cx);
+                if let Some(prev) = this.markers.prev(MarkerKind::Bookmark, line) {
+                    this.goto_line(prev, window, cx);
+                }
+            }))
             .child(
                 div()
                     .w(px(240.))
@@ -581,10 +647,41 @@ impl Render for EditorView {
                     .child(nav_item(icons::AppIcon::Search, "Search", sidebar_fg))
                     .child(nav_item(icons::AppIcon::Agent, "Agent", sidebar_fg))
                     .child(nav_item(icons::AppIcon::Dashboard, "Dashboard", sidebar_fg))
-                    .child(nav_item(icons::AppIcon::Star, "Starred", sidebar_fg)),
+                    .child(nav_item(icons::AppIcon::Star, "Starred", sidebar_fg))
+                    .child(
+                        div()
+                            .pt(px(theme::SPACE_MD))
+                            .text_size(px(11.))
+                            .text_color(muted_fg)
+                            .child("Marks"),
+                    )
+                    .children(mark_rows),
             )
             .child(main_col)
     }
+}
+
+fn mark_row(
+    label: &'static str,
+    line: u32,
+    color: Hsla,
+    cx: &mut Context<EditorView>,
+) -> AnyElement {
+    div()
+        .id(SharedString::from(format!("mark-{label}-{line}")))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(6.))
+        .px(px(theme::SPACE_SM))
+        .py(px(theme::SPACE_XS))
+        .rounded(px(theme::RADIUS_SM))
+        .child(div().text_size(px(10.)).text_color(color).child(label))
+        .child(div().text_size(px(12.)).child(format!("{}", line + 1)))
+        .on_click(cx.listener(move |this, _ev, window, cx| {
+            this.goto_line(line, window, cx);
+        }))
+        .into_any_element()
 }
 
 fn nav_item(icon: icons::AppIcon, label: &'static str, fg: Hsla) -> impl IntoElement {

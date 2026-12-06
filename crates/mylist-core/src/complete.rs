@@ -8,6 +8,8 @@
 //! ไม่มี dependency ด้าน UI: แอปเป็นเจ้าของ popup/การกดปุ่ม ส่วน core เป็นเจ้าของ
 //! การจับคู่ prefix→candidate จึงยูนิตเทสต์ได้โดยไม่ต้องมี GPUI
 
+use std::collections::BTreeMap;
+
 /// ชนิดของ symbol
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SymbolKind {
@@ -195,6 +197,36 @@ pub fn apply_completion(buffer: &str, cursor: usize, completion: &str) -> (Strin
     out.push_str(&buffer[cursor_byte..]);
 
     (out, start + completion.chars().count())
+}
+
+/// คำ (identifier) ที่ขึ้นต้นด้วย prefix ที่ `cursor` จาก buffer เอง
+///
+/// เรียงตามความถี่มาก→น้อย แล้วชื่อ; ตัดคำที่เท่ากับ prefix ปัจจุบันออก
+pub fn word_candidates(buffer: &str, cursor: usize, limit: usize) -> Vec<Symbol> {
+    let Some(prefix) = token_prefix(buffer, cursor) else {
+        return Vec::new();
+    };
+    if prefix.is_empty() {
+        return Vec::new();
+    }
+
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for word in buffer.split(|c: char| !is_identifier_char(c)) {
+        if word.is_empty() || word == prefix {
+            continue;
+        }
+        if word.starts_with(prefix) {
+            *counts.entry(word).or_default() += 1;
+        }
+    }
+
+    let mut ranked: Vec<(&str, usize)> = counts.into_iter().collect();
+    ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    ranked.truncate(limit);
+    ranked
+        .into_iter()
+        .map(|(word, _)| Symbol::variable(word.to_string()))
+        .collect()
 }
 
 /// เลื่อน index แบบ wrap-around ในลิสต์ยาว `len` (len = 0 → 0)

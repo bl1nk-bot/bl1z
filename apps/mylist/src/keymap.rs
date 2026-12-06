@@ -4,7 +4,8 @@
 //! (ไม่ให้ settings ที่ผิดทำให้แอป panic)
 
 use crate::actions::{
-    AcceptCompletion, AcceptOrIndent, AcceptOrNewline, SelectNext, SelectPrev, ToggleStar,
+    AcceptCompletion, AcceptOrIndent, AcceptOrNewline, NextBookmark, PrevBookmark, SelectNext,
+    SelectPrev, ToggleBookmark, ToggleBreakpoint, ToggleStar,
 };
 use crate::settings::Settings;
 use gpui::{App, KeyBinding, Keystroke};
@@ -18,6 +19,10 @@ pub fn bind(cx: &mut App, settings: &Settings) {
         ("enter", "accept_or_newline", Some("Input")),
         ("up", "select_prev", Some("Input")),
         ("down", "select_next", Some("Input")),
+        ("f9", "toggle_breakpoint", Some("Input")),
+        ("ctrl-f2", "toggle_bookmark", Some("Input")),
+        ("f2", "next_bookmark", Some("Input")),
+        ("shift-f2", "prev_bookmark", Some("Input")),
         ("ctrl-enter", "accept_completion", None),
     ] {
         if let Some(binding) = binding_for(keystroke, action, context) {
@@ -46,6 +51,10 @@ fn binding_for(keystroke: &str, action: &str, context: Option<&str>) -> Option<K
         "accept_or_newline" => Some(KeyBinding::new(keystroke, AcceptOrNewline, context)),
         "select_next" => Some(KeyBinding::new(keystroke, SelectNext, context)),
         "select_prev" => Some(KeyBinding::new(keystroke, SelectPrev, context)),
+        "toggle_bookmark" => Some(KeyBinding::new(keystroke, ToggleBookmark, context)),
+        "toggle_breakpoint" => Some(KeyBinding::new(keystroke, ToggleBreakpoint, context)),
+        "next_bookmark" => Some(KeyBinding::new(keystroke, NextBookmark, context)),
+        "prev_bookmark" => Some(KeyBinding::new(keystroke, PrevBookmark, context)),
         "toggle_star" => Some(KeyBinding::new(keystroke, ToggleStar, context)),
         _ => None,
     }
