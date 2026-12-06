@@ -63,3 +63,10 @@ Vault adapter
 - บังคับสร้าง `title` ในทุกไฟล์เพื่อแทน filename
 - สร้าง `crates/mylist-desktop` หรือใส่ GPUI ใน core
 - คัดลอก formula evaluator/value จาก `bl1z` หรือ `base-rs`
+
+## Amendment 2026-12-06: GPUI + A2UI boundary
+
+- UI framework ที่ใช้จริงคือ **GPUI 0.2.2** (ไม่ใช่ egui) เฉพาะ `apps/mylist`
+- **A2UI v1.0** ใช้เป็น protocol/model layer: `a2ui-base` (framework-agnostic, ยืนยันโดย `cargo tree` ว่าไม่มี GUI dep) อยู่ใน `crates`; renderer `a2ui-gpui` (gpui-component) อยู่ใน `apps/mylist`
+- หลักการเดิมยังคงมีผล: core crates ห้ามมี GPUI/window/renderer
+- เพิ่มข้อ: protocol A2UI อยู่ใน core, การ render A2UI surface อยู่ใน app; A2UI text ที่ agent ส่งมาเป็น data ไม่ใช่ i18n resource ของ app

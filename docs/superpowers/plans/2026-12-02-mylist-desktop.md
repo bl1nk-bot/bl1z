@@ -4,9 +4,9 @@
 
 **เป้าหมาย:** สร้าง monorepo ที่มี `apps/mylist` เป็น executable และมี reusable core สำหรับ Document, Property, Dataset, Query, Projection, ViewDefinition และ Vault โดยให้ table/list/card/kanban/dashboard เป็น views ของข้อมูลชุดเดียวกัน
 
-**Architecture:** `Vault adapter → Document → Property resolver → Query → Projection → ViewDefinition → app renderer`. Dashboard เป็น view composition; formula runtime มี owner เดียวคือ `bl1z`; GPUI อยู่ใน app เท่านั้น
+**Architecture:** `Vault adapter → Document → Property resolver → Query → Projection → ViewDefinition → app renderer`. Dashboard เป็น view composition; formula runtime มี owner เดียวคือ `bl1z`; GPUI อยู่ใน app เท่านั้น; A2UI v1.0 (`a2ui-base`) เป็น protocol/model layer ใน core และ renderer (`a2ui-gpui`) อยู่ใน app
 
-**Tech Stack:** Rust workspace, GPUI 0.2.2 เฉพาะ app, serde/serde_json/serde_yaml/TOML/anyhow ตามการใช้งานจริง, `bl1z` formula runtime
+**Tech Stack:** Rust workspace, GPUI 0.2.2 + `gpui-component` + `a2ui-gpui` เฉพาะ app, `a2ui-base` (framework-agnostic) ใน core, serde/serde_json/serde_yaml/TOML/anyhow ตามการใช้งานจริง, `bl1z` formula runtime
 
 > **บันทึก deviation:** แผนเดิมใช้ชื่อ `serde_yml` แต่ workspace ที่ตรวจสอบและ crate ที่รองรับ MSRV ปัจจุบันใช้ `serde_yaml = 0.9` อยู่แล้ว ทั้ง migration, DocumentStore และ schema fixture จึงคง `serde_yaml` เพื่อรักษา API/พฤติกรรมที่ผ่าน contract tests และไม่เปลี่ยน dependency โดยไม่มี compatibility proof
 
@@ -95,17 +95,32 @@
 - [ ] ตรวจ extension point สำหรับ property type และ view type โดยไม่เพิ่ม storage coupling
 - [ ] Commit: `feat: define yaml views and shared projections`
 
-### Task 6: ย้าย GPUI software ไป `apps/mylist`
+### Task 6: ย้าย GPUI + A2UI software ไป `apps/mylist`
 
-**Files:** `apps/mylist/src/main.rs`, `app.rs`, `input.rs`, `icons.rs`, `theme.rs`, smoke tests
+**Files:** `apps/mylist/src/main.rs`, `app.rs`, `input.rs`, `icons.rs`, `theme.rs`, `i18n.rs`, `autocomplete.rs`, smoke tests
 
-**Produces:** app renderer ที่รับ core Projection และเป็น owner ของ lifecycle/input/assets/layout
+**Produces:** app renderer (GPUI 0.2.2 + `gpui-component` + `a2ui-gpui`) ที่รับ core Projection/A2UI surface และเป็น owner ของ lifecycle/input/theme/assets/i18n/layout
 
-- [ ] เขียน failing smoke test สำหรับ app/core wiring และทำงานจาก current directory อื่น
+- [ ] เขียน failing smoke test สำหรับ app/core wiring และทำงานจาก working directory อื่น
+- [ ] เพิ่ม `gpui 0.2.2` + `gpui-component` + `a2ui-gpui` เฉพาะ `apps/mylist`; วาง `a2ui-base` ใน core และยืนยันด้วย `cargo tree -e normal` ว่าไม่มี GUI dependency
+- [ ] ยืนยันว่า `a2ui-gpui` build ได้กับ workspace นี้ (มันมี Cargo.lock แยกเพราะ gpui 0.2.2 pin `cocoa =0.26.0`; bl1z ไม่มี dioxus จึงควรเข้ากันได้ — ต้องพิสูจน์ด้วย spike)
 - [ ] ย้าย UI จาก ZIP โดยไม่ย้าย model/query/persistence เข้า app
 - [ ] ให้ renderer ไม่อ่าน vault และไม่ประเมินสูตรเอง
 - [ ] ผูก Browse/My List/View/Vault กับ public core contract
 - [ ] Commit: `feat: render mylist projections in desktop app`
+
+### Task 6b: UX layer บน GPUI + A2UI — i18n → theme → shortcut → autocomplete
+
+**Ownership:** ทุกอย่างใน `app/`; เฉพาะ i18n catalog + completion logic อยู่ใน core (ไม่มี GPUI)
+
+**Files:** `apps/mylist/src/i18n.rs`, `theme.rs`, `shortcuts.rs`, `autocomplete.rs`; `crates/mylist-core/src/i18n.rs` (string catalog, ไม่มี GPUI); completion symbol source ใน `bl1z`/`base_bridge`
+
+- [ ] **i18n (ก่อนสุด):** แยก string ของ app chrome เป็น resource + `t(key)`; เก็บ locale ใน core; A2UI text จาก agent เป็น data ไม่แปล
+- [ ] **theme:** `theme.rs` เป็นเจ้าของ token/`gpui_component::Theme`; A2UI catalog อ้าง token ไม่ hardcode สี
+- [ ] **shortcut:** GPUI key bindings/actions ใน `shortcuts.rs`; ผูก command registry เดียวกับ toolbar/actions
+- [ ] **autocomplete (ท้ายสุด):** logic `prefix → candidates` จาก `bl1z::FunctionRegistry` + `Context` variables อยู่ใน core; popup/render อยู่ใน app (GPUI) หรือ custom A2UI component
+- [ ] เขียน failing test ต่อฟีเจอร์ก่อน implement (TDD); รัน `cargo test --workspace`
+- [ ] Commit: `feat: add i18n, theme, shortcut, autocomplete to mylist app`
 
 ### Task 7: Verification และ clean monorepo review
 
