@@ -3,7 +3,7 @@
 
 use crate::actions::{
     AcceptCompletion, AcceptOrIndent, AcceptOrNewline, NextBookmark, PrevBookmark, SelectNext,
-    SelectPrev, ToggleBookmark, ToggleBreakpoint, ToggleStar,
+    SelectPrev, ToggleBookmark, ToggleBreakpoint, ToggleFind, ToggleStar,
 };
 use crate::settings::Settings;
 use crate::{autocomplete, icons, theme, themes};
@@ -40,6 +40,9 @@ pub struct EditorView {
     theme_open: bool,
     search_open: bool,
     search_input: Entity<InputState>,
+    find_open: bool,
+    find_input: Entity<InputState>,
+    find_replacement: Entity<InputState>,
     search_results: Vec<SearchRow>,
     markers: Markers,
     marker_store: MarkerStore,
@@ -47,6 +50,7 @@ pub struct EditorView {
     settings: Settings,
     _sub: Subscription,
     _search_sub: Subscription,
+    _find_sub: Subscription,
 }
 
 impl EditorView {
@@ -54,6 +58,8 @@ impl EditorView {
         let editor = cx.new(|cx| EditorState::new(window, cx).placeholder("Start typing…"));
         let search_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Search documents…"));
+        let find_input = cx.new(|cx| InputState::new(window, cx).placeholder("Find…"));
+        let find_replacement = cx.new(|cx| InputState::new(window, cx).placeholder("Replace…"));
 
         let engine = CompletionEngine::new(autocomplete::default_symbols());
         let sub = cx.subscribe(&editor, |this, _input, event: &InputEvent, cx| {
@@ -64,6 +70,11 @@ impl EditorView {
         let search_sub = cx.subscribe(&search_input, |this, _input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 this.run_search(cx);
+            }
+        });
+        let find_sub = cx.subscribe(&find_input, |this, _input, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) && this.find_open {
+                this.apply_find_query(cx);
             }
         });
 
@@ -77,6 +88,9 @@ impl EditorView {
             theme_open: false,
             search_open: false,
             search_input,
+            find_open: false,
+            find_input,
+            find_replacement,
             search_results: Vec::new(),
             markers: Markers::default(),
             marker_store: load_marker_store(),
@@ -84,6 +98,7 @@ impl EditorView {
             settings,
             _sub: sub,
             _search_sub: search_sub,
+            _find_sub: find_sub,
         }
     }
 
@@ -209,6 +224,52 @@ impl EditorView {
         let dark = self.settings.is_dark();
         themes::apply_named(cx, &self.settings.theme, dark);
         self.theme_open = false;
+        cx.notify();
+    }
+
+    /// เปิด/ปิด find bar (Ctrl+F)
+    fn toggle_find(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.find_open = !self.find_open;
+        if self.find_open {
+            self.apply_find_query(cx);
+        } else {
+            self.editor.update(cx, |state, cx| state.close_search(cx));
+        }
+        cx.notify();
+    }
+
+    /// ส่ง query ปัจจุบันเข้า search engine ของ Editor (highlight + นับ match)
+    fn apply_find_query(&mut self, cx: &mut Context<Self>) {
+        let query = self.find_input.read(cx).value().to_string();
+        self.editor
+            .update(cx, |state, cx| state.set_search_query(query, true, cx));
+        cx.notify();
+    }
+
+    fn find_step(&mut self, back: bool, cx: &mut Context<Self>) {
+        self.editor.update(cx, |state, cx| {
+            if back {
+                state.previous_search_match(cx);
+            } else {
+                state.next_search_match(cx);
+            }
+        });
+        cx.notify();
+    }
+
+    fn replace_one(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let replacement = self.find_replacement.read(cx).value().to_string();
+        self.editor.update(cx, |state, cx| {
+            state.replace_current_search_match(&replacement, window, cx);
+        });
+        cx.notify();
+    }
+
+    fn replace_every(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let replacement = self.find_replacement.read(cx).value().to_string();
+        self.editor.update(cx, |state, cx| {
+            state.replace_all_search_matches(&replacement, window, cx)
+        });
         cx.notify();
     }
 
@@ -460,6 +521,54 @@ impl Render for EditorView {
             .child(Input::new(&self.search_input))
             .children(search_rows);
 
+        let find_bar = div()
+            .mx(px(theme::SPACE_MD))
+            .mb(px(theme::SPACE_XS))
+            .p(px(theme::SPACE_SM))
+            .bg(popover)
+            .text_color(popover_fg)
+            .border_1()
+            .border_color(border)
+            .rounded(px(theme::RADIUS_MD))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(theme::SPACE_XS))
+            .child(div().flex_1().child(Input::new(&self.find_input)))
+            .child(div().flex_1().child(Input::new(&self.find_replacement)))
+            .child(find_button(
+                "Prev",
+                cx.listener(|this, _ev, _window, cx| {
+                    this.find_step(true, cx);
+                }),
+            ))
+            .child(find_button(
+                "Next",
+                cx.listener(|this, _ev, _window, cx| {
+                    this.find_step(false, cx);
+                }),
+            ))
+            .child(find_button(
+                "Replace",
+                cx.listener(|this, _ev, window, cx| {
+                    this.replace_one(window, cx);
+                }),
+            ))
+            .child(find_button(
+                "All",
+                cx.listener(|this, _ev, window, cx| {
+                    this.replace_every(window, cx);
+                }),
+            ))
+            .child(find_button(
+                "Close",
+                cx.listener(|this, _ev, _window, cx| {
+                    this.find_open = false;
+                    this.editor.update(cx, |state, cx| state.close_search(cx));
+                    cx.notify();
+                }),
+            ));
+
         let mut editor_area = div()
             .flex_1()
             .relative()
@@ -569,6 +678,9 @@ impl Render for EditorView {
         if self.theme_open {
             main_col = main_col.child(theme_panel);
         }
+        if self.find_open {
+            main_col = main_col.child(find_bar);
+        }
         main_col = main_col.child(editor_area);
 
         div()
@@ -579,6 +691,9 @@ impl Render for EditorView {
             .text_color(fg)
             .flex()
             .flex_row()
+            .on_action(cx.listener(|this, _: &ToggleFind, window, cx| {
+                this.toggle_find(window, cx);
+            }))
             .on_action(cx.listener(|this, _: &ToggleStar, _window, cx| {
                 this.starred = !this.starred;
                 cx.notify();
@@ -728,4 +843,20 @@ fn nav_item(icon: icons::AppIcon, label: &'static str, fg: Hsla) -> impl IntoEle
         .rounded(px(theme::RADIUS_SM))
         .child(icons::in_app(icon).size(px(16.)).text_color(fg))
         .child(div().text_size(px(13.)).text_color(fg).child(label))
+}
+
+/// ปุ่มเล็ก ๆ ของ find bar
+fn find_button(
+    label: &'static str,
+    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
+) -> AnyElement {
+    div()
+        .id(SharedString::from(format!("find-{label}")))
+        .px(px(theme::SPACE_SM))
+        .py(px(2.))
+        .rounded(px(theme::RADIUS_SM))
+        .text_size(px(12.))
+        .child(label)
+        .on_click(on_click)
+        .into_any_element()
 }
