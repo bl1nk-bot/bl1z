@@ -63,3 +63,14 @@ Vault adapter
 - บังคับสร้าง `title` ในทุกไฟล์เพื่อแทน filename
 - สร้าง `crates/mylist-desktop` หรือใส่ GPUI ใน core
 - คัดลอก formula evaluator/value จาก `bl1z` หรือ `base-rs`
+
+## Amendment 2026-12-06: GPUI + A2UI boundary
+
+- UI framework คือ **GPUI Kit 0.12** (`gpui-kit`, re-export `gpui-pre` 0.3.x) เฉพาะ `apps/mylist`; ย้ายจาก gpui 0.2.2 + `gpui-component` 0.5 เพื่อใช้ `LineDecoration`/`GutterMarker`
+- ธีมมาจาก JSON (21 ชุดใน `apps/mylist/themes/`) และโหลดผ่าน `settings.json`; chrome อ่าน token จาก `Theme` ไม่ hardcode สี
+- `search` เป็น Query capability ใน `mylist-core` (literal + fuzzy ด้วย nucleo + `VectorIndex`); UI เป็น overlay
+- bookmark/breakpoint เก็บใน `~/.config/mylist/markers.json`; gutter จะใช้ `LineDecoration` ของ GPUI Kit
+- **A2UI v1.0** ใช้เป็น protocol/model layer: `a2ui-base` (framework-agnostic) อยู่ใน domain crates; renderer คือ fork ของเรา `crates/a2ui-gpui` (UI-layer crate ที่ depend gpui ได้) และ `apps/mylist` เป็นผู้เปิด `backend` feature
+- หลักการเดิมยังคงมีผล: core crates ห้ามมี GPUI/window/renderer
+- เพิ่มข้อ: protocol A2UI อยู่ใน core, การ render A2UI surface อยู่ใน app; A2UI text ที่ agent ส่งมาเป็น data ไม่ใช่ i18n resource ของ app
+- **UI หลักคือ native GPUI ที่เราสร้างเอง** (theme + icon อยู่ใน `apps/mylist`: `theme.rs`, `icons.rs`); **A2UI เป็นส่วนเสริม** (supplementary surfaces) ไม่ใช่ renderer หลัก

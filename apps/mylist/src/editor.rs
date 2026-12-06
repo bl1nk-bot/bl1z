@@ -1,0 +1,731 @@
+//! หน้าตา editor ของแอป (GPUI): sidebar + header + editor + autocomplete
+//! + theme picker + document search (fuzzy/literal จาก mylist-core)
+
+use crate::actions::{
+    AcceptCompletion, AcceptOrIndent, AcceptOrNewline, NextBookmark, PrevBookmark, SelectNext,
+    SelectPrev, ToggleBookmark, ToggleBreakpoint, ToggleStar,
+};
+use crate::settings::Settings;
+use crate::{autocomplete, icons, theme, themes};
+
+/// จำนวนแถวที่ popup แสดง — navigation ต้องวนไม่เกินนี้
+const POPUP_ROWS: usize = 8;
+use gpui::component::input::{Input, InputEvent, InputState, Position, Textarea, TextareaState};
+use gpui::component::ActiveTheme;
+use gpui::prelude::*;
+use gpui::{
+    div, px, AnyElement, Context, Entity, Hsla, InteractiveElement, Render, SharedString,
+    StatefulInteractiveElement, Subscription, Window,
+};
+use mylist_core::complete::{
+    cycle_index, token_prefix, word_candidates, CompletionEngine, Symbol, SymbolKind,
+};
+use mylist_core::{DocumentStore, MarkerKind, MarkerStore, Markers, SourceSpec};
+use std::path::PathBuf;
+
+#[derive(Clone)]
+struct SearchRow {
+    path: PathBuf,
+    filename: String,
+    snippet: String,
+}
+
+pub struct EditorView {
+    editor: Entity<TextareaState>,
+    engine: CompletionEngine,
+    suggest: Vec<Symbol>,
+    open: bool,
+    selected: usize,
+    starred: bool,
+    theme_open: bool,
+    search_open: bool,
+    search_input: Entity<InputState>,
+    search_results: Vec<SearchRow>,
+    markers: Markers,
+    marker_store: MarkerStore,
+    current_path: Option<String>,
+    settings: Settings,
+    _sub: Subscription,
+    _search_sub: Subscription,
+}
+
+impl EditorView {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>, settings: Settings) -> Self {
+        let editor = cx.new(|cx| TextareaState::new(window, cx).placeholder("Start typing…"));
+        let search_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Search documents…"));
+
+        let engine = CompletionEngine::new(autocomplete::default_symbols());
+        let sub = cx.subscribe(&editor, |this, _input, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.refresh(cx);
+            }
+        });
+        let search_sub = cx.subscribe(&search_input, |this, _input, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.run_search(cx);
+            }
+        });
+
+        Self {
+            editor,
+            engine,
+            suggest: Vec::new(),
+            open: false,
+            selected: 0,
+            starred: false,
+            theme_open: false,
+            search_open: false,
+            search_input,
+            search_results: Vec::new(),
+            markers: Markers::default(),
+            marker_store: load_marker_store(),
+            current_path: None,
+            settings,
+            _sub: sub,
+            _search_sub: search_sub,
+        }
+    }
+
+    /// คำนวณ candidate จากข้อความ + cursor (byte offset → char index)
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        let (text, cursor) = {
+            let input = self.editor.read(cx);
+            (input.value().to_string(), input.cursor())
+        };
+        let char_cursor = text[..cursor.min(text.len())].chars().count();
+
+        let items: Vec<Symbol> = {
+            let candidates = self.engine.candidates(&text, char_cursor);
+            let mut items: Vec<Symbol> = candidates.into_iter().cloned().collect();
+            for word in word_candidates(&text, char_cursor, 20) {
+                if !items.iter().any(|symbol| symbol.name == word.name) {
+                    items.push(word);
+                }
+            }
+            items
+        };
+
+        self.suggest = items;
+        self.open = !self.suggest.is_empty();
+        self.selected = self.selected.min(self.suggest.len().saturating_sub(1));
+        cx.notify();
+    }
+
+    fn accept(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(symbol) = self.suggest.get(index).cloned() else {
+            return;
+        };
+
+        let (text, cursor) = {
+            let input = self.editor.read(cx);
+            (input.value().to_string(), input.cursor())
+        };
+        let char_cursor = text[..cursor.min(text.len())].chars().count();
+        let prefix_len = token_prefix(&text, char_cursor)
+            .map(|prefix| prefix.chars().count())
+            .unwrap_or(0);
+        let start_char = char_cursor - prefix_len;
+        let start_byte = text
+            .char_indices()
+            .nth(start_char)
+            .map(|(i, _)| i)
+            .unwrap_or(cursor);
+
+        let (insert, cursor_back) = match symbol.kind {
+            SymbolKind::Function => (format!("{}()", symbol.name), 1usize),
+            SymbolKind::Variable | SymbolKind::Keyword | SymbolKind::Operator => {
+                (symbol.name.clone(), 0)
+            }
+        };
+
+        let mut new_text = String::with_capacity(text.len() + insert.len());
+        new_text.push_str(&text[..start_byte]);
+        new_text.push_str(&insert);
+        new_text.push_str(&text[cursor..]);
+
+        let new_cursor_byte = start_byte + insert.len().saturating_sub(cursor_back);
+        let position = position_at(&new_text, new_cursor_byte);
+        self.editor.update(cx, |state, cx| {
+            state.set_value(new_text, window, cx);
+            state.set_cursor_position(position, window, cx);
+        });
+
+        // คำนวณ candidate ใหม่ที่ cursor ใหม่ เพื่อให้ tab-tab ต่อเนื่องได้
+        self.selected = 0;
+        self.refresh(cx);
+    }
+
+    /// Tab เมื่อไม่มี popup: แทรก tab เข้า editor
+    fn indent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.editor
+            .update(cx, |state, cx| state.insert("\t", window, cx));
+    }
+
+    /// Enter เมื่อไม่มี popup: ขึ้นบรรทัดใหม่
+    fn newline(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.editor
+            .update(cx, |state, cx| state.insert("\n", window, cx));
+    }
+
+    /// ↑↓ เมื่อไม่มี popup: เลื่อน cursor ขึ้น/ลงหนึ่งบรรทัด
+    fn move_vertical(&mut self, delta: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let position = self.editor.read(cx).cursor_position();
+        let line = (i64::from(position.line) + delta).max(0) as u32;
+        self.editor.update(cx, |state, cx| {
+            state.set_cursor_position(Position::new(line, position.character), window, cx);
+        });
+    }
+
+    /// บันทึก markers ของไฟล์ปัจจุบันลง store + ไฟล์
+    fn persist_markers(&mut self) {
+        if let Some(key) = &self.current_path {
+            self.marker_store.set(key.clone(), self.markers.clone());
+        }
+        if let Ok(json) = self.marker_store.to_json() {
+            let path = marker_store_path();
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = std::fs::write(path, json);
+        }
+    }
+
+    /// บรรทัดปัจจุบัน (0-based)
+    fn current_line(&self, cx: &Context<Self>) -> u32 {
+        self.editor.read(cx).cursor_position().line
+    }
+
+    /// ย้าย cursor ไปต้นบรรทัด `line`
+    fn goto_line(&mut self, line: u32, window: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, |state, cx| {
+            state.set_cursor_position(Position::new(line, 0), window, cx);
+        });
+    }
+
+    fn pick_theme(&mut self, name: String, cx: &mut Context<Self>) {
+        self.settings.theme = name;
+        let _ = self.settings.save();
+        let dark = self.settings.is_dark();
+        themes::apply_named(cx, &self.settings.theme, dark);
+        self.theme_open = false;
+        cx.notify();
+    }
+
+    /// ค้นเอกสารใน vault (settings.workspace.root) ด้วย fuzzy + literal
+    fn run_search(&mut self, cx: &mut Context<Self>) {
+        let query = self.search_input.read(cx).value().to_string();
+        self.search_results.clear();
+
+        if !query.trim().is_empty() {
+            if let Some(root) = self.settings.workspace.root.clone() {
+                let store = DocumentStore::new(root);
+                if let Ok(dataset) = store.list(&SourceSpec::Vault) {
+                    for hit in mylist_core::search(&dataset, &query, 20) {
+                        self.search_results.push(SearchRow {
+                            path: hit.document.path.clone(),
+                            filename: hit.document.filename.clone(),
+                            snippet: hit.snippet,
+                        });
+                    }
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    fn open_result(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(row) = self.search_results.get(index).cloned() else {
+            return;
+        };
+        let Some(root) = self.settings.workspace.root.clone() else {
+            return;
+        };
+        let store = DocumentStore::new(root);
+        self.persist_markers();
+        let Ok(document) = store.read(&row.path) else {
+            return; // อ่านไม่ได้ = ไม่เปลี่ยนเอกสาร/identity
+        };
+        let body = document.body;
+        self.editor.update(cx, |state, cx| {
+            state.set_value(body, window, cx);
+            state.set_cursor_position(Position::new(0, 0), window, cx);
+        });
+        let key = row.path.to_string_lossy().to_string();
+        self.markers = self.marker_store.get(&key).cloned().unwrap_or_default();
+        self.current_path = Some(key);
+        self.search_open = false;
+        self.search_results.clear();
+        cx.notify();
+    }
+}
+
+/// แปลง byte offset → lsp Position (line/character)
+fn position_at(text: &str, byte: usize) -> Position {
+    let head = &text[..byte.min(text.len())];
+    let line = head.matches('\n').count() as u32;
+    let character = head.rsplit('\n').next().unwrap_or("").chars().count() as u32;
+    Position::new(line, character)
+}
+
+impl Render for EditorView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (
+            bg,
+            fg,
+            sidebar,
+            sidebar_fg,
+            muted_fg,
+            accent,
+            popover,
+            popover_fg,
+            border,
+            selection,
+            danger,
+        ) = {
+            let t = cx.theme();
+            (
+                t.background,
+                t.foreground,
+                t.sidebar,
+                t.sidebar_foreground,
+                t.muted_foreground,
+                t.primary,
+                t.popover,
+                t.popover_foreground,
+                t.border,
+                t.selection,
+                t.danger,
+            )
+        };
+
+        let starred = self.starred;
+        let star = if starred {
+            icons::AppIcon::Star.icon(icons::IconStyle::Filled)
+        } else {
+            icons::AppIcon::Star.icon(icons::IconStyle::Regular)
+        };
+        let star_color = if starred { accent } else { muted_fg };
+
+        // รายการ autocomplete
+        let selected = self.selected;
+        let rows: Vec<AnyElement> = self
+            .suggest
+            .iter()
+            .take(POPUP_ROWS)
+            .enumerate()
+            .map(|(index, symbol)| {
+                let signature = symbol.signature.clone().unwrap_or_default();
+                div()
+                    .id(SharedString::from(format!("ac-{index}")))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .px(px(theme::SPACE_SM))
+                    .py(px(theme::SPACE_XS))
+                    .rounded(px(theme::RADIUS_SM))
+                    .bg(if index == selected {
+                        selection
+                    } else {
+                        popover
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .text_size(px(10.))
+                                    .text_color(accent)
+                                    .child(symbol.kind.marker()),
+                            )
+                            .child(div().text_size(px(12.5)).child(symbol.name.clone())),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(muted_fg)
+                            .child(signature),
+                    )
+                    .on_click(cx.listener(move |this, _ev, window, cx| {
+                        this.accept(index, window, cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+
+        let popup = div()
+            .absolute()
+            .top(px(8.))
+            .left(px(8.))
+            .w(px(340.))
+            .bg(popover)
+            .text_color(popover_fg)
+            .border_1()
+            .border_color(border)
+            .rounded(px(theme::RADIUS_MD))
+            .p(px(theme::SPACE_XS))
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .children(rows);
+
+        // theme picker (รายชื่อธีม)
+        let current_theme = self.settings.theme.clone();
+        let theme_rows: Vec<AnyElement> = themes::names()
+            .into_iter()
+            .enumerate()
+            .map(|(index, name)| {
+                let active = name.eq_ignore_ascii_case(&current_theme);
+                let chosen = name.clone();
+                div()
+                    .id(SharedString::from(format!("theme-{index}")))
+                    .px(px(theme::SPACE_SM))
+                    .py(px(theme::SPACE_XS))
+                    .rounded(px(theme::RADIUS_SM))
+                    .text_size(px(12.))
+                    .text_color(if active { accent } else { fg })
+                    .child(name)
+                    .on_click(cx.listener(move |this, _ev, _window, cx| {
+                        this.pick_theme(chosen.clone(), cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+
+        let theme_panel = div()
+            .mx(px(theme::SPACE_MD))
+            .mb(px(theme::SPACE_SM))
+            .p(px(theme::SPACE_SM))
+            .bg(popover)
+            .text_color(popover_fg)
+            .border_1()
+            .border_color(border)
+            .rounded(px(theme::RADIUS_MD))
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .gap(px(4.))
+            .children(theme_rows);
+
+        // ผลค้นหา
+        let mut mark_rows: Vec<AnyElement> = Vec::new();
+        for line in self.markers.lines(MarkerKind::Bookmark) {
+            mark_rows.push(mark_row("BM", line, accent, cx));
+        }
+        for line in self.markers.lines(MarkerKind::Breakpoint) {
+            mark_rows.push(mark_row("BP", line, danger, cx));
+        }
+
+        let search_rows: Vec<AnyElement> = self
+            .search_results
+            .iter()
+            .take(10)
+            .enumerate()
+            .map(|(index, row)| {
+                let filename = row.filename.clone();
+                let snippet = row.snippet.clone();
+                div()
+                    .id(SharedString::from(format!("sr-{index}")))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .px(px(theme::SPACE_SM))
+                    .py(px(theme::SPACE_XS))
+                    .rounded(px(theme::RADIUS_SM))
+                    .child(div().text_size(px(12.5)).child(filename))
+                    .child(div().text_size(px(11.)).text_color(muted_fg).child(snippet))
+                    .on_click(cx.listener(move |this, _ev, window, cx| {
+                        this.open_result(index, window, cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+
+        let search_panel = div()
+            .mx(px(theme::SPACE_MD))
+            .mb(px(theme::SPACE_SM))
+            .p(px(theme::SPACE_SM))
+            .bg(popover)
+            .text_color(popover_fg)
+            .border_1()
+            .border_color(border)
+            .rounded(px(theme::RADIUS_MD))
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(Input::new(&self.search_input))
+            .children(search_rows);
+
+        let mut editor_area = div()
+            .flex_1()
+            .relative()
+            .p(px(theme::SPACE_MD))
+            .child(Textarea::new(&self.editor).h_full());
+        if self.open {
+            editor_area = editor_area.child(popup);
+        }
+
+        let header = div()
+            .h(px(48.))
+            .px(px(theme::SPACE_MD))
+            .bg(bg)
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(theme::SPACE_SM))
+                    .child(
+                        icons::in_app(icons::AppIcon::Document)
+                            .size(px(16.))
+                            .text_color(muted_fg),
+                    )
+                    .child(div().text_size(px(14.)).child("Untitled")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(theme::SPACE_SM))
+                    .child(
+                        div()
+                            .id("search-toggle")
+                            .px(px(theme::SPACE_SM))
+                            .py(px(theme::SPACE_XS))
+                            .rounded(px(theme::RADIUS_SM))
+                            .child(
+                                icons::in_app(icons::AppIcon::Search)
+                                    .size(px(16.))
+                                    .text_color(muted_fg),
+                            )
+                            .on_click(cx.listener(|this, _ev, _window, cx| {
+                                this.search_open = !this.search_open;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id("theme-toggle")
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(theme::SPACE_XS))
+                            .px(px(theme::SPACE_SM))
+                            .py(px(theme::SPACE_XS))
+                            .rounded(px(theme::RADIUS_SM))
+                            .child(
+                                icons::in_app(icons::AppIcon::Theme)
+                                    .size(px(16.))
+                                    .text_color(muted_fg),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(muted_fg)
+                                    .child(current_theme),
+                            )
+                            .on_click(cx.listener(|this, _ev, _window, cx| {
+                                this.theme_open = !this.theme_open;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id("star-toggle")
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(theme::SPACE_XS))
+                            .px(px(theme::SPACE_SM))
+                            .py(px(theme::SPACE_XS))
+                            .rounded(px(theme::RADIUS_SM))
+                            .child(star.size(px(18.)).text_color(star_color))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(muted_fg)
+                                    .child(if starred { "Starred" } else { "Star" }),
+                            )
+                            .on_click(cx.listener(|this, _ev, _window, cx| {
+                                this.starred = !this.starred;
+                                cx.notify();
+                            })),
+                    ),
+            );
+
+        let mut main_col = div().flex_1().h_full().flex().flex_col().child(header);
+        if self.search_open {
+            main_col = main_col.child(search_panel);
+        }
+        if self.theme_open {
+            main_col = main_col.child(theme_panel);
+        }
+        main_col = main_col.child(editor_area);
+
+        div()
+            .id("editor-root")
+            .key_context("Editor")
+            .size_full()
+            .bg(bg)
+            .text_color(fg)
+            .flex()
+            .flex_row()
+            .on_action(cx.listener(|this, _: &ToggleStar, _window, cx| {
+                this.starred = !this.starred;
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &AcceptCompletion, window, cx| {
+                if this.open {
+                    let selected = this.selected;
+                    this.accept(selected, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &AcceptOrIndent, window, cx| {
+                if this.open {
+                    let selected = this.selected;
+                    this.accept(selected, window, cx);
+                } else {
+                    this.indent(window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &AcceptOrNewline, window, cx| {
+                if this.open {
+                    let selected = this.selected;
+                    this.accept(selected, window, cx);
+                } else {
+                    this.newline(window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &SelectNext, window, cx| {
+                if this.open {
+                    this.selected =
+                        cycle_index(this.selected, this.suggest.len().min(POPUP_ROWS), 1);
+                    cx.notify();
+                } else {
+                    this.move_vertical(1, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &SelectPrev, window, cx| {
+                if this.open {
+                    this.selected =
+                        cycle_index(this.selected, this.suggest.len().min(POPUP_ROWS), -1);
+                    cx.notify();
+                } else {
+                    this.move_vertical(-1, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ToggleBookmark, _window, cx| {
+                let line = this.current_line(cx);
+                this.markers.toggle(MarkerKind::Bookmark, line);
+                this.persist_markers();
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ToggleBreakpoint, _window, cx| {
+                let line = this.current_line(cx);
+                this.markers.toggle(MarkerKind::Breakpoint, line);
+                this.persist_markers();
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &NextBookmark, window, cx| {
+                let line = this.current_line(cx);
+                if let Some(next) = this.markers.next(MarkerKind::Bookmark, line) {
+                    this.goto_line(next, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &PrevBookmark, window, cx| {
+                let line = this.current_line(cx);
+                if let Some(prev) = this.markers.prev(MarkerKind::Bookmark, line) {
+                    this.goto_line(prev, window, cx);
+                }
+            }))
+            .child(
+                div()
+                    .w(px(240.))
+                    .h_full()
+                    .bg(sidebar)
+                    .flex()
+                    .flex_col()
+                    .gap(px(theme::SPACE_XS))
+                    .p(px(theme::SPACE_MD))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(theme::SPACE_SM))
+                            .pb(px(theme::SPACE_MD))
+                            .child(icons::app_mark().size(px(22.)).text_color(accent))
+                            .child(div().text_size(px(16.)).child("Mylist")),
+                    )
+                    .child(nav_item(icons::AppIcon::Search, "Search", sidebar_fg))
+                    .child(nav_item(icons::AppIcon::Agent, "Agent", sidebar_fg))
+                    .child(nav_item(icons::AppIcon::Dashboard, "Dashboard", sidebar_fg))
+                    .child(nav_item(icons::AppIcon::Star, "Starred", sidebar_fg))
+                    .child(
+                        div()
+                            .pt(px(theme::SPACE_MD))
+                            .text_size(px(11.))
+                            .text_color(muted_fg)
+                            .child("Marks"),
+                    )
+                    .children(mark_rows),
+            )
+            .child(main_col)
+    }
+}
+
+fn marker_store_path() -> PathBuf {
+    Settings::config_dir().join("markers.json")
+}
+
+fn load_marker_store() -> MarkerStore {
+    std::fs::read_to_string(marker_store_path())
+        .ok()
+        .and_then(|json| MarkerStore::from_json(&json).ok())
+        .unwrap_or_default()
+}
+
+fn mark_row(
+    label: &'static str,
+    line: u32,
+    color: Hsla,
+    cx: &mut Context<EditorView>,
+) -> AnyElement {
+    div()
+        .id(SharedString::from(format!("mark-{label}-{line}")))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(6.))
+        .px(px(theme::SPACE_SM))
+        .py(px(theme::SPACE_XS))
+        .rounded(px(theme::RADIUS_SM))
+        .child(div().text_size(px(10.)).text_color(color).child(label))
+        .child(div().text_size(px(12.)).child(format!("{}", line + 1)))
+        .on_click(cx.listener(move |this, _ev, window, cx| {
+            this.goto_line(line, window, cx);
+        }))
+        .into_any_element()
+}
+
+fn nav_item(icon: icons::AppIcon, label: &'static str, fg: Hsla) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(theme::SPACE_SM))
+        .px(px(theme::SPACE_SM))
+        .py(px(theme::SPACE_XS))
+        .rounded(px(theme::RADIUS_SM))
+        .child(icons::in_app(icon).size(px(16.)).text_color(fg))
+        .child(div().text_size(px(13.)).text_color(fg).child(label))
+}

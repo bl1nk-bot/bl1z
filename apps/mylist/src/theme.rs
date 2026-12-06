@@ -1,0 +1,14 @@
+//! token ระยะ/มุมโค้งของ chrome
+//!
+//! สีทั้งหมดมาจาก `Theme` ที่โหลดจาก JSON (settings.theme) ไม่มี palette
+//! hardcode ในแอปแล้ว — ที่นี่เก็บเฉพาะ spacing/radius
+#![allow(dead_code)]
+
+pub const RADIUS_SM: f32 = 4.0;
+pub const RADIUS_MD: f32 = 8.0;
+pub const RADIUS_LG: f32 = 12.0;
+
+pub const SPACE_XS: f32 = 4.0;
+pub const SPACE_SM: f32 = 8.0;
+pub const SPACE_MD: f32 = 12.0;
+pub const SPACE_LG: f32 = 16.0;

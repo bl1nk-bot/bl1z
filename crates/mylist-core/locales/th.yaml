@@ -1,0 +1,29 @@
+# Thai UI strings for the mylist app chrome.
+# Keys MUST mirror en.yaml so lookups stay in sync.
+app:
+  name: Mylist
+  window_title: Mylist
+menu:
+  file: ไฟล์
+  edit: แก้ไข
+  view: มุมมอง
+  help: ช่วยเหลือ
+command:
+  undo: เลิกทำ
+  redo: ทำซ้ำ
+  find: ค้นหา
+  replace: แทนที่
+  next: ถัดไป
+toolbar:
+  bold: ตัวหนา
+  italic: ตัวเอียง
+  code: โค้ด
+  link: ลิงก์
+  heading1: หัวข้อ 1
+  heading2: หัวข้อ 2
+  bullet_list: รายการ
+  task_list: งาน
+  quote: อ้างอิง
+status:
+  ready: พร้อม
+  no_matches: ไม่พบรายการ

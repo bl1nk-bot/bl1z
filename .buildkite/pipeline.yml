@@ -1,0 +1,19 @@
+# Buildkite = CI หลัก; GitHub Actions (ci.yml) เป็น fallback
+steps:
+  - label: ":rust: fmt + clippy"
+    command:
+      - cargo fmt --all -- --check
+      - cargo clippy --workspace --all-targets --all-features -- -D warnings
+    timeout_in_minutes: 30
+
+  - wait
+
+  - label: ":test_tube: tests"
+    command: cargo test --workspace --all-features
+    timeout_in_minutes: 30
+
+  - label: ":snake: schema"
+    command:
+      - python3 -m pip install --requirement requirements-dev.txt
+      - python3 tools/test_mylist_schemas.py
+    timeout_in_minutes: 10

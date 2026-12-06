@@ -237,8 +237,8 @@ impl DocumentStore {
                 path: to.to_path_buf(),
             });
         }
-        // Read every backlink before moving anything. This is deliberately a preflight:
-        // a corrupt backlink must never turn a rename into a lost source document.
+        // อ่าน backlink ทั้งหมดก่อนย้ายไฟล์ เป็น preflight โดยเจตนา:
+        // backlink ที่เสียต้องไม่ทำให้ rename กลายเป็นเอกสารต้นทางหาย
         let documents = self.list(&SourceSpec::Vault)?.documents;
         let mut replacements = Vec::new();
         let mut source_replacement = None;
@@ -281,10 +281,9 @@ impl DocumentStore {
             let _ = fs::rename(&destination, &source);
             return Err(error);
         }
-        // The move and backlink replacements are already committed at this point. A directory
-        // sync failure therefore cannot be returned as if the operation were unapplied: callers
-        // could retry and receive `Missing` even though the rename succeeded. Durability is best
-        // effort here; the filesystem still reports the committed move to the caller.
+        // ณ จุดนี้ move และการแทน backlink commit ไปแล้ว directory sync ล้มเหลวจึง
+        // คืนเป็น "ยังไม่เกิด" ไม่ได้: caller อาจ retry แล้วเจอ `Missing` ทั้งที่ rename สำเร็จ
+        // durability เป็น best-effort ตรงนี้ ระบบไฟล์ยังรายงาน move ที่ commit แล้วให้ caller
         let _ = sync_directory(source.parent().unwrap_or(&self.root));
         if destination.parent() != source.parent() {
             let _ = sync_directory(destination.parent().unwrap_or(&self.root));
