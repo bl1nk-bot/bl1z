@@ -170,10 +170,9 @@ impl LegacyMigration {
             path: PathBuf::from(display),
             source,
         })?;
-        // The path checks above cannot pin directory handles with this portable API. Re-check
-        // after creating missing parents so a pre-existing symlink or parent replacement is
-        // rejected when observable; a concurrent mutation after this check remains a platform
-        // limitation and is not claimed to be race-proof.
+        // path check ข้างบน pin directory handle ด้วย API แบบ portable นี้ไม่ได้ จึงเช็คซ้ำ
+        // หลังสร้าง parent ที่ขาด เพื่อ reject symlink/การแทน parent ที่มีอยู่เมื่อสังเกตได้
+        // การแก้ไขพร้อมกันหลังเช็คยังเป็นข้อจำกัดของแพลตฟอร์ม และไม่ถือว่า race-proof
         self.ensure_contained(parent, display)?;
         let file_name = destination
             .file_name()
@@ -244,8 +243,8 @@ fn install_no_replace(
     destination: &Path,
     contents: &[u8],
 ) -> Result<bool, std::io::Error> {
-    // Windows and other non-Unix targets use create_new as the no-replace primitive. This
-    // fallback preserves an existing destination but is not an atomic publish operation.
+    // Windows และ non-Unix ใช้ create_new เป็น primitive no-replace
+    // fallback นี้รักษาปลายทางที่มีอยู่ แต่ไม่ใช่ atomic publish
     let mut destination_file = match OpenOptions::new()
         .write(true)
         .create_new(true)

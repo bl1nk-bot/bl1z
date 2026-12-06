@@ -94,7 +94,7 @@ impl CompletionEngine {
 }
 
 /// prefix ของ identifier ที่ลงท้ายที่ `cursor` (character index) เป็น slice ของ
-/// `buffer`
+/// `buffer` (ข้อความ)
 ///
 /// identifier ยึดตาม lexer ของสูตร: Unicode alphanumeric หรือ `_`
 /// (`is_alphanumeric() || '_'`) ตัวระบุภาษาไทยอย่าง `ราคา` จึงเติมได้

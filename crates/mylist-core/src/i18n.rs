@@ -1,26 +1,26 @@
-//! YAML-backed i18n catalogs (no UI dependency).
+//! catalog i18n จาก YAML (ไม่ผูก UI)
 //!
-//! YAML files flatten to dotted keys (`menu.file`); a missing key falls back to
-//! the default locale, then to the key itself.
+//! YAML ถูก flatten เป็น key แบบจุด (`menu.file`); key ที่หายจะตกไปที่
+//! locale เริ่มต้น แล้วจึงคืน key เดิม
 
 use std::collections::BTreeMap;
 use std::fmt;
 
-/// Embedded English catalog.
+/// catalog อังกฤษที่ฝังมา
 pub const BUILTIN_EN: &str = include_str!("../locales/en.yaml");
-/// Embedded Thai catalog.
+/// catalog ไทยที่ฝังมา
 pub const BUILTIN_TH: &str = include_str!("../locales/th.yaml");
-/// English locale identifier.
+/// รหัส locale อังกฤษ
 pub const LOCALE_EN: &str = "en";
-/// Thai locale identifier.
+/// รหัส locale ไทย
 pub const LOCALE_TH: &str = "th";
-/// Fallback locale.
+/// locale สำรอง
 pub const DEFAULT_LOCALE: &str = LOCALE_EN;
 
-/// Error loading a YAML catalog.
+/// error ตอนโหลด catalog YAML
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum I18nError {
-    /// YAML parse failure.
+    /// parse YAML ไม่สำเร็จ
     Yaml(String),
 }
 
@@ -36,7 +36,7 @@ impl std::error::Error for I18nError {}
 
 type Catalog = BTreeMap<String, String>;
 
-/// Locale catalogs plus the active locale.
+/// catalog หลาย locale + locale ที่ใช้งาน
 #[derive(Debug, Clone, Default)]
 pub struct I18n {
     default_locale: String,
@@ -45,7 +45,7 @@ pub struct I18n {
 }
 
 impl I18n {
-    /// Empty catalogs with `default_locale` active.
+    /// catalog ว่าง โดยใช้ `default_locale`
     pub fn new(default_locale: impl Into<String>) -> Self {
         let default_locale = default_locale.into();
         Self {
@@ -55,7 +55,7 @@ impl I18n {
         }
     }
 
-    /// Embedded `en`/`th` catalogs with `preferred` active.
+    /// catalog `en`/`th` ที่ฝังมา โดยใช้ `preferred`
     pub fn with_builtin(preferred: impl Into<String>) -> Self {
         let mut i18n = Self::new(DEFAULT_LOCALE);
         i18n.add_catalog(LOCALE_EN, BUILTIN_EN)
@@ -66,28 +66,28 @@ impl I18n {
         i18n
     }
 
-    /// Add or replace a locale catalog from YAML.
+    /// เพิ่มหรือแทน catalog ของ locale จาก YAML
     pub fn add_catalog(&mut self, locale: impl Into<String>, yaml: &str) -> Result<(), I18nError> {
         self.catalogs.insert(locale.into(), parse_catalog(yaml)?);
         Ok(())
     }
 
-    /// Set the active locale (unknown locales fall back at lookup time).
+    /// ตั้ง locale ที่ใช้งาน (locale ที่ไม่รู้จักจะ fallback ตอน lookup)
     pub fn set_locale(&mut self, locale: impl Into<String>) {
         self.locale = locale.into();
     }
 
-    /// The active locale.
+    /// locale ที่ใช้งานอยู่
     pub fn locale(&self) -> &str {
         &self.locale
     }
 
-    /// Locales that currently have a catalog, sorted.
+    /// locale ที่มี catalog อยู่ (เรียงแล้ว)
     pub fn available_locales(&self) -> Vec<String> {
         self.catalogs.keys().cloned().collect()
     }
 
-    /// Translate `key`: active locale, then default locale, then `key` itself.
+    /// แปล `key`: locale ที่ใช้ → locale เริ่มต้น → คืน `key` เดิม
     pub fn t<'a>(&'a self, key: &'a str) -> &'a str {
         self.lookup(&self.locale, key)
             .or_else(|| self.lookup(&self.default_locale, key))
