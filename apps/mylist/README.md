@@ -20,7 +20,7 @@ feature `desktop` จะเปิด GPUI, asset, settings, editor, autocomplete
 
 ## Table view
 
-ตั้งค่า `workspace.root` และ `workspace.table` ใน settings ให้ชี้ไปยัง `.base`, `.csv` หรือ `.tsv` จากนั้นใช้ action `toggle_table` หรือ `Ctrl+T` เพื่อสลับตาราง แอปจะใช้ `base-view` โหลดข้อมูลและประยุกต์ filter, sort และ limit ของ view แรกใน `.base`
+ตั้งค่า `workspace.root` ให้เป็นโฟลเดอร์ vault และ `workspace.table` ให้เป็น path สัมพัทธ์ของไฟล์ตารางภายใน vault เช่น `root = "/vault"` และ `table = "project.base"` (รองรับ `.base`, `.csv` และ `.tsv`) จากนั้นใช้ action `toggle_table` หรือ `Ctrl+T` เพื่อสลับตาราง แอปจะใช้ `base-view` โหลดข้อมูลและประยุกต์ filter, sort และ limit ของ view แรกใน `.base`
 
 ## ตรวจสอบ
 

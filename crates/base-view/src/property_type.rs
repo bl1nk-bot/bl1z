@@ -3,7 +3,18 @@
 //! `.base` ของ Obsidian ไม่เก็บ type ไว้ (ยกเว้นสูตรที่ขึ้นต้น `formula.`)
 //! จึงอนุมานจากตัวอย่างค่า: วันที่, ตัวเลข, ลิงก์, อีเมล, list, multi_select
 
-/// ชนิด property ที่ตารางใช้เลือกไอคอน/การจัดวาง
+/// ชนิด property ที่ตารางใช้เลือกไอคอนและการจัดวาง
+///
+/// ชนิดของคอลัมน์ที่ขึ้นต้นด้วย `formula.` และ `file.` จะถูกเลือกจากชื่อ
+/// ก่อนพิจารณาค่าตัวอย่าง ส่วนคอลัมน์ทั่วไปจะเลือกจากค่าที่ไม่ว่างสูงสุด 20 ค่าแรก
+///
+/// # Examples
+///
+/// ```
+/// use base_view::property_type::{infer_property_type, PropertyType};
+/// let kind = infer_property_type("priority", ["1", "2"].into_iter());
+/// assert_eq!(kind, PropertyType::Number);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PropertyType {
     Text,
@@ -42,7 +53,27 @@ pub fn is_numeric_text(value: &str) -> bool {
             .is_ok_and(|number| number.is_finite())
 }
 
-/// อนุมานชนิดจากชื่อคอลัมน์ + ตัวอย่างค่า (ข้ามค่าว่าง)
+/// อนุมานชนิดจากชื่อคอลัมน์และตัวอย่างค่า โดยข้ามค่าว่าง
+///
+/// ชื่อคอลัมน์ที่ขึ้นต้นด้วย `formula.` หรือ `file.` มี precedence เหนือค่าตัวอย่าง
+/// ส่วนคอลัมน์อื่นจะตรวจเฉพาะ 20 ค่าที่ไม่ว่างแรกตามลำดับที่ iterator ให้มา
+///
+/// # Arguments
+///
+/// * `column` - ชื่อคอลัมน์ที่ใช้ตรวจ prefix พิเศษ
+/// * `values` - iterator ของค่าที่ใช้อนุมานชนิด
+///
+/// # Returns
+///
+/// `PropertyType` ที่เหมาะกับชื่อคอลัมน์หรือค่าตัวอย่าง หากไม่มีตัวอย่างจะคืน `Text`
+///
+/// # Examples
+///
+/// ```
+/// use base_view::property_type::{infer_property_type, PropertyType};
+/// let kind = infer_property_type("formula.total", ["1"].into_iter());
+/// assert_eq!(kind, PropertyType::Formula);
+/// ```
 pub fn infer_property_type<'a>(
     column: &str,
     values: impl Iterator<Item = &'a str>,

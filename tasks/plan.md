@@ -25,7 +25,7 @@
 
 - [x] `schema-authority`: ตรวจ JSON Schema Draft 7 และ compatibility fixtures ก่อนสร้าง parser
   - Acceptance: `.base` parse ตาม Obsidian Bases ได้ (view/order/sort/formulas), คีย์แปลกถูก reject, plugin proto ไม่ถูกอ้างเป็น domain schema
-  - Verify: `python3 -m json.tool` กับ schema และ fixture JSON; ตรวจ `docs/architecture/CONTRADICTION-MATRIX.md`
+  - Verify: `cargo test -p base-view --test obsidian_base --test obsidian_sort_contract`; ตรวจ `docs/architecture/CONTRADICTION-MATRIX.md`
 
 - [x] `document-store`: สร้าง Document, Markdown/Frontmatter parser, safe path, atomic write, migration และ trash contract บน branch `feat/mylist-document-store`
   - Acceptance: filename/title fallback, missing/corrupt/path safety และ migration tests ผ่าน
