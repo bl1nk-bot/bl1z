@@ -37,7 +37,6 @@ use gpui::prelude::*;
 use gpui::{AnyElement, ClickEvent, Context, Entity, Image, Render, Subscription, div, px};
 use gpui_component::TitleBar;
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::divider::Divider;
 use gpui_component::input::InputState;
 use gpui_component::select::{SearchableVec, SelectState};
 use gpui_component::slider::SliderState;
@@ -246,7 +245,7 @@ impl GpuiApp {
             .gap_3()
             .w(px(248.))
             .child(brand)
-            .child(Divider::horizontal().color(theme::LINE))
+            .child(div().h(px(1.)).w_full().bg(theme::LINE))
             .child(section)
             .child(
                 div()
@@ -255,7 +254,7 @@ impl GpuiApp {
                     .overflow_y_scroll()
                     .child(list),
             )
-            .child(Divider::horizontal().color(theme::LINE))
+            .child(div().h(px(1.)).w_full().bg(theme::LINE))
             .child(footer)
             .into_any_element()
     }
@@ -311,7 +310,7 @@ impl GpuiApp {
             .size_full()
             .bg(theme::BASE)
             .child(top_bar)
-            .child(Divider::horizontal().color(theme::LINE))
+            .child(div().h(px(1.)).w_full().bg(theme::LINE))
             .child(preview)
             .into_any_element()
     }

@@ -31,7 +31,6 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
-use gpui_component::divider::Divider;
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::select::{SearchableVec, Select, SelectEvent, SelectState};
 use gpui_component::slider::{Slider, SliderEvent, SliderState, SliderValue};
@@ -297,7 +296,7 @@ pub(super) fn render_tabs(
     v_flex()
         .gap_0()
         .child(bar)
-        .child(Divider::horizontal().color(theme::LINE))
+        .child(div().h(px(1.)).w_full().bg(theme::LINE))
         .child(panel)
         .into_any_element()
 }
@@ -325,7 +324,7 @@ pub(super) fn render_text(ctx: &ComponentContext, model: &ComponentModel) -> Any
 
 /// Divider — a faint horizontal rule matching the dark palette.
 pub(super) fn render_divider() -> AnyElement {
-    Divider::horizontal().color(theme::LINE).into_any_element()
+    div().h(px(1.)).w_full().bg(theme::LINE).into_any_element()
 }
 
 /// Icon — maps an icon name to an emoji / unicode glyph (mirrors the TUI/iced

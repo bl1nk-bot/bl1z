@@ -3,14 +3,14 @@
 
 use crate::actions::{
     AcceptCompletion, AcceptOrIndent, AcceptOrNewline, NextBookmark, PrevBookmark, SelectNext,
-    SelectPrev, ToggleBookmark, ToggleBreakpoint, ToggleStar, ToggleTable,
+    SelectPrev, ToggleBookmark, ToggleBreakpoint, ToggleFind, ToggleStar, ToggleTable,
 };
 use crate::settings::Settings;
 use crate::{autocomplete, icons, theme, themes};
 
 /// จำนวนแถวที่ popup แสดง — navigation ต้องวนไม่เกินนี้
 const POPUP_ROWS: usize = 8;
-use gpui::component::input::{Input, InputEvent, InputState, Position, Textarea, TextareaState};
+use gpui::component::input::{Editor, EditorState, Input, InputEvent, InputState, Position};
 use gpui::component::ActiveTheme;
 use gpui::prelude::*;
 use gpui::{
@@ -31,7 +31,7 @@ struct SearchRow {
 }
 
 pub struct EditorView {
-    editor: Entity<TextareaState>,
+    editor: Entity<EditorState>,
     engine: CompletionEngine,
     suggest: Vec<Symbol>,
     open: bool,
@@ -40,6 +40,9 @@ pub struct EditorView {
     theme_open: bool,
     search_open: bool,
     search_input: Entity<InputState>,
+    find_open: bool,
+    find_input: Entity<InputState>,
+    find_replacement: Entity<InputState>,
     search_results: Vec<SearchRow>,
     table_open: bool,
     table: Option<base_view::Table>,
@@ -51,13 +54,16 @@ pub struct EditorView {
     settings: Settings,
     _sub: Subscription,
     _search_sub: Subscription,
+    _find_sub: Subscription,
 }
 
 impl EditorView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>, settings: Settings) -> Self {
-        let editor = cx.new(|cx| TextareaState::new(window, cx).placeholder("Start typing…"));
+        let editor = cx.new(|cx| EditorState::new(window, cx).placeholder("Start typing…"));
         let search_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Search documents…"));
+        let find_input = cx.new(|cx| InputState::new(window, cx).placeholder("Find…"));
+        let find_replacement = cx.new(|cx| InputState::new(window, cx).placeholder("Replace…"));
 
         let engine = CompletionEngine::new(autocomplete::default_symbols());
         let sub = cx.subscribe(&editor, |this, _input, event: &InputEvent, cx| {
@@ -68,6 +74,11 @@ impl EditorView {
         let search_sub = cx.subscribe(&search_input, |this, _input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 this.run_search(cx);
+            }
+        });
+        let find_sub = cx.subscribe(&find_input, |this, _input, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) && this.find_open {
+                this.apply_find_query(cx);
             }
         });
 
@@ -81,6 +92,9 @@ impl EditorView {
             theme_open: false,
             search_open: false,
             search_input,
+            find_open: false,
+            find_input,
+            find_replacement,
             search_results: Vec::new(),
             table_open: false,
             table: None,
@@ -92,6 +106,7 @@ impl EditorView {
             settings,
             _sub: sub,
             _search_sub: search_sub,
+            _find_sub: find_sub,
         }
     }
 
@@ -312,6 +327,52 @@ impl EditorView {
 
         self.table = Some(table);
         self.table_labels = labels;
+    }
+
+    /// เปิด/ปิด find bar (Ctrl+F)
+    fn toggle_find(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.find_open = !self.find_open;
+        if self.find_open {
+            self.apply_find_query(cx);
+        } else {
+            self.editor.update(cx, |state, cx| state.close_search(cx));
+        }
+        cx.notify();
+    }
+
+    /// ส่ง query ปัจจุบันเข้า search engine ของ Editor (highlight + นับ match)
+    fn apply_find_query(&mut self, cx: &mut Context<Self>) {
+        let query = self.find_input.read(cx).value().to_string();
+        self.editor
+            .update(cx, |state, cx| state.set_search_query(query, true, cx));
+        cx.notify();
+    }
+
+    fn find_step(&mut self, back: bool, cx: &mut Context<Self>) {
+        self.editor.update(cx, |state, cx| {
+            if back {
+                state.previous_search_match(cx);
+            } else {
+                state.next_search_match(cx);
+            }
+        });
+        cx.notify();
+    }
+
+    fn replace_one(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let replacement = self.find_replacement.read(cx).value().to_string();
+        self.editor.update(cx, |state, cx| {
+            state.replace_current_search_match(&replacement, window, cx);
+        });
+        cx.notify();
+    }
+
+    fn replace_every(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let replacement = self.find_replacement.read(cx).value().to_string();
+        self.editor.update(cx, |state, cx| {
+            state.replace_all_search_matches(&replacement, window, cx)
+        });
+        cx.notify();
     }
 
     /// ค้นเอกสารใน vault (settings.workspace.root) ด้วย fuzzy + literal
@@ -582,8 +643,48 @@ impl Render for EditorView {
                     .into_any_element(),
             }
         } else {
-            Textarea::new(&self.editor).h_full().into_any_element()
+            Editor::new(&self.editor).h_full().into_any_element()
         };
+
+        let find_bar = div()
+            .mx(px(theme::SPACE_MD))
+            .mb(px(theme::SPACE_XS))
+            .p(px(theme::SPACE_SM))
+            .bg(popover)
+            .text_color(popover_fg)
+            .border_1()
+            .border_color(border)
+            .rounded(px(theme::RADIUS_MD))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(theme::SPACE_XS))
+            .child(div().flex_1().child(Input::new(&self.find_input)))
+            .child(div().flex_1().child(Input::new(&self.find_replacement)))
+            .child(find_button(
+                "Prev",
+                cx.listener(|this, _ev, _window, cx| this.find_step(true, cx)),
+            ))
+            .child(find_button(
+                "Next",
+                cx.listener(|this, _ev, _window, cx| this.find_step(false, cx)),
+            ))
+            .child(find_button(
+                "Replace",
+                cx.listener(|this, _ev, window, cx| this.replace_one(window, cx)),
+            ))
+            .child(find_button(
+                "All",
+                cx.listener(|this, _ev, window, cx| this.replace_every(window, cx)),
+            ))
+            .child(find_button(
+                "Close",
+                cx.listener(|this, _ev, _window, cx| {
+                    this.find_open = false;
+                    this.editor.update(cx, |state, cx| state.close_search(cx));
+                    cx.notify();
+                }),
+            ));
 
         let mut editor_area = div().flex_1().relative().p(px(theme::SPACE_MD)).child(body);
         if self.open {
@@ -690,6 +791,9 @@ impl Render for EditorView {
         if self.theme_open {
             main_col = main_col.child(theme_panel);
         }
+        if self.find_open {
+            main_col = main_col.child(find_bar);
+        }
         main_col = main_col.child(editor_area);
 
         div()
@@ -703,12 +807,14 @@ impl Render for EditorView {
             .on_action(cx.listener(|this, _: &ToggleTable, _window, cx| {
                 this.table_open = !this.table_open;
                 if this.table_open {
-                    // ปิด autocomplete popup ไม่ให้ค้างทับตาราง
                     this.open = false;
                     this.suggest.clear();
                     this.load_table();
                 }
                 cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ToggleFind, window, cx| {
+                this.toggle_find(window, cx);
             }))
             .on_action(cx.listener(|this, _: &ToggleStar, _window, cx| {
                 this.starred = !this.starred;
@@ -873,4 +979,20 @@ fn nav_item(icon: icons::AppIcon, label: &'static str, fg: Hsla) -> impl IntoEle
                 .text_color(fg)
                 .child(label),
         )
+}
+
+/// ปุ่มเล็ก ๆ ของ find bar
+fn find_button(
+    label: &'static str,
+    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
+) -> AnyElement {
+    div()
+        .id(SharedString::from(format!("find-{label}")))
+        .px(px(theme::SPACE_SM))
+        .py(px(2.))
+        .rounded(px(theme::RADIUS_SM))
+        .text_size(px(12.))
+        .child(label)
+        .on_click(on_click)
+        .into_any_element()
 }
