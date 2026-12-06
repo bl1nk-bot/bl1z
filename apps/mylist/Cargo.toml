@@ -5,4 +5,5 @@ edition = "2021"
 description = "Mylist desktop application"
 
 [dependencies]
+a2ui-gpui = { path = "../../crates/a2ui-gpui", features = ["backend"] }
 mylist-core = { path = "../../crates/mylist-core" }

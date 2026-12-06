@@ -1,0 +1,30 @@
+# Our own pinned fork of a2ui-gpui's renderer (from Liangdi/a2ui crates/gpui).
+# Vendored into the bl1z workspace so it shares ONE Cargo.lock and we control
+# the gpui / gpui-component versions instead of inheriting the upstream
+# standalone-workspace + cocoa/dioxus lock conflict.
+[package]
+name = "a2ui-gpui"
+version = "0.3.1"
+edition = "2024"
+license = "MIT"
+description = "Vendored GPUI (Zed) + gpui-component renderer backend for A2UI"
+publish = false
+
+[features]
+default = []
+# The single switch that links the gpui + gpui-component stack. OFF by default
+# so the crate is an empty shell without the heavy GUI toolchain.
+backend = ["dep:gpui", "dep:gpui-component", "dep:gpui-component-assets", "dep:a2ui-image"]
+
+[dependencies]
+# Framework-agnostic A2UI core (protocol/model/catalog/processor). No GUI dep.
+a2ui-base = "0.3.1"
+serde_json = "1"
+# Optional GPUI runtime; default features pull the Linux wayland + x11 backends.
+gpui = { version = "0.2.2", optional = true }
+# longbridge gpui-component widget set; default-features=false drops optional extras.
+gpui-component = { version = "0.5.1", default-features = false, optional = true }
+# Bundled fonts + icon assets required by `gpui_component::init`.
+gpui-component-assets = { version = "0.5.1", optional = true }
+# Shared image source resolution (http / data: / file:// -> bytes).
+a2ui-image = { version = "0.3.1", optional = true }

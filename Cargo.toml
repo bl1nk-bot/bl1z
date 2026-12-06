@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "apps/mylist",
+    "crates/a2ui-gpui",
     "crates/base-rs",
     "crates/base-view",
     "crates/markdown-editor",
