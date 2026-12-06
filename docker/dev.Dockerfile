@@ -14,7 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /work
-ENV CARGO_TARGET_DIR=/tmp/target
+ENV CARGO_TARGET_DIR=/work/target
 
 # ตรวจว่า dependency ฝั่ง GUI คอมไพล์ได้ (ไม่ต้องมี display)
 CMD ["cargo", "check", "-p", "mylist", "--features", "desktop"]
