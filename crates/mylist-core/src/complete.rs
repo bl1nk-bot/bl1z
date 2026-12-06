@@ -197,12 +197,28 @@ pub fn apply_completion(buffer: &str, cursor: usize, completion: &str) -> (Strin
     (out, start + completion.chars().count())
 }
 
+/// เลื่อน index แบบ wrap-around ในลิสต์ยาว `len` (len = 0 → 0)
+pub fn cycle_index(current: usize, len: usize, delta: i32) -> usize {
+    if len == 0 {
+        return 0;
+    }
+    let len = len as i64;
+    let mut next = (current as i64 + delta as i64) % len;
+    if next < 0 {
+        next += len;
+    }
+    next as usize
+}
+
 fn is_identifier_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
 fn is_operator_char(c: char) -> bool {
-    matches!(c, '+' | '-' | '*' | '/' | '%' | '=' | '<' | '>' | '!' | '&' | '|')
+    matches!(
+        c,
+        '+' | '-' | '*' | '/' | '%' | '=' | '<' | '>' | '!' | '&' | '|'
+    )
 }
 
 fn kind_rank(kind: SymbolKind) -> u8 {

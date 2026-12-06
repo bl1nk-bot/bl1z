@@ -1,7 +1,9 @@
 //! หน้าตา editor ของแอป (GPUI): sidebar + header + editor + autocomplete
 //! + theme picker + document search (fuzzy/literal จาก mylist-core)
 
-use crate::actions::{AcceptCompletion, AcceptOrIndent, ToggleStar};
+use crate::actions::{
+    AcceptCompletion, AcceptOrIndent, AcceptOrNewline, SelectNext, SelectPrev, ToggleStar,
+};
 use crate::settings::Settings;
 use crate::{autocomplete, icons, theme, themes};
 use gpui::prelude::*;
@@ -11,7 +13,7 @@ use gpui::{
 };
 use gpui_component::input::{Input, InputEvent, InputState, Position};
 use gpui_component::ActiveTheme;
-use mylist_core::complete::{token_prefix, CompletionEngine, Symbol, SymbolKind};
+use mylist_core::complete::{cycle_index, token_prefix, CompletionEngine, Symbol, SymbolKind};
 use mylist_core::{DocumentStore, SourceSpec};
 use std::path::PathBuf;
 
@@ -27,6 +29,7 @@ pub struct EditorView {
     engine: CompletionEngine,
     suggest: Vec<Symbol>,
     open: bool,
+    selected: usize,
     starred: bool,
     theme_open: bool,
     search_open: bool,
@@ -68,6 +71,7 @@ impl EditorView {
             engine,
             suggest: Vec::new(),
             open: false,
+            selected: 0,
             starred: false,
             theme_open: false,
             search_open: false,
@@ -94,6 +98,7 @@ impl EditorView {
 
         self.suggest = items;
         self.open = !self.suggest.is_empty();
+        self.selected = self.selected.min(self.suggest.len().saturating_sub(1));
         cx.notify();
     }
 
@@ -137,6 +142,7 @@ impl EditorView {
         });
 
         // คำนวณ candidate ใหม่ที่ cursor ใหม่ เพื่อให้ tab-tab ต่อเนื่องได้
+        self.selected = 0;
         self.refresh(cx);
     }
 
@@ -144,6 +150,21 @@ impl EditorView {
     fn indent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.editor
             .update(cx, |state, cx| state.insert("\t", window, cx));
+    }
+
+    /// Enter เมื่อไม่มี popup: ขึ้นบรรทัดใหม่
+    fn newline(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.editor
+            .update(cx, |state, cx| state.insert("\n", window, cx));
+    }
+
+    /// ↑↓ เมื่อไม่มี popup: เลื่อน cursor ขึ้น/ลงหนึ่งบรรทัด
+    fn move_vertical(&mut self, delta: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let position = self.editor.read(cx).cursor_position();
+        let line = (i64::from(position.line) + delta).max(0) as u32;
+        self.editor.update(cx, |state, cx| {
+            state.set_cursor_position(Position::new(line, position.character), window, cx);
+        });
     }
 
     fn pick_theme(&mut self, name: String, cx: &mut Context<Self>) {
@@ -208,7 +229,7 @@ fn position_at(text: &str, byte: usize) -> Position {
 
 impl Render for EditorView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (bg, fg, sidebar, sidebar_fg, muted_fg, accent, popover, popover_fg, border) = {
+        let (bg, fg, sidebar, sidebar_fg, muted_fg, accent, popover, popover_fg, border, selection) = {
             let t = cx.theme();
             (
                 t.background,
@@ -220,6 +241,7 @@ impl Render for EditorView {
                 t.popover,
                 t.popover_foreground,
                 t.border,
+                t.selection,
             )
         };
 
@@ -232,6 +254,7 @@ impl Render for EditorView {
         let star_color = if starred { accent } else { muted_fg };
 
         // รายการ autocomplete
+        let selected = self.selected;
         let rows: Vec<AnyElement> = self
             .suggest
             .iter()
@@ -248,6 +271,11 @@ impl Render for EditorView {
                     .px(px(theme::SPACE_SM))
                     .py(px(theme::SPACE_XS))
                     .rounded(px(theme::RADIUS_SM))
+                    .bg(if index == selected {
+                        selection
+                    } else {
+                        popover
+                    })
                     .child(
                         div()
                             .flex()
@@ -495,14 +523,40 @@ impl Render for EditorView {
             }))
             .on_action(cx.listener(|this, _: &AcceptCompletion, window, cx| {
                 if this.open {
-                    this.accept(0, window, cx);
+                    let selected = this.selected;
+                    this.accept(selected, window, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &AcceptOrIndent, window, cx| {
                 if this.open {
-                    this.accept(0, window, cx);
+                    let selected = this.selected;
+                    this.accept(selected, window, cx);
                 } else {
                     this.indent(window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &AcceptOrNewline, window, cx| {
+                if this.open {
+                    let selected = this.selected;
+                    this.accept(selected, window, cx);
+                } else {
+                    this.newline(window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &SelectNext, window, cx| {
+                if this.open {
+                    this.selected = cycle_index(this.selected, this.suggest.len(), 1);
+                    cx.notify();
+                } else {
+                    this.move_vertical(1, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &SelectPrev, window, cx| {
+                if this.open {
+                    this.selected = cycle_index(this.selected, this.suggest.len(), -1);
+                    cx.notify();
+                } else {
+                    this.move_vertical(-1, window, cx);
                 }
             }))
             .child(
