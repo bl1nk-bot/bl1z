@@ -1,8 +1,0 @@
-[package]
-name = "markdown-editor"
-version = "0.1.0"
-edition = "2021"
-description = "In-memory Markdown editor component for egui hosts"
-
-[dependencies]
-egui = "0.29"

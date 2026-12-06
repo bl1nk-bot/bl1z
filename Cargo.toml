@@ -5,7 +5,6 @@ members = [
     "crates/a2ui-gpui",
     "crates/base-rs",
     "crates/base-view",
-    "crates/markdown-editor",
     "crates/bl1z",
     "crates/mylist-core",
 ]
