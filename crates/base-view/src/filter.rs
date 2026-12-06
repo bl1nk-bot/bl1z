@@ -5,12 +5,22 @@ use std::collections::{BTreeMap, HashMap};
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum FilterError {
-    #[error("invalid filter structure")]
+    #[error("E201: โครงสร้าง filter ไม่ถูกต้อง")]
     Invalid,
-    #[error("ยังประเมิน expression ไม่ได้: {0}")]
+    #[error("E502: ยังประเมิน expression ไม่ได้: {0}")]
     Unsupported(String),
 }
 
+/// ประเมินโครงสร้าง filter แบบ recursive โดยใช้ callback กับ expression leaf
+///
+/// # Arguments
+///
+/// * `filters` - YAML value ที่เป็น expression หรือกลุ่ม `and`, `or`, `not`
+/// * `eval` - callback สำหรับประเมิน expression leaf
+///
+/// # Returns
+///
+/// ผล boolean หรือ `FilterError::Invalid` เมื่อโครงสร้างไม่ตรง contract
 pub fn matches(filters: &Value, eval: &mut dyn FnMut(&str) -> bool) -> Result<bool, FilterError> {
     if let Some(expression) = filters.as_str() {
         return Ok(eval(expression));
@@ -65,10 +75,17 @@ fn validate(
         let compiled = compiled
             .as_ref()
             .map_err(|error| FilterError::Unsupported(error.clone()))?;
-        compiled
-            .eval(empty_row)
-            .map(|_| ())
-            .map_err(|error| FilterError::Unsupported(error.to_string()))?;
+        match compiled.eval(empty_row) {
+            Ok(_) => {}
+            Err(crate::expr::ExprError::Formula(error))
+                if matches!(error.code.as_str(), "E401" | "E501") =>
+            {
+                // Type compatibility can depend on a real row (for example,
+                // len(status) when status is absent from the validation row).
+                // Defer those errors to per-row evaluation.
+            }
+            Err(error) => return Err(FilterError::Unsupported(error.to_string())),
+        }
         return Ok(());
     }
 
@@ -96,6 +113,16 @@ fn validate(
 /// - expression ถูก compile ครั้งเดียวต่อข้อความ (cache) แล้ว eval ต่อแถว
 /// - โครงสร้าง filter ผิด หรือ expression ที่ประเมินไม่ได้ (เช่น ฟังก์ชันของ
 ///   Obsidian ที่ยังไม่รองรับ) → คืน `Err` **โดยไม่แก้ตาราง** ให้ผู้เรียกตัดสินใจ
+///
+/// # Arguments
+///
+/// * `table` - ตารางที่จะแก้ไขเมื่อการประเมินทุกแถวสำเร็จ
+/// * `filters` - YAML filter tree
+///
+/// # Returns
+///
+/// `Ok(())` เมื่อกรองสำเร็จ หรือ `FilterError` โดยตารางจะยังไม่ถูกแก้เมื่อ
+/// validation/evaluation ล้มเหลว
 pub fn apply(table: &mut Table, filters: &Value) -> Result<(), FilterError> {
     let mut cache: HashMap<String, Result<CompiledFilter, String>> = HashMap::new();
     let empty_row = Row {

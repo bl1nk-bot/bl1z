@@ -19,7 +19,7 @@ let ast = parse(&tokens).unwrap();
 let mut functions = FunctionRegistry::new();
 builtins::register_all(&mut functions);
 let value = evaluate(&ast, &Context::new(), &functions).unwrap();
-assert_eq!(format!("{value:?}"), "Number(3.0)");
+assert_eq!(format!("{value:?}"), "Number(3)");
 ```
 
 ## ตรวจสอบ

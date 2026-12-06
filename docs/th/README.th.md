@@ -322,7 +322,7 @@ cargo test --doc
 
 ## 📝 ใบอนุญาต
 
-โปรเจกต์นี้เผยแพร่ภายใต้ใบอนุญาต [MIT License](LICENSE)
+โปรเจกต์นี้เผยแพร่ภายใต้ใบอนุญาต [Apache-2.0 License](LICENSE)
 
 ---
 

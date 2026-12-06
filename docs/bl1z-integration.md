@@ -6,15 +6,15 @@
 - Workspace location: `crates/bl1z`
 - Workspace packages: `bl1z`, `base-rs`, `base-view`
 
-## Integrated capabilities
+## ความสามารถที่รวมอยู่
 
-The workspace now includes bl1z's lexer, parser, AST, evaluator, formula value model, context, function registry, built-ins, optimizer, cache, diagnostics, serialization, benchmarks, examples, CLI and plugin system.
+workspace นี้รวม lexer, parser, AST, evaluator, formula value model, context, function registry, built-ins, optimizer, cache, diagnostics, serialization, benchmarks, examples, CLI และ plugin system ของ `bl1z`
 
-## Ownership boundary
+## ขอบเขต ownership
 
-`bl1z` owns formula parsing and evaluation. `base-rs` owns the typed Base/Dataview value layer and exposes `base_rs::formula` as a facade that re-exports bl1z's engine API. `base-view` owns the Obsidian `.base` parser plus the frontmatter/CSV/TSV dataset layer.
+`bl1z` เป็นเจ้าของการ parse และ evaluate formula ส่วน `base-rs` เป็นเจ้าของ typed Base/Dataview value layer และเปิด `base_rs::formula` เป็น facade ที่ re-export engine API ของ `bl1z` ขณะที่ `base-view` เป็นเจ้าของ parser ของ Obsidian `.base` และ dataset layer สำหรับ frontmatter/CSV/TSV รวม filter, sort, limit และ property inference
 
-Formula runtime code must be added to `bl1z` or accessed through `base_rs::formula`; other crates must not introduce a second parser, evaluator, built-in registry or formula cache.
+โค้ด formula runtime ต้องเพิ่มใน `bl1z` หรือเรียกผ่าน `base_rs::formula`; crate อื่นห้ามสร้าง parser, evaluator, built-in registry หรือ formula cache ชุดที่สอง
 
 ## Verification
 

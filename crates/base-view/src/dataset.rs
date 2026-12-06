@@ -254,14 +254,14 @@ fn file_properties(label: &str) -> BTreeMap<String, String> {
     let mut cells = BTreeMap::new();
     cells.insert(
         "file.name".to_owned(),
-        path.file_stem()
+        path.file_name()
             .and_then(|name| name.to_str())
             .unwrap_or(label)
             .to_owned(),
     );
     cells.insert(
         "file.basename".to_owned(),
-        path.file_name()
+        path.file_stem()
             .and_then(|name| name.to_str())
             .unwrap_or(label)
             .to_owned(),

@@ -115,6 +115,9 @@ fn not_uses_nor_semantics_for_multiple_children() {
     let result = matches(&filters, &mut |expression| expression == "first");
     assert!(!result.unwrap());
 
+    let result = matches(&filters, &mut |expression| expression == "second");
+    assert!(!result.unwrap());
+
     let result = matches(&filters, &mut |_| false);
     assert!(result.unwrap());
 }

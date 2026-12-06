@@ -30,7 +30,27 @@ pub struct CompiledFilter {
     names: BTreeSet<String>,
 }
 
-/// compile expression: ข้อผิดพลาดของ syntax จะถูกรายงานตรงนี้ ไม่ใช่ทุกแถว
+/// Compile expression และรายงาน syntax error ก่อนประเมินแต่ละแถว
+///
+/// # Arguments
+///
+/// * `expression` - สูตร boolean ที่ใช้ชื่อ property ของ `Row`
+///
+/// # Returns
+///
+/// ตัวประเมินที่ compile แล้ว หรือ `ExprError` เมื่อ syntax ไม่ถูกต้อง
+///
+/// # Examples
+///
+/// ```
+/// use base_view::expr::compile;
+/// let filter = compile(r#"status == "done""#).unwrap();
+/// let row = base_view::dataset::Row {
+///     path: "note.md".into(),
+///     cells: [("status".into(), "done".into())].into_iter().collect(),
+/// };
+/// assert!(filter.eval(&row).unwrap());
+/// ```
 pub fn compile(expression: &str) -> Result<CompiledFilter, ExprError> {
     let tokens = tokenize(expression)?;
     let (rewritten, refs) = rewrite_refs(&tokens);
@@ -52,7 +72,15 @@ pub fn compile(expression: &str) -> Result<CompiledFilter, ExprError> {
 }
 
 impl CompiledFilter {
-    /// ประเมินกับหนึ่งแถว: คืน true/false ตามผลของ expression
+    /// ประเมินกับหนึ่งแถวและคืนผล boolean ของ expression
+    ///
+    /// # Arguments
+    ///
+    /// * `row` - แถวข้อมูลที่ใช้ resolve property; property ที่ไม่มีจะเป็น `null`
+    ///
+    /// # Returns
+    ///
+    /// `Ok(true/false)` หรือ `ExprError` เมื่อ evaluator ประเมินสูตรไม่ได้
     pub fn eval(&self, row: &Row) -> Result<bool, ExprError> {
         let mut context = Context::new();
         // identifier ธรรมดา: ค่าจากแถว หรือ null ถ้าไม่มี
@@ -66,7 +94,16 @@ impl CompiledFilter {
     }
 }
 
-/// ประเมิน expression ต่อแถวครั้งเดียว (compile + eval)
+/// Compile และประเมิน expression กับแถวเดียวในครั้งเดียว
+///
+/// # Arguments
+///
+/// * `expression` - สูตร boolean
+/// * `row` - แถวข้อมูลสำหรับ resolve property
+///
+/// # Returns
+///
+/// ผล boolean หรือ `ExprError` จากการ tokenize, parse หรือ evaluate
 pub fn eval_bool(expression: &str, row: &Row) -> Result<bool, ExprError> {
     compile(expression)?.eval(row)
 }
@@ -171,7 +208,7 @@ fn bracket_ref(tokens: &[Token], i: usize) -> Option<(usize, String)> {
         && is_kind(tokens, i + 3, &TokenKind::RBracket);
     if prefixed {
         let prefix = tokens[i].lexeme.as_str();
-        let key = unquote(&tokens[i + 2].lexeme);
+        let key = tokens[i + 2].lexeme.clone();
         let property = if prefix == "note" {
             key
         } else {
@@ -181,20 +218,6 @@ fn bracket_ref(tokens: &[Token], i: usize) -> Option<(usize, String)> {
     }
 
     None
-}
-
-fn unquote(lexeme: &str) -> String {
-    let trimmed = lexeme.trim();
-    let inner = trimmed
-        .strip_prefix('"')
-        .and_then(|rest| rest.strip_suffix('"'))
-        .or_else(|| {
-            trimmed
-                .strip_prefix('\'')
-                .and_then(|rest| rest.strip_suffix('\''))
-        })
-        .unwrap_or(trimmed);
-    inner.replace("\\\"", "\"").replace("\\'", "'")
 }
 
 fn typed(raw: Option<&str>) -> Value {

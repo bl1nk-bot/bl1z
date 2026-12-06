@@ -355,6 +355,9 @@ impl EditorView {
 
     /// เปิด/ปิด find bar (Ctrl+F)
     fn toggle_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.table_open {
+            return;
+        }
         self.find_open = !self.find_open;
         if self.find_open {
             self.apply_find_query(cx);
@@ -447,6 +450,10 @@ impl EditorView {
         let key = row.path.to_string_lossy().to_string();
         self.markers = self.marker_store.get(&key).cloned().unwrap_or_default();
         self.current_path = Some(key);
+        self.table_open = false;
+        self.table = None;
+        self.table_labels.clear();
+        self.table_note = None;
         self.search_open = false;
         self.search_results.clear();
         cx.notify();
@@ -671,7 +678,12 @@ impl Render for EditorView {
                     .child("ไม่มีตาราง — ตั้ง workspace.table เป็น .base/.csv/.tsv")
                     .into_any_element(),
             };
-            let mut table_area = div().flex().flex_col().gap(px(theme::SPACE_SM));
+            let mut table_area = div()
+                .id("table-area")
+                .key_context("Editor")
+                .flex()
+                .flex_col()
+                .gap(px(theme::SPACE_SM));
             if let Some(note) = &self.table_note {
                 table_area = table_area.child(
                     div()

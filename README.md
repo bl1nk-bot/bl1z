@@ -63,4 +63,4 @@ cargo test --workspace --all-features
 
 ## ใบอนุญาต
 
-โค้ดใน repository นี้เผยแพร่ภายใต้ [MIT License](LICENSE) เว้นแต่ไฟล์หรือ dependency จะระบุเงื่อนไขอื่นไว้
+โค้ดใน repository นี้เผยแพร่ภายใต้ [Apache-2.0 License](LICENSE) เว้นแต่ไฟล์หรือ dependency จะระบุเงื่อนไขอื่นไว้

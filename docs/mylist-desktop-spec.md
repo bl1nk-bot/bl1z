@@ -39,11 +39,11 @@ bl1z/
     ├── mylist-core/            # domain, document, property, query, projection, persistence
     ├── bl1z/                    # formula runtime owner
     ├── base-rs/                 # typed Base/Dataview value layer + formula facade
-    ├── base-view/               # legacy compatibility adapter; ไม่ใช่ target renderer/core
+    ├── base-view/               # Obsidian .base parser + dataset/filter/sort adapter; ไม่ใช่ renderer/core
     └── mylist-core/
 ```
 
-`apps/mylist` เรียก public interface ของ `crates/mylist-core`; core ไม่มี GPUI/window/input/rendering/asset path ของ app. `base-view` ยังอยู่ใน workspace เพื่อรักษา baseline ระหว่าง migration แต่ห้ามเพิ่ม domain semantics ใหม่ลง crate นี้
+`apps/mylist` เรียก public interface ของ `crates/mylist-core`; core ไม่มี GPUI/window/input/rendering/asset path ของ app. `base-view` เป็นชั้นข้อมูลที่ไม่มี UI สำหรับอ่าน Obsidian `.base` และ dataset semantics ที่แอปใช้ในช่วง migration; ห้ามย้าย ownership ของ Document/Query/Projection จาก `mylist-core` มาไว้ที่ crate นี้
 
 ## Ownership และ contract
 

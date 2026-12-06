@@ -34,6 +34,14 @@ fn keeps_rows_matching_expression() {
 }
 
 #[test]
+fn row_dependent_type_checks_are_deferred_until_real_rows() {
+    let mut t = table(&["done"]);
+    let filters = serde_yaml::from_str(r#"len(status) > 0"#).unwrap();
+    apply(&mut t, &filters).unwrap();
+    assert_eq!(statuses(&t), ["done"]);
+}
+
+#[test]
 fn invalid_expression_leaves_the_table_untouched() {
     let mut t = table(&["done"]);
     let filters = serde_yaml::from_str("and: ['status ==']").unwrap();

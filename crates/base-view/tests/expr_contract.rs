@@ -143,6 +143,18 @@ fn bracket_reference_reads_property_with_space() {
 }
 
 #[test]
+fn bracket_reference_preserves_escaped_backslash_and_quote() {
+    let mut r = row();
+    r.cells.insert("cost\\usd".to_string(), "3".to_string());
+    r.cells.insert("owner\"name".to_string(), "x".to_string());
+    assert!(eval_bool(
+        r#"note["cost\\usd"] == 3 && note["owner\"name"] == "x""#,
+        &r
+    )
+    .unwrap());
+}
+
+#[test]
 fn unknown_bracket_reference_is_null() {
     assert!(!eval_bool(r#"note["absent"] == "x""#, &row()).unwrap());
 }

@@ -17,7 +17,23 @@ pub enum PropertyType {
     Email,
 }
 
-/// ตัวเลขสำหรับจัดวางในตาราง (ใช้ร่วมกับ renderer)
+/// ตรวจว่าข้อความเป็นตัวเลขที่ renderer จัดวางได้หรือไม่
+///
+/// # Arguments
+///
+/// * `value` - ข้อความที่อาจเป็นจำนวนจริง โดยอนุญาต whitespace รอบค่า
+///
+/// # Returns
+///
+/// `true` เมื่อ parse เป็น `f64` ที่ไม่ใช่ค่าว่างและไม่เป็นอนันต์หรือ `NaN`
+///
+/// # Examples
+///
+/// ```
+/// use base_view::property_type::is_numeric_text;
+/// assert!(is_numeric_text(" 42.5 "));
+/// assert!(!is_numeric_text("pending"));
+/// ```
 pub fn is_numeric_text(value: &str) -> bool {
     let trimmed = value.trim();
     !trimmed.is_empty()

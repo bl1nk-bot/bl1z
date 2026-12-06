@@ -7,7 +7,7 @@ Workspace นี้มี 4 crates และใช้ `bl1z` เป็น implem
 - `crates/bl1z`: lexer, parser, AST, evaluator, formula `Value`, `Context`, `FunctionRegistry`, built-ins, optimizer, cache, diagnostics และ plugin system
 - `crates/base-rs`: typed Base/Dataview values เช่น date/duration, link, file, image, icon, HTML และ dynamic methods ที่เป็นสัญญาเดิมของ Base API
 - `crates/base-rs/src/lib.rs`: `base_rs::formula` facade ที่ re-export API จาก `bl1z`; ห้ามสร้าง parser/evaluator/built-ins ชุดที่สองใน facade
-- `crates/base-view`: filesystem-backed view and editor adapter; ไม่เป็นเจ้าของ formula evaluation
+- `crates/base-view`: UI-free parser ของ Obsidian `.base` และ dataset layer สำหรับ Markdown/frontmatter/CSV/TSV รวม filter, sort, limit และ property inference; ไม่เป็นเจ้าของ renderer หรือ formula evaluator
 
 
 การตรวจสอบระดับ workspace ใช้ `cargo check --workspace --all-targets`, `cargo test --workspace` และ `cargo clippy --workspace --all-targets --all-features -- -D warnings`; การตรวจสอบ engine โดยตรงใช้ `cargo test -p bl1z`.

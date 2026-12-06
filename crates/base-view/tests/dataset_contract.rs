@@ -27,10 +27,10 @@ fn markdown_frontmatter_becomes_a_row() {
     let row = &table.rows[0];
     assert_eq!(row.cells.get("status").map(String::as_str), Some("Todo"));
     assert_eq!(row.cells.get("priority").map(String::as_str), Some("2"));
-    assert_eq!(row.cells.get("file.name").map(String::as_str), Some("a"));
+    assert_eq!(row.cells.get("file.name").map(String::as_str), Some("a.md"));
     assert_eq!(
         row.cells.get("file.basename").map(String::as_str),
-        Some("a.md")
+        Some("a")
     );
     assert_eq!(
         row.cells.get("file.path").map(String::as_str),
@@ -170,6 +170,7 @@ fn load_rejects_parent_directory_paths() {
     assert!(error.to_string().contains("escapes dataset root"));
 }
 
+#[cfg(unix)]
 #[test]
 fn collect_markdown_includes_hidden_files_and_skips_symlinked_directories() {
     let dir = tempdir().unwrap();
@@ -192,6 +193,7 @@ fn collect_markdown_includes_hidden_files_and_skips_symlinked_directories() {
     assert_eq!(files, [PathBuf::from(".draft.md")]);
 }
 
+#[cfg(unix)]
 #[test]
 fn load_rejects_symlink_outside_dataset_root() {
     let dir = tempdir().unwrap();
@@ -208,6 +210,7 @@ fn load_rejects_symlink_outside_dataset_root() {
     assert!(error.to_string().contains("escapes dataset root"));
 }
 
+#[cfg(unix)]
 #[test]
 fn load_single_rejects_symlink_outside_its_directory() {
     let dir = tempdir().unwrap();

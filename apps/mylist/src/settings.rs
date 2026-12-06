@@ -10,13 +10,13 @@ use std::path::PathBuf;
 #[serde(default)]
 pub struct Settings {
     /// ชื่อธีมใน registry เช่น "Default Dark", "Tokyo Night"
-    #[serde(default, skip_serializing_if = "is_default_theme")]
+    #[serde(skip_serializing_if = "is_default_theme")]
     pub theme: String,
     /// "dark" หรือ "light"
-    #[serde(default, skip_serializing_if = "is_default_mode")]
+    #[serde(skip_serializing_if = "is_default_mode")]
     pub mode: String,
     /// "en" หรือ "th"
-    #[serde(default, skip_serializing_if = "is_default_locale")]
+    #[serde(skip_serializing_if = "is_default_locale")]
     pub locale: String,
     #[serde(default, skip_serializing_if = "is_default_editor")]
     pub editor: EditorSettings,
@@ -162,5 +162,15 @@ mod tests {
         };
         let json = serde_json::to_string(&settings).unwrap();
         assert_eq!(json, r#"{"theme":"Tokyo Night"}"#);
+    }
+
+    #[test]
+    fn omitted_scalar_fields_keep_settings_defaults() {
+        let settings: Settings =
+            serde_json::from_str(r#"{"workspace":{"restore":false}}"#).unwrap();
+        assert_eq!(settings.theme, "Default Dark");
+        assert_eq!(settings.mode, "dark");
+        assert_eq!(settings.locale, "en");
+        assert!(!settings.workspace.restore);
     }
 }
