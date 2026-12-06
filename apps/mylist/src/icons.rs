@@ -6,8 +6,6 @@
 //!
 //! ไฟล์ SVG เก็บที่ `assets/fluent/{filled,regular}/` และเสิร์ฟผ่าน
 //! [`crate::assets::AppAssets`] GPUI จะทาสี SVG ตามสีตัวอักษรของ element
-//! (`window.paint_svg(.., color)`) ผู้เรียกจึงกำหนดสี/ขนาดด้วย `.text_color`
-//! และ `.size`
 #![allow(dead_code)]
 
 use gpui::{svg, Svg};
@@ -39,6 +37,8 @@ pub enum AppIcon {
     Search,
     Book,
     User,
+    /// ปักดาว / รายการโปรด
+    Star,
 }
 
 /// รูปแบบภาพของ Fluent
@@ -86,6 +86,7 @@ impl AppIcon {
         AppIcon::Search,
         AppIcon::Book,
         AppIcon::User,
+        AppIcon::Star,
     ];
 
     /// ชื่อไฟล์ Fluent พื้นฐาน (ไม่รวมขนาด/รูปแบบ)
@@ -115,6 +116,7 @@ impl AppIcon {
             AppIcon::Search => "search",
             AppIcon::Book => "book",
             AppIcon::User => "person",
+            AppIcon::Star => "star",
         }
     }
 
