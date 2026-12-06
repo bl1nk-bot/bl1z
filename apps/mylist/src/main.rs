@@ -2,7 +2,7 @@
 //!
 //! หน้าต่าง GPUI ถูกกันไว้หลังฟีเจอร์ `desktop` เพื่อให้ build ปกติ/workspace
 //! ไม่ต้องใช้ system library ของ GPUI รัน GUI ด้วย:
-//! `cargo run -p mylist --features desktop`
+//! รัน GUI: `cargo run -p mylist --features desktop`
 
 #[cfg(feature = "desktop")]
 mod actions;

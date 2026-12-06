@@ -12,9 +12,9 @@ use std::path::PathBuf;
 pub struct Settings {
     /// ชื่อธีมใน registry เช่น "Default Dark", "Tokyo Night"
     pub theme: String,
-    /// "dark" | "light"
+    /// "dark" หรือ "light"
     pub mode: String,
-    /// "en" | "th"
+    /// "en" หรือ "th"
     pub locale: String,
     pub editor: EditorSettings,
     /// keybinding ที่จะผูกตอนบูต (ค่อยผูกจริงเมื่อมี action)

@@ -152,7 +152,7 @@ impl VectorIndex {
     }
 }
 
-/// baseline embedding: bag-of-words hashing (FNV-1a) + L2 normalize
+/// embedding พื้นฐาน: bag-of-words hashing (FNV-1a) + L2 normalize
 ///
 /// deterministic, offline, ไม่ต้องใช้โมเดล — คุณภาพเชิงความหมายจำกัด
 /// ผู้ใช้จริงสามารถส่ง vector จากโมเดลภายนอกเข้า [`VectorIndex`] แทนได้
