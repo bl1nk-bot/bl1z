@@ -223,7 +223,7 @@ impl Render for EditorView {
         };
         let star_color = if starred { accent } else { muted_fg };
 
-        // autocomplete
+        // รายการ autocomplete
         let rows: Vec<AnyElement> = self
             .suggest
             .iter()
@@ -270,7 +270,7 @@ impl Render for EditorView {
             .gap(px(1.))
             .children(rows);
 
-        // theme picker
+        // theme picker (รายชื่อธีม)
         let current_theme = self.settings.theme.clone();
         let theme_rows: Vec<AnyElement> = themes::names()
             .into_iter()
@@ -308,7 +308,7 @@ impl Render for EditorView {
             .gap(px(4.))
             .children(theme_rows);
 
-        // search results
+        // ผลค้นหา
         let search_rows: Vec<AnyElement> = self
             .search_results
             .iter()

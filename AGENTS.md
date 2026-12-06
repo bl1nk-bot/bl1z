@@ -1,0 +1,24 @@
+# AGENTS.md — กติกาของ repo นี้
+
+ไฟล์นี้เป็นแหล่งความจริงของข้อตกลงในทีม/ agent ทุกตัวที่ทำงานกับ repo นี้
+ถ้าคุยกันในแชทแล้วตกลงอะไร ให้เขียนลงไฟล์นี้ทันที (อย่าปล่อยเป็นคำพูด)
+
+## ภาษา
+- คอมเมนต์ในโค้ด: **ภาษาไทย กระชับ** — ไม่ต้องมี `# Arguments` / `# Returns` / `# Examples` หรือ doctest รัว ๆ
+- เอกสารใน `docs/`: ภาษาไทย
+- ข้อความ UI ของแอป: อังกฤษก่อน แล้วค่อย i18n เป็นไทย
+
+## สถาปัตยกรรม
+- formula runtime มีเจ้าของเดียว: `crates/bl1z` — ห้ามก๊อป evaluator/value ชุดที่สอง
+- core crates ห้ามมี GPUI / window / renderer; GUI อยู่ที่ `apps/mylist` และปิดหลัง feature `desktop`
+- search เป็น Query capability ตาม ADR-0001 ไม่ใช่ semantics แยก
+- local-first: แอปห้ามพึ่ง cloud service (เช่น mgrep); ใช้ capability ใน repo
+
+## งาน
+- commit local ก่อน; push หรือ trigger CI เมื่อได้รับอนุญาต (CI แพง)
+- ก่อนบอกว่าเสร็จ ให้รัน: `cargo check -p mylist`, `cargo check -p mylist --features desktop`,
+  `cargo check --tests -p mylist --features desktop`, `cargo test -p mylist-core`
+- host แบบ headless เปิดหน้าต่าง GUI ไม่ได้ — ให้บอกคำสั่ง `cargo run -p mylist --features desktop` แทนการอ้างว่าตรวจด้วยตา
+
+## กติกาแก้ไข
+ข้อตกลงที่คุยกันในแชทต้องถูกเขียนไว้ในไฟล์นี้; ถ้าโค้ดไม่ตรงกับข้อตกลง ให้แก้โค้ดหรืออัปเดตไฟล์นี้ทันที
