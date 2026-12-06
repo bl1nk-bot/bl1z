@@ -3,6 +3,9 @@
 //! คีย์ทุกตัวยึดสเปก Obsidian: <https://obsidian.md/help/bases/syntax>
 //! คีย์นอกสเปกจะถูก reject (ADR-0003) — ไม่มี dialect ของ repo เอง
 
+pub mod dataset;
 pub mod obsidian;
+
+pub use dataset::{Format, Row, Table};
 
 pub use obsidian::{BaseFile, GroupBy, PropertyConfig, Sort, View};
