@@ -1,20 +1,26 @@
-//! หน้าตา editor ของแอป (GPUI): sidebar + แถบหัวเรื่อง + ช่องเขียน
+//! หน้าตา editor ของแอป (GPUI): sidebar + แถบหัวเรื่อง + ช่องเขียน + autocomplete
 //!
-//! สีทั้งหมดอ่านจาก `Theme` (โหลดจากธีม JSON ตาม settings) — ไม่มี palette
-//! hardcode. ช่องเขียนใช้ `gpui-component::input::InputState` จึงได้ cursor,
-//! selection, undo/redo, scroll มาฟรี ปุ่มดาวคือ "ปักดาว/รายการโปรด"
+//! สีอ่านจาก `Theme` (ธีม JSON ตาม settings). ช่องเขียนใช้ `InputState`.
+//! autocomplete ใช้ `mylist_core::complete` กับ symbol จริงจาก `bl1z`;
+//! ผู้ใช้คลิกรายการเพื่อเติม (คีย์บอร์ดยังไม่ผูก)
 
-use crate::{icons, theme};
+use crate::{autocomplete, icons, theme};
 use gpui::prelude::*;
 use gpui::{
-    div, px, Context, Entity, Hsla, InteractiveElement, Render, StatefulInteractiveElement, Window,
+    div, px, AnyElement, Context, Entity, Hsla, InteractiveElement, Render, SharedString,
+    StatefulInteractiveElement, Subscription, Window,
 };
-use gpui_component::input::{Input, InputState};
+use gpui_component::input::{Input, InputEvent, InputState, Position};
 use gpui_component::ActiveTheme;
+use mylist_core::complete::{token_prefix, CompletionEngine, Symbol, SymbolKind};
 
 pub struct EditorView {
     editor: Entity<InputState>,
+    engine: CompletionEngine,
+    suggest: Vec<Symbol>,
+    open: bool,
     starred: bool,
+    _sub: Subscription,
 }
 
 impl EditorView {
@@ -25,17 +31,96 @@ impl EditorView {
                 .placeholder("Start typing…")
                 .default_value("# Welcome to Mylist\n\nType here. Ctrl+Z to undo.")
         });
+
+        let engine = CompletionEngine::new(autocomplete::default_symbols());
+        let sub = cx.subscribe(&editor, |this, _input, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.refresh(cx);
+            }
+        });
+
         Self {
             editor,
+            engine,
+            suggest: Vec::new(),
+            open: false,
             starred: false,
+            _sub: sub,
         }
     }
+
+    /// คำนวณ candidate จากข้อความ + cursor (cursor เป็น byte offset → แปลงเป็น char)
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        let (text, cursor) = {
+            let input = self.editor.read(cx);
+            (input.value().to_string(), input.cursor())
+        };
+        let char_cursor = text[..cursor.min(text.len())].chars().count();
+
+        let items: Vec<Symbol> = {
+            let candidates = self.engine.candidates(&text, char_cursor);
+            candidates.into_iter().cloned().collect()
+        };
+
+        self.suggest = items;
+        self.open = !self.suggest.is_empty();
+        cx.notify();
+    }
+
+    /// แทน prefix ก่อน cursor ด้วยชื่อ symbol
+    fn accept(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(symbol) = self.suggest.get(index).cloned() else {
+            return;
+        };
+
+        let (text, cursor) = {
+            let input = self.editor.read(cx);
+            (input.value().to_string(), input.cursor())
+        };
+        let char_cursor = text[..cursor.min(text.len())].chars().count();
+        let prefix_len = token_prefix(&text, char_cursor)
+            .map(|prefix| prefix.chars().count())
+            .unwrap_or(0);
+        let start_char = char_cursor - prefix_len;
+        let start_byte = text
+            .char_indices()
+            .nth(start_char)
+            .map(|(i, _)| i)
+            .unwrap_or(cursor);
+
+        let insert = match symbol.kind {
+            SymbolKind::Function => format!("{}()", symbol.name),
+            SymbolKind::Variable => symbol.name.clone(),
+        };
+
+        let mut new_text = String::with_capacity(text.len() + insert.len());
+        new_text.push_str(&text[..start_byte]);
+        new_text.push_str(&insert);
+        new_text.push_str(&text[cursor..]);
+
+        let position = position_at(&new_text, start_byte + insert.len());
+        self.editor.update(cx, |state, cx| {
+            state.set_value(new_text, window, cx);
+            state.set_cursor_position(position, window, cx);
+        });
+
+        self.open = false;
+        self.suggest.clear();
+        cx.notify();
+    }
+}
+
+/// แปลง byte offset → lsp Position (line/character) สำหรับ `set_cursor_position`
+fn position_at(text: &str, byte: usize) -> Position {
+    let head = &text[..byte.min(text.len())];
+    let line = head.matches('\n').count() as u32;
+    let character = head.rsplit('\n').next().unwrap_or("").chars().count() as u32;
+    Position::new(line, character)
 }
 
 impl Render for EditorView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // คัดลอกสีออกมาก่อน (Hsla เป็น Copy) เพื่อยืม cx แบบ mutable ต่อได้
-        let (bg, fg, sidebar, sidebar_fg, muted_fg, accent) = {
+        let (bg, fg, sidebar, sidebar_fg, muted_fg, accent, popover, popover_fg, border) = {
             let t = cx.theme();
             (
                 t.background,
@@ -44,6 +129,9 @@ impl Render for EditorView {
                 t.sidebar_foreground,
                 t.muted_foreground,
                 t.primary,
+                t.popover,
+                t.popover_foreground,
+                t.border,
             )
         };
 
@@ -54,6 +142,62 @@ impl Render for EditorView {
             icons::AppIcon::Star.icon(icons::IconStyle::Regular)
         };
         let star_color = if starred { accent } else { muted_fg };
+
+        // รายการ autocomplete (สูงสุด 8 แถว)
+        let rows: Vec<AnyElement> = self
+            .suggest
+            .iter()
+            .take(8)
+            .enumerate()
+            .map(|(index, symbol)| {
+                let signature = symbol.signature.clone().unwrap_or_default();
+                div()
+                    .id(SharedString::from(format!("ac-{index}")))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .px(px(theme::SPACE_SM))
+                    .py(px(theme::SPACE_XS))
+                    .rounded(px(theme::RADIUS_SM))
+                    .child(div().text_size(px(12.5)).child(symbol.name.clone()))
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(muted_fg)
+                            .child(signature),
+                    )
+                    .on_click(cx.listener(move |this, _ev, window, cx| {
+                        this.accept(index, window, cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+
+        let popup = div()
+            .absolute()
+            .top(px(8.))
+            .left(px(8.))
+            .w(px(340.))
+            .bg(popover)
+            .text_color(popover_fg)
+            .border_1()
+            .border_color(border)
+            .rounded(px(theme::RADIUS_MD))
+            .p(px(theme::SPACE_XS))
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .children(rows);
+
+        let mut editor_area = div()
+            .flex_1()
+            .relative()
+            .p(px(theme::SPACE_MD))
+            .child(Input::new(&self.editor).h_full());
+        if self.open {
+            editor_area = editor_area.child(popup);
+        }
 
         div()
             .size_full()
@@ -139,13 +283,8 @@ impl Render for EditorView {
                                     })),
                             ),
                     )
-                    // พื้นที่เขียน
-                    .child(
-                        div()
-                            .flex_1()
-                            .p(px(theme::SPACE_MD))
-                            .child(Input::new(&self.editor).h_full()),
-                    ),
+                    // พื้นที่เขียน + popup autocomplete
+                    .child(editor_area),
             )
     }
 }

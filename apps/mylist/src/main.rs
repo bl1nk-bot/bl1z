@@ -7,6 +7,8 @@
 #[cfg(feature = "desktop")]
 mod assets;
 #[cfg(feature = "desktop")]
+mod autocomplete;
+#[cfg(feature = "desktop")]
 mod editor;
 #[cfg(feature = "desktop")]
 mod icons;

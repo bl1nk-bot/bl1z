@@ -7,6 +7,7 @@ pub mod complete;
 mod document_store;
 pub mod i18n;
 mod migration;
+pub mod symbols;
 
 pub use complete::{CompletionEngine, Symbol, SymbolKind};
 pub use document_store::{
