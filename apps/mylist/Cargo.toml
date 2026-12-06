@@ -10,3 +10,9 @@ gpui = "0.2.2"
 gpui-component = { version = "0.5.1", default-features = false }
 gpui-component-assets = "0.5.1"
 mylist-core = { path = "../../crates/mylist-core" }
+
+# A2UI is a *supplementary* surface layer; the dependency is kept wired even
+# while the native GPUI chrome is the primary UI, so its crate stays declared
+# but not yet referenced from the bootstrap.
+[lints.cargo]
+unused_dependencies = "allow"
