@@ -15,6 +15,14 @@ use gpui::{Image, ImageFormat};
 /// thread (here, on gpui's background executor inside the `cx.spawn` fetch
 /// task in [`crate::GpuiApp`]).
 pub(crate) fn resolve_bytes(url: &str) -> Option<Vec<u8>> {
+    // Reject plaintext `http://` so image bytes cannot be intercepted or
+    // modified in transit; allow `https://`, `data:`, `file://` and local paths.
+    if url
+        .get(..7)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("http://"))
+    {
+        return None;
+    }
     a2ui_image::resolve_bytes(url)
 }
 

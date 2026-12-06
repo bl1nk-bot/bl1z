@@ -4,9 +4,16 @@ version = "0.1.0"
 edition = "2021"
 description = "Mylist desktop application"
 
+[features]
+default = []
+# Enables the native GPUI window. OFF by default so default / workspace builds do
+# not require GPUI's system libraries (xkbcommon, xkbcommon-x11, x11, wayland,
+# GL). Build/run the GUI with `--features desktop`.
+desktop = ["dep:gpui", "dep:gpui-component", "dep:gpui-component-assets", "dep:rust-embed"]
+
 [dependencies]
-gpui = "0.2.2"
-gpui-component = { version = "0.5.1", default-features = false }
-gpui-component-assets = "0.5.1"
+gpui = { version = "0.2.2", optional = true }
+gpui-component = { version = "0.5.1", default-features = false, optional = true }
+gpui-component-assets = { version = "0.5.1", optional = true }
 mylist-core = { path = "../../crates/mylist-core" }
-rust-embed = "8"
+rust-embed = { version = "8", optional = true }

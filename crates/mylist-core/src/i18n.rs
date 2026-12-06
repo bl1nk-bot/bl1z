@@ -21,6 +21,16 @@ pub const LOCALE_TH: &str = "th";
 pub const DEFAULT_LOCALE: &str = LOCALE_EN;
 
 /// Errors produced while loading a YAML catalog.
+///
+/// # Examples
+///
+/// ```
+/// use mylist_core::I18n;
+///
+/// let mut i18n = I18n::new("en");
+/// // Malformed YAML is reported instead of panicking.
+/// assert!(i18n.add_catalog("en", "key: [unterminated").is_err());
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum I18nError {
     /// The YAML could not be parsed.
@@ -40,6 +50,16 @@ impl std::error::Error for I18nError {}
 type Catalog = BTreeMap<String, String>;
 
 /// A resolved set of locale catalogs plus the active locale.
+///
+/// # Examples
+///
+/// ```
+/// use mylist_core::I18n;
+///
+/// let i18n = I18n::with_builtin("th");
+/// assert_eq!(i18n.locale(), "th");
+/// assert_eq!(i18n.t("command.undo"), "เลิกทำ");
+/// ```
 #[derive(Debug, Clone, Default)]
 pub struct I18n {
     default_locale: String,
@@ -49,6 +69,24 @@ pub struct I18n {
 
 impl I18n {
     /// Create an empty catalog set with `default_locale` active.
+    ///
+    /// # Arguments
+    ///
+    /// * `default_locale` — locale used as the fallback for missing keys.
+    ///
+    /// # Returns
+    ///
+    /// An [`I18n`] with no catalogs loaded and `default_locale` active.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mylist_core::I18n;
+    ///
+    /// let i18n = I18n::new("en");
+    /// assert_eq!(i18n.locale(), "en");
+    /// assert!(i18n.available_locales().is_empty());
+    /// ```
     pub fn new(default_locale: impl Into<String>) -> Self {
         let default_locale = default_locale.into();
         Self {
@@ -59,6 +97,23 @@ impl I18n {
     }
 
     /// Build with the embedded `en`/`th` catalogs and `preferred` selected.
+    ///
+    /// # Arguments
+    ///
+    /// * `preferred` — locale to activate (unknown locales fall back to `en`).
+    ///
+    /// # Returns
+    ///
+    /// An [`I18n`] holding the embedded English and Thai catalogs.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mylist_core::I18n;
+    ///
+    /// let i18n = I18n::with_builtin("th");
+    /// assert_eq!(i18n.t("command.undo"), "เลิกทำ");
+    /// ```
     pub fn with_builtin(preferred: impl Into<String>) -> Self {
         let mut i18n = Self::new(DEFAULT_LOCALE);
         i18n.add_catalog(LOCALE_EN, BUILTIN_EN)
@@ -70,22 +125,63 @@ impl I18n {
     }
 
     /// Add or replace the catalog for `locale` from a YAML string.
+    ///
+    /// # Arguments
+    ///
+    /// * `locale` — locale identifier (e.g. `"en"`, `"th"`).
+    /// * `yaml` — a YAML document; nested mappings flatten to dotted keys.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(())` on success, or [`I18nError::Yaml`] if the YAML is malformed.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mylist_core::I18n;
+    ///
+    /// let mut i18n = I18n::new("en");
+    /// i18n.add_catalog("en", "menu:\n  file: File\n").unwrap();
+    /// assert_eq!(i18n.t("menu.file"), "File");
+    /// ```
     pub fn add_catalog(&mut self, locale: impl Into<String>, yaml: &str) -> Result<(), I18nError> {
         self.catalogs.insert(locale.into(), parse_catalog(yaml)?);
         Ok(())
     }
 
-    /// Switch the active locale. Unknown locales fall back at lookup time.
+    /// Switch the active locale.
+    ///
+    /// # Arguments
+    ///
+    /// * `locale` — new active locale; unknown locales fall back to the default
+    ///   at lookup time rather than erroring.
     pub fn set_locale(&mut self, locale: impl Into<String>) {
         self.locale = locale.into();
     }
 
     /// The currently active locale.
+    ///
+    /// # Returns
+    ///
+    /// The active locale identifier.
     pub fn locale(&self) -> &str {
         &self.locale
     }
 
-    /// All locales that currently have a catalog, sorted.
+    /// All locales that currently have a catalog.
+    ///
+    /// # Returns
+    ///
+    /// A sorted list of locale identifiers.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mylist_core::I18n;
+    ///
+    /// let i18n = I18n::with_builtin("en");
+    /// assert!(i18n.available_locales().contains(&"th".to_string()));
+    /// ```
     pub fn available_locales(&self) -> Vec<String> {
         self.catalogs.keys().cloned().collect()
     }
@@ -94,6 +190,26 @@ impl I18n {
     ///
     /// Falls back to the default locale, then returns `key` itself so a missing
     /// entry stays visible instead of panicking.
+    ///
+    /// # Arguments
+    ///
+    /// * `key` — dotted key, e.g. `"command.undo"`.
+    ///
+    /// # Returns
+    ///
+    /// The translated string for the active locale, the default-locale string,
+    /// or `key` when neither catalog has it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mylist_core::I18n;
+    ///
+    /// let i18n = I18n::with_builtin("en");
+    /// assert_eq!(i18n.t("command.redo"), "Redo");
+    /// // Missing keys surface as themselves.
+    /// assert_eq!(i18n.t("missing.key"), "missing.key");
+    /// ```
     pub fn t<'a>(&'a self, key: &'a str) -> &'a str {
         self.lookup(&self.locale, key)
             .or_else(|| self.lookup(&self.default_locale, key))
