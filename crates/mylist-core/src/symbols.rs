@@ -30,7 +30,7 @@ pub fn formula_symbols() -> Vec<Symbol> {
     ] {
         out.push(Symbol::operator(operator));
     }
-    for keyword in ["true", "false", "null", "fn", "if", "and", "or", "not"] {
+    for keyword in ["true", "false", "null", "fn"] {
         out.push(Symbol::keyword(keyword));
     }
 
