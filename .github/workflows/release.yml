@@ -58,6 +58,4 @@ jobs:
             gh release create "$VERSION" \
               --target "$GITHUB_SHA" \
               --generate-notes
-          else
-            echo "Release $VERSION already exists. Skipping."
           fi
