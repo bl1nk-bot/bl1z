@@ -54,7 +54,7 @@ jobs:
         run: |
           git fetch --tags
           VERSION="v${{ steps.get_version.outputs.version }}"
-          if ! git rev-parse "$VERSION" >/dev/null 2>&1; then
+          if ! gh release view "$VERSION" >/dev/null 2>&1; then
             gh release create "$VERSION" \
               --generate-notes
           else
