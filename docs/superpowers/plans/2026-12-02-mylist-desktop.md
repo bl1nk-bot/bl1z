@@ -6,7 +6,7 @@
 
 **Architecture:** `Vault adapter → Document → Property resolver → Query → Projection → ViewDefinition → app renderer`. Dashboard เป็น view composition; formula runtime มี owner เดียวคือ `bl1z`; GPUI อยู่ใน app เท่านั้น; A2UI v1.0 (`a2ui-base`) เป็น protocol/model layer ใน core และ renderer (`a2ui-gpui`) อยู่ใน app
 
-**Tech Stack:** Rust workspace, GPUI 0.2.2 + `gpui-component` + `a2ui-gpui` เฉพาะ app, `a2ui-base` (framework-agnostic) ใน core, serde/serde_json/serde_yaml/TOML/anyhow ตามการใช้งานจริง, `bl1z` formula runtime
+**Tech Stack:** Rust workspace, **GPUI Kit 0.12** (`gpui-kit` re-export `gpui-pre` 0.3.x) + `a2ui-gpui` เฉพาะ app, `a2ui-base` (framework-agnostic) ใน core, `nucleo-matcher` สำหรับ fuzzy search ใน core, serde/serde_json/serde_yaml/TOML/anyhow ตามการใช้งานจริง, `bl1z` formula runtime
 
 > **บันทึก deviation:** แผนเดิมใช้ชื่อ `serde_yml` แต่ workspace ที่ตรวจสอบและ crate ที่รองรับ MSRV ปัจจุบันใช้ `serde_yaml = 0.9` อยู่แล้ว ทั้ง migration, DocumentStore และ schema fixture จึงคง `serde_yaml` เพื่อรักษา API/พฤติกรรมที่ผ่าน contract tests และไม่เปลี่ยน dependency โดยไม่มี compatibility proof
 
@@ -99,10 +99,10 @@
 
 **Files:** `apps/mylist/src/main.rs`, `app.rs`, `input.rs`, `icons.rs`, `theme.rs`, `i18n.rs`, `autocomplete.rs`, smoke tests
 
-**Produces:** app renderer (GPUI 0.2.2 + `gpui-component` + `a2ui-gpui`) ที่รับ core Projection/A2UI surface และเป็น owner ของ lifecycle/input/theme/assets/i18n/layout
+**Produces:** app renderer (GPUI Kit 0.12 + `a2ui-gpui`) ที่รับ core Projection/A2UI surface และเป็น owner ของ lifecycle/input/theme/assets/i18n/layout
 
 - [ ] เขียน failing smoke test สำหรับ app/core wiring และทำงานจาก working directory อื่น
-- [ ] เพิ่ม `gpui 0.2.2` + `gpui-component` + `a2ui-gpui` เฉพาะ `apps/mylist`; วาง `a2ui-base` ใน core และยืนยันด้วย `cargo tree -e normal` ว่าไม่มี GUI dependency
+- [ ] เพิ่ม `gpui-kit 0.12` + `a2ui-gpui` เฉพาะ `apps/mylist`; วาง `a2ui-base` ใน core และยืนยันด้วย `cargo tree -e normal` ว่าไม่มี GUI dependency
 - [ ] ยืนยันว่า `a2ui-gpui` build ได้กับ workspace นี้ (มันมี Cargo.lock แยกเพราะ gpui 0.2.2 pin `cocoa =0.26.0`; bl1z ไม่มี dioxus จึงควรเข้ากันได้ — ต้องพิสูจน์ด้วย spike)
 - [ ] ย้าย UI จาก ZIP โดยไม่ย้าย model/query/persistence เข้า app
 - [ ] ให้ renderer ไม่อ่าน vault และไม่ประเมินสูตรเอง
@@ -116,13 +116,28 @@
 **Files:** `apps/mylist/src/i18n.rs`, `theme.rs`, `shortcuts.rs`, `autocomplete.rs`; `crates/mylist-core/src/i18n.rs` (string catalog, ไม่มี GPUI); completion symbol source ใน `bl1z`/`base_bridge`
 
 - [x] **i18n (ก่อนสุด):** แยก string ของ app chrome เป็น resource + `t(key)`; YAML catalogs (`locales/en.yaml`, `locales/th.yaml`) ใน `mylist-core/src/i18n.rs`; A2UI text จาก agent เป็น data ไม่แปล
-- [ ] **theme:** `theme.rs` เป็นเจ้าของ token (สี/spacing/radius) + `gpui_component::Theme` (`Theme::change(Dark)` + `primary`/`accent`); A2UI catalog อ้าง token ไม่ hardcode สี
-- [ ] **icon:** `icons.rs` map `AppIcon` (semantic) → `gpui_component::IconName` จาก `gpui-component-assets`; view ไม่อ้าง `IconName` ดิบ
-- [ ] **shortcut:** GPUI key bindings/actions ใน `shortcuts.rs`; ผูก command registry เดียวกับ toolbar/actions
+- [ ] **theme:** `theme.rs` เป็นเจ้าของ spacing/radius; สีมาจากธีม JSON (`themes/`) ผ่าน `Theme` — ไม่มี palette hardcode
+- [x] **theme picker + settings:** `settings.json` (theme/mode/locale/editor/keymap/workspace) + panel เลือกธีม 21 ชุด
+- [x] **icon:** `icons.rs` map `AppIcon` (semantic) → Fluent SVG ที่ฝังใน `assets/fluent`; view ไม่อ้าง path ดิบ
+- [x] **shortcut:** GPUI key bindings/actions ใน `keymap.rs` (`tab`, `enter`, `up/down`, `f9`, `ctrl-f2`, `f2`); ค่าเริ่มต้น + override จาก settings
 - [x] **autocomplete core engine:** `mylist-core::complete` — prefix → candidates จาก symbol table, char-index safe (Thai/multibyte), ไม่ผูก UI; เขียนเอง (ไม่ copy espanso GPL-3.0)
-- [ ] **autocomplete UI:** popup/render ใน app (GPUI) หรือ custom A2UI component; ป้อน symbol จาก `bl1z::FunctionRegistry` + `Context`
+- [x] **autocomplete UI:** popup ใน app; symbol จาก `bl1z::FunctionRegistry` + `Context`, keyword/operator, คำจาก buffer; ↑↓/Tab/Enter
+- [x] **apply_completion:** seam กลางสำหรับแทน prefix (ทดสอบ tab-tab/ไทย) — `complete::apply_completion`
 - [ ] เขียน failing test ต่อฟีเจอร์ก่อน implement (TDD); รัน `cargo test --workspace`
 - [ ] Commit: `feat: add i18n, theme, shortcut, autocomplete to mylist app`
+
+### Task 6c: Search capability
+
+- [x] `mylist-core::search` — literal + fuzzy (`nucleo-matcher`) + `VectorIndex`/`hashing_embed`; contract tests
+- [x] Search overlay ใน app (อ่าน `workspace.root` จาก settings)
+- [ ] ผูก vector index เข้ากับ UI (ตอนนี้ core พร้อม)
+
+### Task 6d: Line markers
+
+- [x] `mylist-core::markers` — Bookmark/Breakpoint, next/prev wrap, `MarkerStore` JSON
+- [x] persist ต่อไฟล์ใน `~/.config/mylist/markers.json`
+- [ ] gutter ผ่าน `LineDecoration`/`GutterMarker` ของ GPUI Kit (รอ desktop build ผ่าน)
+- [ ] dev env: `scripts/setup-gpui-env.sh` + `docker/dev.Dockerfile` (fontconfig/xkbcommon)
 
 ### Task 7: Verification และ clean monorepo review
 
