@@ -24,5 +24,15 @@ pub fn formula_symbols() -> Vec<Symbol> {
     for name in functions.keys() {
         out.push(Symbol::function(name.clone(), format!("{name}(…)")));
     }
+
+    for operator in [
+        "==", "!=", "<=", ">=", "=>", "&&", "||", "+", "-", "*", "/", "%", "<", ">", "!",
+    ] {
+        out.push(Symbol::operator(operator));
+    }
+    for keyword in ["true", "false", "null"] {
+        out.push(Symbol::keyword(keyword));
+    }
+
     out
 }

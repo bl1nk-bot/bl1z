@@ -15,6 +15,10 @@ pub enum SymbolKind {
     Function,
     /// ค่าที่ผูกไว้ เช่นตัวแปร `score`
     Variable,
+    /// คำสงวน เช่น `true`, `false`, `null`
+    Keyword,
+    /// ตัวดำเนินการ เช่น `==`, `=>`, `+`
+    Operator,
 }
 
 /// symbol ที่เอนจินใช้เติมให้
@@ -44,6 +48,36 @@ impl Symbol {
             name: name.into(),
             kind: SymbolKind::Variable,
             signature: None,
+        }
+    }
+
+    /// สร้าง symbol ชนิดคำสงวน
+    pub fn keyword(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            kind: SymbolKind::Keyword,
+            signature: None,
+        }
+    }
+
+    /// สร้าง symbol ชนิดตัวดำเนินการ
+    pub fn operator(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            kind: SymbolKind::Operator,
+            signature: None,
+        }
+    }
+}
+
+impl SymbolKind {
+    /// marker สั้น ๆ สำหรับแสดงใน popup
+    pub fn marker(self) -> &'static str {
+        match self {
+            SymbolKind::Function => "fn",
+            SymbolKind::Variable => "var",
+            SymbolKind::Keyword => "kw",
+            SymbolKind::Operator => "op",
         }
     }
 }
@@ -109,10 +143,19 @@ pub fn token_prefix(buffer: &str, cursor: usize) -> Option<&str> {
         .unwrap_or(buffer.len());
     let head = &buffer[..byte];
 
+    let last = head.chars().last()?;
+    let scan: fn(char) -> bool = if is_identifier_char(last) {
+        is_identifier_char
+    } else if is_operator_char(last) {
+        is_operator_char
+    } else {
+        return None;
+    };
+
     let start = head
         .char_indices()
         .rev()
-        .take_while(|(_, c)| is_identifier_char(*c))
+        .take_while(|(_, c)| scan(*c))
         .last()
         .map(|(i, _)| i)
         .unwrap_or(byte);
@@ -158,9 +201,15 @@ fn is_identifier_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
+fn is_operator_char(c: char) -> bool {
+    matches!(c, '+' | '-' | '*' | '/' | '%' | '=' | '<' | '>' | '!' | '&' | '|')
+}
+
 fn kind_rank(kind: SymbolKind) -> u8 {
     match kind {
-        SymbolKind::Function => 0,
-        SymbolKind::Variable => 1,
+        SymbolKind::Keyword => 0,
+        SymbolKind::Operator => 1,
+        SymbolKind::Function => 2,
+        SymbolKind::Variable => 3,
     }
 }

@@ -119,7 +119,9 @@ impl EditorView {
 
         let insert = match symbol.kind {
             SymbolKind::Function => format!("{}()", symbol.name),
-            SymbolKind::Variable => symbol.name.clone(),
+            SymbolKind::Variable | SymbolKind::Keyword | SymbolKind::Operator => {
+                symbol.name.clone()
+            }
         };
 
         let mut new_text = String::with_capacity(text.len() + insert.len());
@@ -240,7 +242,20 @@ impl Render for EditorView {
                     .px(px(theme::SPACE_SM))
                     .py(px(theme::SPACE_XS))
                     .rounded(px(theme::RADIUS_SM))
-                    .child(div().text_size(px(12.5)).child(symbol.name.clone()))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .text_size(px(10.))
+                                    .text_color(accent)
+                                    .child(symbol.kind.marker()),
+                            )
+                            .child(div().text_size(px(12.5)).child(symbol.name.clone())),
+                    )
                     .child(
                         div()
                             .text_size(px(11.))
