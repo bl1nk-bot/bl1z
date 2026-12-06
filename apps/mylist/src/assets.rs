@@ -24,11 +24,11 @@ impl AssetSource for AppAssets {
         if let Some(file) = FluentAssets::get(path) {
             return Ok(Some(file.data));
         }
-        gpui_component_assets::Assets.load(path)
+        gpui::assets::Assets.load(path)
     }
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
-        let mut out = gpui_component_assets::Assets.list(path)?;
+        let mut out = gpui::assets::Assets.list(path)?;
         out.extend(
             FluentAssets::iter()
                 .filter(|p| p.starts_with(path))

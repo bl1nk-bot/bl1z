@@ -44,7 +44,7 @@ mod gui {
     use gpui::{
         px, size, Application, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions,
     };
-    use gpui_component::Root;
+    use gpui::component::Root;
 
     pub fn run() {
         let settings = crate::settings::Settings::load();
@@ -54,7 +54,7 @@ mod gui {
             .with_assets(assets::AppAssets)
             .run(move |cx| {
                 // ธีมทั้งหมดมาจาก JSON ตาม settings.theme; ภาษาตาม settings.locale
-                gpui_component::init(cx);
+                gpui::component::init(cx);
                 crate::themes::init(cx, &settings);
                 crate::keymap::bind(cx, &settings);
 

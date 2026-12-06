@@ -12,8 +12,8 @@ use gpui::{
     div, px, AnyElement, Context, Entity, Hsla, InteractiveElement, Render, SharedString,
     StatefulInteractiveElement, Subscription, Window,
 };
-use gpui_component::input::{Input, InputEvent, InputState, Position};
-use gpui_component::ActiveTheme;
+use gpui::component::input::{Input, InputEvent, InputState, Position};
+use gpui::component::ActiveTheme;
 use mylist_core::complete::{
     cycle_index, token_prefix, word_candidates, CompletionEngine, Symbol, SymbolKind,
 };

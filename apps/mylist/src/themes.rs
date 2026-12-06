@@ -6,8 +6,8 @@
 
 use crate::settings::Settings;
 use gpui::App;
-use gpui_component::theme::{ThemeMode, ThemeRegistry};
-use gpui_component::{Theme, ThemeConfig, ThemeSet};
+use gpui::component::theme::{ThemeMode, ThemeRegistry};
+use gpui::component::{Theme, ThemeConfig, ThemeSet};
 use rust_embed::RustEmbed;
 use std::path::PathBuf;
 use std::rc::Rc;
