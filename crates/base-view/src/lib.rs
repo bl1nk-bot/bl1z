@@ -9,6 +9,7 @@ use std::{
 use thiserror::Error;
 
 pub mod editor;
+pub mod obsidian;
 
 pub type Properties = BTreeMap<String, Value>;
 pub type Result<T> = std::result::Result<T, BaseViewError>;

@@ -37,6 +37,9 @@ Property ที่คำนวณจาก Document properties และ Query/f
 ## ViewDefinition
 โครงสร้าง YAML ที่กำหนด source, query และวิธีนำเสนอข้อมูล เช่น columns, sort, group และ widgets. ViewDefinition ไม่เป็นเจ้าของ Document หรือ Property
 
+## Base file
+ไฟล์ YAML นามสกุล `.base` ตาม syntax ของ Obsidian Bases: top-level `filters`, `formulas`, `properties`, `summaries`, `views`. แต่ละ view มี `type`, `name`, `limit`, `filters`, `groupBy`, `order`, `sort`, `summaries` — คอลัมน์ของตารางคือรายการใน `order` ส่วน `properties` เก็บแค่ displayName. Base file เป็น declarative spec ไม่ใช่ data store และไม่ผูกกับ renderer ตัวใดตัวหนึ่ง
+
 ## View
 
 การนำเสนอ Dataset ผ่าน ViewDefinition เช่น table, list, card, kanban หรือ dashboard
