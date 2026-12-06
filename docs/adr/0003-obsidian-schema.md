@@ -5,7 +5,7 @@ Accepted (2026-12-06)
 
 ## บริบท
 
- repo มี `schemas/mylist-schema.json` เดิมซึ่งนิยาม `.base` แบบของเราเอง
+ repo เคยมี `schemas/mylist-*.schema.json` ซึ่งนิยาม `.base` แบบของเราเอง
 (`version`, `id`, `source.include/exclude`, `properties.<name>.type|options`,
 `query.filter|sort`, `views[].kind|columns|query|card|widgets`) ขณะที่ไฟล์
 `.base` ที่ผู้ใช้มีอยู่มาจาก Obsidian Bases ซึ่งใช้คีย์ชุดอื่น
@@ -24,9 +24,9 @@ Accepted (2026-12-06)
    และรายงาน error เมื่อเจอคีย์นอกสเปก แทนที่จะเงียบ
 3. ค่า/ข้อมูลส่วนเกิน (ปริมาณ, จำนวน view, จำนวน property) ไม่จำกัด —
    ข้อจำกัดอยู่ที่ "ชื่อคีย์" ไม่ใช่ปริมาณ
-4. `schemas/mylist-base.schema.json` + `docs/specs/SPEC-view-base-schema.md`
-   เป็น **legacy dialect** — ห้ามใช้กับไฟล์ `.base` ใหม่; จะถูกแทนที่ด้วย
-   สคีมาที่ derive จาก Obsidian
+4. สคีมา legacy (`schemas/mylist-*.schema.json`, `docs/specs/SPEC-view-base-schema.md`,
+   `tools/test_mylist_schemas.py`) **ถูกลบออกจาก tree** — ประวัติอยู่ใน git;
+   ไม่เก็บโมเดลเก่าไว้ให้สับสน
 5. Semantics ที่รันได้เป็น subset ก่อน (table, `order`, `sort`, `groupBy`,
    `limit`; filter/formula ที่ map ลง `bl1z` ได้) — ตัวที่ยังไม่รองรับ
    ต้องรายงานว่า unsupported ไม่เดาเงียบ ๆ
@@ -36,5 +36,4 @@ Accepted (2026-12-06)
 - `crates/base-view::obsidian` เป็น parser หลัก (`BaseFile`, `View`, `GroupBy`,
   `Sort`, `PropertyConfig`) พร้อม `deny_unknown_fields`
 - ต้องมีชั้น map expression ของ Obsidian → `bl1z` (ฟังก์ชันที่ไม่มี = unsupported)
-- `tools/test_mylist_schemas.py` และ example เก่ายังอ้างสคีมา legacy —
-  ต้องย้ายหรือลบเมื่อสคีมา Obsidian ถูกใช้จริง
+- CI ไม่มี step schema แยกแล้ว (Buildkite เหลือ fmt/clippy + tests)

@@ -104,6 +104,6 @@ vault adapter เป็นเจ้าของ path safety, atomic write, migra
 - `docs/specs/SPEC-document-store.md` — Document และ filesystem scheme
 - `docs/specs/SPEC-property-system.md` — property types และ resolver
 - `docs/specs/SPEC-query-engine.md` — query/search/formula/filter/sort/group/aggregate
-- `docs/specs/SPEC-view-base-schema.md` — Base YAML, ViewDefinition, Dashboard และ Kanban
+- `.base` YAML — ตาม Obsidian Bases syntax (ดู `docs/adr/0003-obsidian-schema.md`)
 - `tasks/plan.md` — build order และ verification gates
 - `tasks/todo.md` — task checklist สำหรับ implementation

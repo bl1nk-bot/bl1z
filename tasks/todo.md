@@ -7,7 +7,6 @@
 - [x] Review and approve `docs/specs/SPEC-document-store.md`
 - [ ] Review and approve `docs/specs/SPEC-property-system.md`
 - [ ] Review and approve `docs/specs/SPEC-query-engine.md`
-- [ ] Review and approve `docs/specs/SPEC-view-base-schema.md`
 - [x] Implement document-store contracts with failing tests first
 - [ ] Implement property-system contracts with failing tests first
 - [ ] Implement query-engine and ZIP search compatibility fixtures
