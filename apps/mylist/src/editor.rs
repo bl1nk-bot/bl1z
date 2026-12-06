@@ -244,6 +244,12 @@ impl EditorView {
             let labels = base.columns(view);
             let files = base_view::dataset::collect_markdown(&root).unwrap_or_default();
             if let Ok(mut table) = base_view::dataset::load(&root, &files, &view.order) {
+                if let Some(filters) = &base.filters {
+                    let _ = base_view::filter::apply(&mut table, filters);
+                }
+                if let Some(filters) = &view.filters {
+                    let _ = base_view::filter::apply(&mut table, filters);
+                }
                 base_view::apply_sort(&mut table, &view.sort);
                 base_view::apply_limit(&mut table, view.limit);
                 self.table = Some(table);

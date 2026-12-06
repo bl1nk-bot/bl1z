@@ -1,3 +1,4 @@
+use crate::Table;
 use serde_yaml::Value;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -37,4 +38,15 @@ pub fn matches(filters: &Value, eval: &mut dyn FnMut(&str) -> bool) -> Result<bo
         "not" if items.len() == 1 => Ok(!matches(&items[0], eval)?),
         _ => Err(FilterError),
     }
+}
+
+/// กรองแถวในตาราง: expression ที่ error ถือว่าไม่ผ่าน (แถวนั้นถูกตัดออก)
+pub fn apply(table: &mut Table, filters: &Value) -> Result<(), FilterError> {
+    table.rows.retain(|row| {
+        matches(filters, &mut |expression| {
+            crate::expr::eval_bool(expression, row).unwrap_or(false)
+        })
+        .unwrap_or(false)
+    });
+    Ok(())
 }

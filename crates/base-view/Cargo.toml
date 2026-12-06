@@ -5,6 +5,7 @@ edition = "2021"
 description = "Obsidian Bases (.base) parser + dataset loaders (frontmatter, CSV/TSV) — UI-free"
 
 [dependencies]
+bl1z = { path = "../bl1z" }
 csv = "1"
 serde = { version = "1", features = ["derive"] }
 serde_yaml = "0.9"

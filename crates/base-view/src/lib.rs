@@ -4,6 +4,7 @@
 //! คีย์นอกสเปกจะถูก reject (ADR-0003) — ไม่มี dialect ของ repo เอง
 
 pub mod dataset;
+pub mod expr;
 pub mod filter;
 pub mod obsidian;
 pub mod project;
