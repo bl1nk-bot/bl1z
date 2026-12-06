@@ -57,8 +57,6 @@ jobs:
           if ! gh release view "$VERSION" >/dev/null 2>&1; then
             gh release create "$VERSION" \
               --target "$GITHUB_SHA" \
-            gh release create "$VERSION" \
-              --target "$GITHUB_SHA" \
               --generate-notes
           else
             echo "Release $VERSION already exists. Skipping."
