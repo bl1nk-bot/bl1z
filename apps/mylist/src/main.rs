@@ -11,7 +11,11 @@ mod editor;
 #[cfg(feature = "desktop")]
 mod icons;
 #[cfg(feature = "desktop")]
+mod settings;
+#[cfg(feature = "desktop")]
 mod theme;
+#[cfg(feature = "desktop")]
+mod themes;
 
 #[cfg(not(feature = "desktop"))]
 fn main() {
@@ -37,15 +41,17 @@ mod gui {
     use gpui_component::Root;
 
     pub fn run() {
+        let settings = crate::settings::Settings::load();
+        let locale = settings.locale.clone();
+
         Application::new()
             .with_assets(assets::AppAssets)
             .run(move |cx| {
-                // ลงทะเบียน gpui-component + ใช้ palette ของเรา
+                // ธีมทั้งหมดมาจาก JSON ตาม settings.theme; ภาษาตาม settings.locale
                 gpui_component::init(cx);
-                crate::theme::apply(cx);
+                crate::themes::init(cx, &settings);
 
-                // ชื่อหน้าต่างจาก catalog YAML (เริ่มที่อังกฤษ แล้วค่อยสลับไทย)
-                let i18n = mylist_core::I18n::with_builtin(mylist_core::i18n::LOCALE_EN);
+                let i18n = mylist_core::I18n::with_builtin(locale);
                 let title = i18n.t("app.window_title").to_string();
 
                 let window_options = WindowOptions {

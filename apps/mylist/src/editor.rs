@@ -1,15 +1,16 @@
 //! หน้าตา editor ของแอป (GPUI): sidebar + แถบหัวเรื่อง + ช่องเขียน
 //!
-//! สร้างบน `gpui-component::input::InputState` (multi-line) จึงได้ cursor,
-//! selection, undo/redo, scroll มาจาก widget โดยตรง ปุ่มดาวด้านขวาบนคือ
-//! "ปักดาว/รายการโปรด" (ยังไม่บันทึก)
+//! สีทั้งหมดอ่านจาก `Theme` (โหลดจากธีม JSON ตาม settings) — ไม่มี palette
+//! hardcode. ช่องเขียนใช้ `gpui-component::input::InputState` จึงได้ cursor,
+//! selection, undo/redo, scroll มาฟรี ปุ่มดาวคือ "ปักดาว/รายการโปรด"
 
 use crate::{icons, theme};
 use gpui::prelude::*;
 use gpui::{
-    div, px, Context, Entity, InteractiveElement, Render, StatefulInteractiveElement, Window,
+    div, px, Context, Entity, Hsla, InteractiveElement, Render, StatefulInteractiveElement, Window,
 };
 use gpui_component::input::{Input, InputState};
+use gpui_component::ActiveTheme;
 
 pub struct EditorView {
     editor: Entity<InputState>,
@@ -33,22 +34,31 @@ impl EditorView {
 
 impl Render for EditorView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // คัดลอกสีออกมาก่อน (Hsla เป็น Copy) เพื่อยืม cx แบบ mutable ต่อได้
+        let (bg, fg, sidebar, sidebar_fg, muted_fg, accent) = {
+            let t = cx.theme();
+            (
+                t.background,
+                t.foreground,
+                t.sidebar,
+                t.sidebar_foreground,
+                t.muted_foreground,
+                t.primary,
+            )
+        };
+
         let starred = self.starred;
         let star = if starred {
             icons::AppIcon::Star.icon(icons::IconStyle::Filled)
         } else {
             icons::AppIcon::Star.icon(icons::IconStyle::Regular)
         };
-        let star_color = if starred {
-            theme::ACCENT
-        } else {
-            theme::SUBTEXT1
-        };
+        let star_color = if starred { accent } else { muted_fg };
 
         div()
             .size_full()
-            .bg(theme::CRUST)
-            .text_color(theme::TEXT)
+            .bg(bg)
+            .text_color(fg)
             .flex()
             .flex_row()
             // ---------- sidebar ----------
@@ -56,7 +66,7 @@ impl Render for EditorView {
                 div()
                     .w(px(240.))
                     .h_full()
-                    .bg(theme::MANTLE)
+                    .bg(sidebar)
                     .flex()
                     .flex_col()
                     .gap(px(theme::SPACE_XS))
@@ -68,13 +78,13 @@ impl Render for EditorView {
                             .items_center()
                             .gap(px(theme::SPACE_SM))
                             .pb(px(theme::SPACE_MD))
-                            .child(icons::app_mark().size(px(22.)).text_color(theme::ACCENT))
+                            .child(icons::app_mark().size(px(22.)).text_color(accent))
                             .child(div().text_size(px(16.)).child("Mylist")),
                     )
-                    .child(nav_item(icons::AppIcon::Search, "Search"))
-                    .child(nav_item(icons::AppIcon::Agent, "Agent"))
-                    .child(nav_item(icons::AppIcon::Dashboard, "Dashboard"))
-                    .child(nav_item(icons::AppIcon::Star, "Starred")),
+                    .child(nav_item(icons::AppIcon::Search, "Search", sidebar_fg))
+                    .child(nav_item(icons::AppIcon::Agent, "Agent", sidebar_fg))
+                    .child(nav_item(icons::AppIcon::Dashboard, "Dashboard", sidebar_fg))
+                    .child(nav_item(icons::AppIcon::Star, "Starred", sidebar_fg)),
             )
             // ---------- main ----------
             .child(
@@ -88,7 +98,7 @@ impl Render for EditorView {
                         div()
                             .h(px(48.))
                             .px(px(theme::SPACE_MD))
-                            .bg(theme::BASE)
+                            .bg(bg)
                             .flex()
                             .flex_row()
                             .items_center()
@@ -102,7 +112,7 @@ impl Render for EditorView {
                                     .child(
                                         icons::in_app(icons::AppIcon::Document)
                                             .size(px(16.))
-                                            .text_color(theme::SUBTEXT1),
+                                            .text_color(muted_fg),
                                     )
                                     .child(div().text_size(px(14.)).child("Untitled")),
                             )
@@ -120,7 +130,7 @@ impl Render for EditorView {
                                     .child(
                                         div()
                                             .text_size(px(12.))
-                                            .text_color(theme::SUBTEXT1)
+                                            .text_color(muted_fg)
                                             .child(if starred { "Starred" } else { "Star" }),
                                     )
                                     .on_click(cx.listener(|this, _ev, _window, cx| {
@@ -140,7 +150,7 @@ impl Render for EditorView {
     }
 }
 
-fn nav_item(icon: icons::AppIcon, label: &'static str) -> impl IntoElement {
+fn nav_item(icon: icons::AppIcon, label: &'static str, fg: Hsla) -> impl IntoElement {
     div()
         .flex()
         .flex_row()
@@ -149,15 +159,6 @@ fn nav_item(icon: icons::AppIcon, label: &'static str) -> impl IntoElement {
         .px(px(theme::SPACE_SM))
         .py(px(theme::SPACE_XS))
         .rounded(px(theme::RADIUS_SM))
-        .child(
-            icons::in_app(icon)
-                .size(px(16.))
-                .text_color(theme::SUBTEXT0),
-        )
-        .child(
-            div()
-                .text_size(px(13.))
-                .text_color(theme::SUBTEXT0)
-                .child(label),
-        )
+        .child(icons::in_app(icon).size(px(16.)).text_color(fg))
+        .child(div().text_size(px(13.)).text_color(fg).child(label))
 }

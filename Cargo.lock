@@ -4461,6 +4461,8 @@ dependencies = [
  "gpui-component-assets",
  "mylist-core",
  "rust-embed",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

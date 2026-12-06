@@ -1,0 +1,124 @@
+//! ตั้งค่าแอปจาก `settings.json` (ไม่ hardcode)
+//!
+//! ตำแหน่งไฟล์: `$XDG_CONFIG_HOME/mylist/settings.json` หรือ `~/.config/mylist/`
+//! ถ้าไม่มี จะเขียนค่าเริ่มต้นให้แล้วโหลดกลับ — ธีม/ภาษา/เอดิเตอร์/keymap/
+//! workspace ทั้งหมดมาจากไฟล์นี้
+
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// ชื่อธีมใน registry เช่น "Default Dark", "Tokyo Night"
+    pub theme: String,
+    /// "dark" | "light"
+    pub mode: String,
+    /// "en" | "th"
+    pub locale: String,
+    pub editor: EditorSettings,
+    /// keybinding ที่จะผูกตอนบูต (ค่อยผูกจริงเมื่อมี action)
+    pub keymap: Vec<KeyBindingSpec>,
+    pub workspace: WorkspaceSettings,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EditorSettings {
+    pub autocomplete: bool,
+    pub font_size: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KeyBindingSpec {
+    pub keystroke: String,
+    pub action: String,
+    pub context: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorkspaceSettings {
+    pub restore: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            theme: "Default Dark".into(),
+            mode: "dark".into(),
+            locale: "en".into(),
+            editor: EditorSettings::default(),
+            keymap: Vec::new(),
+            workspace: WorkspaceSettings::default(),
+        }
+    }
+}
+
+impl Default for EditorSettings {
+    fn default() -> Self {
+        Self {
+            autocomplete: true,
+            font_size: 14.0,
+        }
+    }
+}
+
+impl Default for KeyBindingSpec {
+    fn default() -> Self {
+        Self {
+            keystroke: String::new(),
+            action: String::new(),
+            context: None,
+        }
+    }
+}
+
+impl Default for WorkspaceSettings {
+    fn default() -> Self {
+        Self { restore: true }
+    }
+}
+
+impl Settings {
+    /// `$XDG_CONFIG_HOME/mylist` หรือ `~/.config/mylist`
+    pub fn config_dir() -> PathBuf {
+        let base = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+            .unwrap_or_else(|| PathBuf::from("."));
+        base.join("mylist")
+    }
+
+    pub fn path() -> PathBuf {
+        Self::config_dir().join("settings.json")
+    }
+
+    /// โหลด หรือเขียนค่าเริ่มต้นถ้ายังไม่มี
+    pub fn load() -> Self {
+        let path = Self::path();
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            if let Ok(settings) = serde_json::from_str::<Settings>(&text) {
+                return settings;
+            }
+        }
+        let settings = Settings::default();
+        settings.save();
+        settings
+    }
+
+    pub fn save(&self) {
+        let path = Self::path();
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(text) = serde_json::to_string_pretty(self) {
+            let _ = std::fs::write(path, text);
+        }
+    }
+
+    pub fn is_dark(&self) -> bool {
+        self.mode != "light"
+    }
+}

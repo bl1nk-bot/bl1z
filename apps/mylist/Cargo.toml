@@ -9,7 +9,7 @@ default = []
 # Enables the native GPUI window. OFF by default so default / workspace builds do
 # not require GPUI's system libraries (xkbcommon, xkbcommon-x11, x11, wayland,
 # GL). Build/run the GUI with `--features desktop`.
-desktop = ["dep:gpui", "dep:gpui-component", "dep:gpui-component-assets", "dep:rust-embed"]
+desktop = ["dep:gpui", "dep:gpui-component", "dep:gpui-component-assets", "dep:rust-embed", "dep:serde", "dep:serde_json"]
 
 [dependencies]
 gpui = { version = "0.2.2", optional = true }
@@ -17,3 +17,5 @@ gpui-component = { version = "0.5.1", default-features = false, optional = true 
 gpui-component-assets = { version = "0.5.1", optional = true }
 mylist-core = { path = "../../crates/mylist-core" }
 rust-embed = { version = "8", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
