@@ -1,0 +1,29 @@
+# English UI strings for the mylist app chrome.
+# Nested keys are flattened to dotted paths at load time (menu.file -> "File").
+app:
+  name: Mylist
+  window_title: Mylist
+menu:
+  file: File
+  edit: Edit
+  view: View
+  help: Help
+command:
+  undo: Undo
+  redo: Redo
+  find: Find
+  replace: Replace
+  next: Next
+toolbar:
+  bold: Bold
+  italic: Italic
+  code: Code
+  link: Link
+  heading1: H1
+  heading2: H2
+  bullet_list: Bullet list
+  task_list: Task
+  quote: Quote
+status:
+  ready: Ready
+  no_matches: No matches

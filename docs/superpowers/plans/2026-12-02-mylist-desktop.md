@@ -115,7 +115,7 @@
 
 **Files:** `apps/mylist/src/i18n.rs`, `theme.rs`, `shortcuts.rs`, `autocomplete.rs`; `crates/mylist-core/src/i18n.rs` (string catalog, ไม่มี GPUI); completion symbol source ใน `bl1z`/`base_bridge`
 
-- [ ] **i18n (ก่อนสุด):** แยก string ของ app chrome เป็น resource + `t(key)`; เก็บ locale ใน core; A2UI text จาก agent เป็น data ไม่แปล
+- [x] **i18n (ก่อนสุด):** แยก string ของ app chrome เป็น resource + `t(key)`; YAML catalogs (`locales/en.yaml`, `locales/th.yaml`) ใน `mylist-core/src/i18n.rs`; A2UI text จาก agent เป็น data ไม่แปล
 - [ ] **theme:** `theme.rs` เป็นเจ้าของ token/`gpui_component::Theme`; A2UI catalog อ้าง token ไม่ hardcode สี
 - [ ] **shortcut:** GPUI key bindings/actions ใน `shortcuts.rs`; ผูก command registry เดียวกับ toolbar/actions
 - [ ] **autocomplete (ท้ายสุด):** logic `prefix → candidates` จาก `bl1z::FunctionRegistry` + `Context` variables อยู่ใน core; popup/render อยู่ใน app (GPUI) หรือ custom A2UI component
