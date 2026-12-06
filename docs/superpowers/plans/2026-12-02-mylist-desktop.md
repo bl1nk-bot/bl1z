@@ -118,7 +118,8 @@
 - [x] **i18n (ก่อนสุด):** แยก string ของ app chrome เป็น resource + `t(key)`; YAML catalogs (`locales/en.yaml`, `locales/th.yaml`) ใน `mylist-core/src/i18n.rs`; A2UI text จาก agent เป็น data ไม่แปล
 - [ ] **theme:** `theme.rs` เป็นเจ้าของ token/`gpui_component::Theme`; A2UI catalog อ้าง token ไม่ hardcode สี
 - [ ] **shortcut:** GPUI key bindings/actions ใน `shortcuts.rs`; ผูก command registry เดียวกับ toolbar/actions
-- [ ] **autocomplete (ท้ายสุด):** logic `prefix → candidates` จาก `bl1z::FunctionRegistry` + `Context` variables อยู่ใน core; popup/render อยู่ใน app (GPUI) หรือ custom A2UI component
+- [x] **autocomplete core engine:** `mylist-core::complete` — prefix → candidates จาก symbol table, char-index safe (Thai/multibyte), ไม่ผูก UI; เขียนเอง (ไม่ copy espanso GPL-3.0)
+- [ ] **autocomplete UI:** popup/render ใน app (GPUI) หรือ custom A2UI component; ป้อน symbol จาก `bl1z::FunctionRegistry` + `Context`
 - [ ] เขียน failing test ต่อฟีเจอร์ก่อน implement (TDD); รัน `cargo test --workspace`
 - [ ] Commit: `feat: add i18n, theme, shortcut, autocomplete to mylist app`
 

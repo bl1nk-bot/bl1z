@@ -4,9 +4,11 @@
 //! Domain modules are added phase by phase behind contract tests.
 
 mod document_store;
+pub mod complete;
 pub mod i18n;
 mod migration;
 
+pub use complete::{Completion, CompletionEngine, Symbol, SymbolKind};
 pub use i18n::{I18n, I18nError};
 pub use document_store::{
     CleanupStatus, Dataset, Document, DocumentStore, DocumentStoreError, Link, PropertyValue,
