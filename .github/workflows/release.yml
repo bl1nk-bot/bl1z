@@ -1,0 +1,65 @@
+name: Release
+
+# CI หลักอยู่ที่ Buildkite (.buildkite/pipeline.yml)
+# workflow นี้เหลือเฉพาะงานที่ Buildkite ทำแทนไม่ได้: publish + GitHub release
+on:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Auto Release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+
+      - name: Build documentation
+        run: cargo doc --workspace --release --all-features --no-deps
+
+      - name: Get Version
+        id: get_version
+        run: echo "version=$(sed -n 's/^version = \"\([^\"]*\)\"/\1/p' crates/bl1z/Cargo.toml | head -n 1)" >> "$GITHUB_OUTPUT"
+
+      - name: Publish to crates.io
+        env:
+          CRATES_IO_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
+        run: |
+          set +e
+          output=$(cargo publish -p bl1z --token "$CRATES_IO_TOKEN" 2>&1)
+          status=$?
+          set -e
+          echo "$output"
+          if [ "$status" -ne 0 ]; then
+            if echo "$output" | grep -Eqi 'already (exists|uploaded)'; then
+              echo "Version already published to crates.io. Continuing."
+            else
+              exit "$status"
+            fi
+          fi
+
+      - name: Create Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git fetch --tags
+          VERSION="v${{ steps.get_version.outputs.version }}"
+          if ! git rev-parse "$VERSION" >/dev/null 2>&1; then
+            gh release create "$VERSION" \
+              --generate-notes
+          else
+            echo "Release $VERSION already exists. Skipping."
+          fi
