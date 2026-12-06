@@ -14,8 +14,8 @@ use gpui::component::input::{Editor, EditorState, Input, InputEvent, InputState,
 use gpui::component::ActiveTheme;
 use gpui::prelude::*;
 use gpui::{
-    div, px, AnyElement, Context, Entity, Hsla, InteractiveElement, Render, SharedString,
-    StatefulInteractiveElement, Subscription, Window,
+    div, px, AnyElement, Context, Entity, FocusHandle, Hsla, InteractiveElement, Render,
+    SharedString, StatefulInteractiveElement, Subscription, Window,
 };
 use mylist_core::complete::{
     cycle_index, token_prefix, word_candidates, CompletionEngine, Symbol, SymbolKind,
@@ -48,6 +48,7 @@ pub struct EditorView {
     table: Option<base_view::Table>,
     table_labels: Vec<(String, String)>,
     table_note: Option<String>,
+    table_focus: FocusHandle,
     markers: Markers,
     marker_store: MarkerStore,
     current_path: Option<String>,
@@ -100,6 +101,7 @@ impl EditorView {
             table: None,
             table_labels: Vec::new(),
             table_note: None,
+            table_focus: cx.focus_handle(),
             markers: Markers::default(),
             marker_store: load_marker_store(),
             current_path: None,
@@ -378,6 +380,9 @@ impl EditorView {
     }
 
     fn find_step(&mut self, back: bool, cx: &mut Context<Self>) {
+        if self.table_open {
+            return;
+        }
         self.editor.update(cx, |state, cx| {
             if back {
                 state.previous_search_match(cx);
@@ -389,6 +394,9 @@ impl EditorView {
     }
 
     fn replace_one(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.table_open {
+            return;
+        }
         let replacement = self.find_replacement.read(cx).value().to_string();
         self.editor.update(cx, |state, cx| {
             state.replace_current_search_match(&replacement, window, cx);
@@ -397,6 +405,9 @@ impl EditorView {
     }
 
     fn replace_every(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.table_open {
+            return;
+        }
         let query = self.find_input.read(cx).value().to_string();
         let replacement = self.find_replacement.read(cx).value().to_string();
         if !replace_all_allowed(&query) {
@@ -681,6 +692,7 @@ impl Render for EditorView {
             let mut table_area = div()
                 .id("table-area")
                 .key_context("Editor")
+                .track_focus(&self.table_focus)
                 .flex()
                 .flex_col()
                 .gap(px(theme::SPACE_SM));
@@ -842,7 +854,7 @@ impl Render for EditorView {
         if self.theme_open {
             main_col = main_col.child(theme_panel);
         }
-        if self.find_open {
+        if self.find_open && !self.table_open {
             main_col = main_col.child(find_bar);
         }
         main_col = main_col.child(editor_area);
@@ -855,7 +867,7 @@ impl Render for EditorView {
             .text_color(fg)
             .flex()
             .flex_row()
-            .on_action(cx.listener(|this, _: &ToggleTable, _window, cx| {
+            .on_action(cx.listener(|this, _: &ToggleTable, window, cx| {
                 this.table_open = !this.table_open;
                 if this.table_open {
                     this.find_open = false;
@@ -863,6 +875,10 @@ impl Render for EditorView {
                     this.open = false;
                     this.suggest.clear();
                     this.load_table();
+                    let table_focus = this.table_focus.clone();
+                    window.defer(cx, move |window, cx| {
+                        table_focus.focus(window, cx);
+                    });
                 }
                 cx.notify();
             }))
