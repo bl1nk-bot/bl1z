@@ -9,7 +9,7 @@ steps:
   - wait
 
   - label: ":test_tube: tests"
-    command: cargo test --workspace
+    command: cargo test --workspace --all-features
     timeout_in_minutes: 30
 
   - label: ":snake: schema"
