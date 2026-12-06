@@ -48,7 +48,11 @@ pub(super) fn render_node(
 ) -> AnyElement {
     let comp_model = match walk.components.get(component_id) {
         Some(m) => m,
-        None => return gpui::div().child(format!("Component not found: {component_id}")).into_any_element(),
+        None => {
+            return gpui::div()
+                .child(format!("Component not found: {component_id}"))
+                .into_any_element();
+        }
     };
 
     let ctx = ComponentContext::new(

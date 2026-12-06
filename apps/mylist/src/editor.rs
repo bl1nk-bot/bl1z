@@ -7,13 +7,13 @@ use crate::actions::{
 };
 use crate::settings::Settings;
 use crate::{autocomplete, icons, theme, themes};
+use gpui::component::input::{Input, InputEvent, InputState, Position};
+use gpui::component::ActiveTheme;
 use gpui::prelude::*;
 use gpui::{
     div, px, AnyElement, Context, Entity, Hsla, InteractiveElement, Render, SharedString,
     StatefulInteractiveElement, Subscription, Window,
 };
-use gpui::component::input::{Input, InputEvent, InputState, Position};
-use gpui::component::ActiveTheme;
 use mylist_core::complete::{
     cycle_index, token_prefix, word_candidates, CompletionEngine, Symbol, SymbolKind,
 };

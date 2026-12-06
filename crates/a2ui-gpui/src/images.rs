@@ -115,13 +115,22 @@ mod tests {
 
     #[test]
     fn extension_detection() {
-        assert_eq!(from_extension("https://x.com/a.png"), Some(ImageFormat::Png));
-        assert_eq!(from_extension("https://x.com/a.JPG"), Some(ImageFormat::Jpeg));
+        assert_eq!(
+            from_extension("https://x.com/a.png"),
+            Some(ImageFormat::Png)
+        );
+        assert_eq!(
+            from_extension("https://x.com/a.JPG"),
+            Some(ImageFormat::Jpeg)
+        );
         assert_eq!(
             from_extension("https://x.com/a.jpeg?w=40"),
             Some(ImageFormat::Jpeg)
         );
-        assert_eq!(from_extension("file:///x/a.svg#frag"), Some(ImageFormat::Svg));
+        assert_eq!(
+            from_extension("file:///x/a.svg#frag"),
+            Some(ImageFormat::Svg)
+        );
         assert_eq!(from_extension("no-ext"), None);
     }
 
@@ -140,9 +149,18 @@ mod tests {
 
     #[test]
     fn magic_byte_detection() {
-        assert_eq!(from_magic(&[0x89, 0x50, 0x4E, 0x47, 0x0D]), Some(ImageFormat::Png));
-        assert_eq!(from_magic(&[0xFF, 0xD8, 0xFF, 0xE0]), Some(ImageFormat::Jpeg));
-        assert_eq!(from_magic(b"<?xml version=\"1.0\"?>"), Some(ImageFormat::Svg));
+        assert_eq!(
+            from_magic(&[0x89, 0x50, 0x4E, 0x47, 0x0D]),
+            Some(ImageFormat::Png)
+        );
+        assert_eq!(
+            from_magic(&[0xFF, 0xD8, 0xFF, 0xE0]),
+            Some(ImageFormat::Jpeg)
+        );
+        assert_eq!(
+            from_magic(b"<?xml version=\"1.0\"?>"),
+            Some(ImageFormat::Svg)
+        );
         assert_eq!(from_magic(b"<svg xmlns="), Some(ImageFormat::Svg));
         assert_eq!(from_magic(&[0x00, 0x01, 0x02]), None);
     }

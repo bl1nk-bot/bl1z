@@ -94,8 +94,20 @@ const fn gpui_to_hsla(c: Rgba) -> Hsla {
     let r = c.r;
     let g = c.g;
     let b = c.b;
-    let max = if r >= g && r >= b { r } else if g >= b { g } else { b };
-    let min = if r <= g && r <= b { r } else if g <= b { g } else { b };
+    let max = if r >= g && r >= b {
+        r
+    } else if g >= b {
+        g
+    } else {
+        b
+    };
+    let min = if r <= g && r <= b {
+        r
+    } else if g <= b {
+        g
+    } else {
+        b
+    };
     let l = (max + min) * 0.5;
     let d = max - min;
     // Saturation.
@@ -116,7 +128,11 @@ const fn gpui_to_hsla(c: Rgba) -> Hsla {
     } else {
         60.0 * (((r - g) / d) + 4.0)
     };
-    let h = if h_deg < 0.0 { (h_deg + 360.0) / 360.0 } else { h_deg / 360.0 };
+    let h = if h_deg < 0.0 {
+        (h_deg + 360.0) / 360.0
+    } else {
+        h_deg / 360.0
+    };
     Hsla { h, s, l, a: c.a }
 }
 

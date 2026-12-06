@@ -26,7 +26,9 @@ use a2ui_base::protocol::common_types::{
 use serde_json::Value;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, ClickEvent, Context, Entity, Image, ObjectFit, SharedString, Subscription, div, px};
+use gpui::{
+    AnyElement, ClickEvent, Context, Entity, Image, ObjectFit, SharedString, Subscription, div, px,
+};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::divider::Divider;
@@ -157,7 +159,11 @@ pub(super) fn render_column(
     window: &mut gpui::Window,
     cx: &mut Context<GpuiApp>,
 ) -> AnyElement {
-    v_flex().gap_2().w_full().children(build_children(walk, model, ctx, window, cx)).into_any_element()
+    v_flex()
+        .gap_2()
+        .w_full()
+        .children(build_children(walk, model, ctx, window, cx))
+        .into_any_element()
 }
 
 /// Row — horizontal stack of children.
@@ -168,7 +174,10 @@ pub(super) fn render_row(
     window: &mut gpui::Window,
     cx: &mut Context<GpuiApp>,
 ) -> AnyElement {
-    h_flex().gap_2().children(build_children(walk, model, ctx, window, cx)).into_any_element()
+    h_flex()
+        .gap_2()
+        .children(build_children(walk, model, ctx, window, cx))
+        .into_any_element()
 }
 
 /// Card — a rounded, softly-elevated panel wrapping its children.
@@ -179,7 +188,9 @@ pub(super) fn render_card(
     window: &mut gpui::Window,
     cx: &mut Context<GpuiApp>,
 ) -> AnyElement {
-    let inner = v_flex().gap_2p5().children(build_children(walk, model, ctx, window, cx));
+    let inner = v_flex()
+        .gap_2p5()
+        .children(build_children(walk, model, ctx, window, cx));
     div()
         .bg(theme::SURFACE0)
         .border_1()
@@ -231,11 +242,7 @@ pub(super) fn render_tabs(
     });
     let active = match &active_dn {
         Some(dn) => ctx.data_context.resolve_dynamic_number(dn) as usize,
-        None => walk
-            .local_tabs
-            .get(&ctx.component_id)
-            .copied()
-            .unwrap_or(0),
+        None => walk.local_tabs.get(&ctx.component_id).copied().unwrap_or(0),
     }
     .min(tabs.len() - 1);
 
@@ -358,7 +365,9 @@ pub(super) fn render_image(
 
     // Already decoded → render.
     if let Some(Some(image)) = walk.image_cache.get(&url) {
-        return gpui::img(image.clone()).object_fit(content_fit).into_any_element();
+        return gpui::img(image.clone())
+            .object_fit(content_fit)
+            .into_any_element();
     }
 
     // Not yet fetched and not in flight → spawn a background fetch.
@@ -375,7 +384,9 @@ pub(super) fn render_image(
                 .spawn(async move { images::resolve_bytes(&url_fetch) })
                 .await;
             let _ = view.update(cx, |this, cx| {
-                let decoded = bytes.as_ref().and_then(|b| images::decode_image(&url_task, b));
+                let decoded = bytes
+                    .as_ref()
+                    .and_then(|b| images::decode_image(&url_task, b));
                 this.image_cache
                     .insert(url_task.clone(), decoded.map(Arc::new));
                 this.image_pending.borrow_mut().remove(&url_task);
@@ -386,7 +397,11 @@ pub(super) fn render_image(
     }
 
     // Placeholder: empty / not-yet-loaded / failed.
-    let label = if description.is_empty() { "image" } else { description.as_str() };
+    let label = if description.is_empty() {
+        "image"
+    } else {
+        description.as_str()
+    };
     chip("🖼", &format!("image · {label}"))
 }
 
@@ -466,7 +481,15 @@ pub(super) fn render_text_field(
         .get_property::<DynamicString>("label")
         .map(|ds| ctx.data_context.resolve_dynamic_string(&ds))
         .unwrap_or_default();
-    render_labeled_input(walk, ctx, model, &label, SharedString::from(label.clone()), window, cx)
+    render_labeled_input(
+        walk,
+        ctx,
+        model,
+        &label,
+        SharedString::from(label.clone()),
+        window,
+        cx,
+    )
 }
 
 /// Shared body for TextField + DateTimeInput: resolve the `value` binding,
@@ -488,7 +511,16 @@ fn render_labeled_input(
         .unwrap_or_default();
     let id = ctx.component_id.clone();
 
-    let state = ensure_input_state(walk, ctx, &id, &resolved, placeholder, value_binding, window, cx);
+    let state = ensure_input_state(
+        walk,
+        ctx,
+        &id,
+        &resolved,
+        placeholder,
+        value_binding,
+        window,
+        cx,
+    );
 
     let mut col = v_flex().gap_1p5().w_full();
     if !label.is_empty() {
@@ -538,7 +570,10 @@ fn ensure_input_state(
     // Write back to the data model on every change (only when bound).
     let sub = cx.subscribe(
         &new_state,
-        move |this: &mut GpuiApp, src: Entity<InputState>, ev: &InputEvent, cx: &mut Context<GpuiApp>| {
+        move |this: &mut GpuiApp,
+              src: Entity<InputState>,
+              ev: &InputEvent,
+              cx: &mut Context<GpuiApp>| {
             if let InputEvent::Change = ev
                 && let Some(path) = &binding_path
             {
@@ -549,7 +584,9 @@ fn ensure_input_state(
         },
     );
     walk.subscriptions.borrow_mut().push(sub);
-    walk.text_states.borrow_mut().insert(id.to_string(), new_state.clone());
+    walk.text_states
+        .borrow_mut()
+        .insert(id.to_string(), new_state.clone());
     new_state
 }
 
@@ -570,7 +607,9 @@ pub(super) fn render_checkbox(
         .map(|db| ctx.data_context.resolve_dynamic_boolean(db))
         .unwrap_or(false);
 
-    let mut cb = Checkbox::new(SharedString::from(ctx.component_id.clone())).checked(resolved).label(label);
+    let mut cb = Checkbox::new(SharedString::from(ctx.component_id.clone()))
+        .checked(resolved)
+        .label(label);
     if let Some(DynamicBoolean::Binding(b)) = &value_binding {
         let path = ctx.data_context.resolve_pointer(&b.path);
         cb = cb.on_click(cx.listener(move |this, checked: &bool, _window, cx| {
@@ -664,13 +703,20 @@ fn ensure_slider_state(
     let step_opt = steps.filter(|&s| s > 0.0).map(|s| s as f32);
     let new_state = cx.new(|_cx| {
         let base = SliderState::new().min(min).max(max);
-        let base = if let Some(step) = step_opt { base.step(step) } else { base };
+        let base = if let Some(step) = step_opt {
+            base.step(step)
+        } else {
+            base
+        };
         base.default_value(value)
     });
 
     let sub = cx.subscribe(
         &new_state,
-        move |this: &mut GpuiApp, _src: Entity<SliderState>, ev: &SliderEvent, cx: &mut Context<GpuiApp>| {
+        move |this: &mut GpuiApp,
+              _src: Entity<SliderState>,
+              ev: &SliderEvent,
+              cx: &mut Context<GpuiApp>| {
             if let SliderEvent::Change(SliderValue::Single(v)) = ev
                 && let Some(path) = &binding_path
             {
@@ -680,7 +726,9 @@ fn ensure_slider_state(
         },
     );
     walk.subscriptions.borrow_mut().push(sub);
-    walk.slider_states.borrow_mut().insert(id.to_string(), new_state.clone());
+    walk.slider_states
+        .borrow_mut()
+        .insert(id.to_string(), new_state.clone());
     new_state
 }
 
@@ -737,7 +785,9 @@ pub(super) fn render_choice_picker(
         for (opt_label, opt_value) in options {
             let checked = selected_values.contains(&opt_value);
             let cb_id = format!("{}::{}", ctx.component_id, opt_value);
-            let mut cb = Checkbox::new(SharedString::from(cb_id)).checked(checked).label(opt_label);
+            let mut cb = Checkbox::new(SharedString::from(cb_id))
+                .checked(checked)
+                .label(opt_label);
             if let Some(p) = &path {
                 let path = p.clone();
                 let selected = selected_values.clone();
@@ -792,7 +842,10 @@ fn ensure_select_state(
 
     let labels: Vec<String> = options.iter().map(|(l, _)| l.clone()).collect();
     let selected_index = selected_values.first().and_then(|v| {
-        options.iter().position(|(_, val)| val == v).map(IndexPath::new)
+        options
+            .iter()
+            .position(|(_, val)| val == v)
+            .map(IndexPath::new)
     });
 
     let delegate = SearchableVec::new(labels);
@@ -801,7 +854,10 @@ fn ensure_select_state(
     let mapping = options.clone();
     let sub = cx.subscribe(
         &new_state,
-        move |this: &mut GpuiApp, _src: Entity<SelectState<SearchableVec<String>>>, ev: &SelectEvent<SearchableVec<String>>, cx: &mut Context<GpuiApp>| {
+        move |this: &mut GpuiApp,
+              _src: Entity<SelectState<SearchableVec<String>>>,
+              ev: &SelectEvent<SearchableVec<String>>,
+              cx: &mut Context<GpuiApp>| {
             if let SelectEvent::Confirm(Some(picked)) = ev
                 && let Some(path) = &path
             {
@@ -816,7 +872,9 @@ fn ensure_select_state(
         },
     );
     walk.subscriptions.borrow_mut().push(sub);
-    walk.select_states.borrow_mut().insert(id.to_string(), new_state.clone());
+    walk.select_states
+        .borrow_mut()
+        .insert(id.to_string(), new_state.clone());
     new_state
 }
 
@@ -853,8 +911,18 @@ fn chip(glyph: &str, label: &str) -> AnyElement {
         .rounded_md()
         .px_3()
         .py_1()
-        .child(div().text_color(theme::ACCENT).text_size(px(13.)).child(glyph.to_string()))
-        .child(div().text_color(theme::SUBTEXT0).text_size(px(12.)).child(label.to_string()))
+        .child(
+            div()
+                .text_color(theme::ACCENT)
+                .text_size(px(13.))
+                .child(glyph.to_string()),
+        )
+        .child(
+            div()
+                .text_color(theme::SUBTEXT0)
+                .text_size(px(12.))
+                .child(label.to_string()),
+        )
         .into_any_element()
 }
 
@@ -873,9 +941,10 @@ fn resolve_child_text(ctx: &ComponentContext, model: &ComponentModel) -> Option<
 /// Evaluate all `checks` on the component. Returns `true` if all pass (or none).
 fn evaluate_checks(ctx: &ComponentContext, model: &ComponentModel) -> bool {
     match model.checks() {
-        Some(checks) => checks
-            .iter()
-            .all(|rule| ctx.data_context.resolve_dynamic_boolean_condition(&rule.condition)),
+        Some(checks) => checks.iter().all(|rule| {
+            ctx.data_context
+                .resolve_dynamic_boolean_condition(&rule.condition)
+        }),
         None => true,
     }
 }
@@ -907,7 +976,11 @@ fn read_options(model: &ComponentModel) -> Vec<(String, String)> {
 /// Parse one `{label, value}` option (`value` optional, defaults to empty).
 fn parse_choice_option(v: &Value) -> Option<(String, String)> {
     let label = v.get("label")?.as_str()?.to_string();
-    let value = v.get("value").and_then(Value::as_str).unwrap_or("").to_string();
+    let value = v
+        .get("value")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     Some((label, value))
 }
 
@@ -917,7 +990,10 @@ fn resolve_choice_value(ctx: &ComponentContext, dsl: &DynamicStringList) -> Vec<
     match dsl {
         DynamicStringList::Literal(v) => v.clone(),
         DynamicStringList::Binding(b) => match ctx.data_context.get(&b.path) {
-            Some(Value::Array(arr)) => arr.iter().filter_map(|v| v.as_str().map(String::from)).collect(),
+            Some(Value::Array(arr)) => arr
+                .iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect(),
             Some(Value::String(s)) => vec![s],
             _ => Vec::new(),
         },
@@ -925,7 +1001,10 @@ fn resolve_choice_value(ctx: &ComponentContext, dsl: &DynamicStringList) -> Vec<
             .data_context
             .resolve_dynamic_value(&DynamicValue::Function(fc.clone()))
         {
-            Value::Array(arr) => arr.iter().filter_map(|v| v.as_str().map(String::from)).collect(),
+            Value::Array(arr) => arr
+                .iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect(),
             Value::String(s) => vec![s],
             _ => Vec::new(),
         },

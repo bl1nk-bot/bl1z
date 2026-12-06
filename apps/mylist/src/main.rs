@@ -40,11 +40,11 @@ fn main() {
 mod gui {
     use crate::assets;
     use crate::editor::EditorView;
+    use gpui::component::Root;
     use gpui::prelude::*;
     use gpui::{
         px, size, Application, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions,
     };
-    use gpui::component::Root;
 
     pub fn run() {
         let settings = crate::settings::Settings::load();

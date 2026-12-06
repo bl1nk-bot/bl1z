@@ -5,9 +5,9 @@
 //! จึงไม่ต้องรอ watcher — `names()` ใช้ทำ theme picker
 
 use crate::settings::Settings;
-use gpui::App;
 use gpui::component::theme::{ThemeMode, ThemeRegistry};
 use gpui::component::{Theme, ThemeConfig, ThemeSet};
+use gpui::App;
 use rust_embed::RustEmbed;
 use std::path::PathBuf;
 use std::rc::Rc;

@@ -34,12 +34,12 @@ use a2ui_base::protocol::server_to_client::A2uiMessage;
 
 use gpui::prelude::*;
 use gpui::{AnyElement, ClickEvent, Context, Entity, Image, Render, Subscription, div, px};
+use gpui_component::TitleBar;
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::divider::Divider;
 use gpui_component::input::InputState;
 use gpui_component::select::{SearchableVec, SelectState};
 use gpui_component::slider::SliderState;
-use gpui_component::TitleBar;
 use gpui_component::{h_flex, v_flex};
 use serde_json::Value;
 
@@ -162,18 +162,40 @@ impl GpuiApp {
             .text_size(px(18.))
             .child("◆");
         let title = v_flex()
-            .child(div().text_color(theme::TEXT).text_size(px(15.)).child("A2UI"))
-            .child(div().text_color(theme::SUBTEXT1).text_size(px(11.)).child("GPUI Gallery"));
-        let brand = h_flex().gap_2p5().items_center().w_full().child(mark).child(title);
+            .child(
+                div()
+                    .text_color(theme::TEXT)
+                    .text_size(px(15.))
+                    .child("A2UI"),
+            )
+            .child(
+                div()
+                    .text_color(theme::SUBTEXT1)
+                    .text_size(px(11.))
+                    .child("GPUI Gallery"),
+            );
+        let brand = h_flex()
+            .gap_2p5()
+            .items_center()
+            .w_full()
+            .child(mark)
+            .child(title);
 
         // ── Section label ──────────────────────────────────────────────────
-        let section = div().text_color(theme::SUBTEXT1).text_size(px(10.)).child("SAMPLES");
+        let section = div()
+            .text_color(theme::SUBTEXT1)
+            .text_size(px(10.))
+            .child("SAMPLES");
 
         // ── Sample rows ────────────────────────────────────────────────────
         let mut list = v_flex().gap_1();
         for (i, (name, _)) in self.samples.iter().enumerate() {
             let is_sel = i == self.selected_sample;
-            let idx_color = if is_sel { theme::ACCENT } else { theme::SUBTEXT1 };
+            let idx_color = if is_sel {
+                theme::ACCENT
+            } else {
+                theme::SUBTEXT1
+            };
             let name_color = if is_sel { theme::TEXT } else { theme::SUBTEXT0 };
             let mut row = h_flex()
                 .gap_2p5()
@@ -194,7 +216,12 @@ impl GpuiApp {
                         .w(px(20.))
                         .child(format!("{:>2}", i + 1)),
                 )
-                .child(div().text_color(name_color).text_size(px(13.)).child(name.clone()));
+                .child(
+                    div()
+                        .text_color(name_color)
+                        .text_size(px(13.))
+                        .child(name.clone()),
+                );
             if is_sel {
                 row = row.bg(theme::ACCENT_WASH);
             }
@@ -216,7 +243,13 @@ impl GpuiApp {
             .child(brand)
             .child(Divider::horizontal().color(theme::LINE))
             .child(section)
-            .child(div().id("sample-list").flex_1().overflow_y_scroll().child(list))
+            .child(
+                div()
+                    .id("sample-list")
+                    .flex_1()
+                    .overflow_y_scroll()
+                    .child(list),
+            )
             .child(Divider::horizontal().color(theme::LINE))
             .child(footer)
             .into_any_element()
@@ -231,8 +264,14 @@ impl GpuiApp {
             .map(|(n, _)| n.clone())
             .unwrap_or_default();
 
-        let crumb = div().text_color(theme::SUBTEXT1).text_size(px(12.)).child("Preview");
-        let sep = div().text_color(theme::SUBTEXT1).text_size(px(12.)).child("›");
+        let crumb = div()
+            .text_color(theme::SUBTEXT1)
+            .text_size(px(12.))
+            .child("Preview");
+        let sep = div()
+            .text_color(theme::SUBTEXT1)
+            .text_size(px(12.))
+            .child("›");
         let title = div().text_color(theme::TEXT).text_size(px(14.)).child(name);
         let chip = div()
             .bg(theme::ACCENT_WASH)
@@ -281,10 +320,16 @@ impl GpuiApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(surface) = self.processor.model.surfaces().next() else {
-            return div().text_color(theme::SUBTEXT1).child("No surface loaded.").into_any_element();
+            return div()
+                .text_color(theme::SUBTEXT1)
+                .child("No surface loaded.")
+                .into_any_element();
         };
         if !surface.components.borrow().contains(root_id) {
-            return div().text_color(theme::SUBTEXT1).child("No root component").into_any_element();
+            return div()
+                .text_color(theme::SUBTEXT1)
+                .child("No root component")
+                .into_any_element();
         }
 
         let data_model = surface.data_model.borrow();
@@ -357,7 +402,9 @@ impl GpuiApp {
 
         // ── Panel chrome ───────────────────────────────────────────────────
         let close_id = gpui::SharedString::from(format!("modal-close-{modal_id}"));
-        let close = Button::new(close_id).ghost().label("✕")
+        let close = Button::new(close_id)
+            .ghost()
+            .label("✕")
             .on_click(cx.listener({
                 let mid = modal_id.to_string();
                 move |this, _: &ClickEvent, _window, cx| {
@@ -368,10 +415,19 @@ impl GpuiApp {
         let title_row = h_flex()
             .w_full()
             .items_center()
-            .child(div().text_color(theme::TEXT).text_size(px(14.)).child(title))
+            .child(
+                div()
+                    .text_color(theme::TEXT)
+                    .text_size(px(14.))
+                    .child(title),
+            )
             .child(div().flex_1())
             .child(close);
-        let panel_body = v_flex().gap_3p5().w_full().child(title_row).child(content_tree);
+        let panel_body = v_flex()
+            .gap_3p5()
+            .w_full()
+            .child(title_row)
+            .child(content_tree);
         let panel = div()
             .bg(theme::MANTLE)
             .border_1()
