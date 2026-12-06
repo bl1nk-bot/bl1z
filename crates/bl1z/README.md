@@ -1,28 +1,31 @@
 # bl1z
 
-`bl1z` is the formula engine and CLI package in the repository's four-crate Cargo workspace. It provides tokenization, parsing, AST evaluation, formula values, contexts, built-in functions, optimization, caching, diagnostics, serialization, and the plugin system.
+`bl1z` คือเอนจินสำหรับ tokenize, parse และ evaluate สูตรคณิตศาสตร์/ตรรกะใน Rust พร้อม AST, span diagnostics, context, built-in functions, function registry, optimizer, cache และ CLI
 
-## Use as a library
-
-Add the published package to your application:
+## ใช้เป็น library
 
 ```toml
 [dependencies]
 bl1z = "0.2.16"
 ```
 
-For a local workspace dependency:
+API หลักคือ `tokenize`, `parse`, `evaluate`, `Context`, `FunctionRegistry`, `Value` และ `bl1z::builtins`:
 
-```toml
-[dependencies]
-bl1z = { path = "../bl1z" }
+```rust
+use bl1z::{evaluate, parse, tokenize, Context, FunctionRegistry, Value};
+use bl1z::builtins;
+
+let tokens = tokenize("1 + 2 * 3").unwrap();
+let ast = parse(&tokens).unwrap();
+let mut registry = FunctionRegistry::new();
+builtins::register_all(&mut registry);
+let value = evaluate(&ast, &Context::new(), &registry).unwrap();
+assert_eq!(value, Value::Number(7.0));
 ```
 
-The public library API includes `tokenize`, `parse`, `evaluate`, `Context`, `FunctionRegistry`, and `Value`.
+feature เริ่มต้นคือ `serialization` ซึ่งเปิด serde/JSON และ binary/CLI ที่ต้องใช้ serialization; ปิดได้ด้วย `default-features = false` หากต้องการ core ที่เล็กลง
 
 ## CLI
-
-From the repository root:
 
 ```bash
 cargo run -p bl1z -- --help
@@ -31,36 +34,15 @@ cargo run -p bl1z -- repl
 cargo run -p bl1z -- functions
 ```
 
-Install the binary into Cargo's bin directory with:
-
-```bash
-./scripts/install.sh
-# or
-cargo install --path crates/bl1z --root "$HOME/.cargo" --force
-```
-
-## Package-specific development commands
+## ตรวจสอบและ benchmark
 
 ```bash
 cargo check -p bl1z --all-targets
 cargo test -p bl1z
 cargo test -p bl1z --doc
-cargo run -p bl1z --example basic
-cargo run -p bl1z --example advanced
 cargo bench -p bl1z
 ```
 
-The workspace-wide quality gate covers all four packages:
+## ขอบเขตความรับผิดชอบ
 
-```bash
-just verify
-```
-
-## Workspace ownership
-
-- `bl1z` owns formula parsing and evaluation, including the built-in registry and formula cache.
-- `base-rs` owns typed Base/Dataview values and exposes a `base_rs::formula` facade.
-- `base-view` owns filesystem-backed views and its editor adapter.
-- `markdown-editor` owns in-memory egui editing state.
-
-See [`../../docs/bl1z-integration.md`](../../docs/bl1z-integration.md) and [`../../docs/function-ownership.md`](../../docs/function-ownership.md) for the integration boundary.
+`bl1z` เป็นเจ้าของ lexer, parser, evaluator, built-ins, diagnostics และ formula cache ส่วน `base-rs` เป็น facade/domain layer และ `base-view` เป็น parser/dataset layer ของ Obsidian Bases
