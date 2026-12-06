@@ -42,6 +42,8 @@ pub fn bind(cx: &mut App, settings: &Settings) {
 }
 
 fn binding_for(keystroke: &str, action: &str, context: Option<&str>) -> Option<KeyBinding> {
+    // shortcut: GPUI 0.3 ต้องใช้ &'static str — รั่วสตริงต่อ binding (มีไม่กี่ตัว, อายุเท่าโปรเซส)
+    let keystroke: &'static str = Box::leak(keystroke.to_owned().into_boxed_str());
     if Keystroke::parse(keystroke).is_err() {
         return None;
     }

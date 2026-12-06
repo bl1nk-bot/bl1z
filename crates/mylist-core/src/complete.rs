@@ -120,11 +120,11 @@ impl CompletionEngine {
             .collect();
 
         out.sort_by(|a, b| {
-            (*a).name
-                .cmp(&(*b).name)
+            a.name
+                .cmp(&b.name)
                 .then_with(|| kind_rank(a.kind).cmp(&kind_rank(b.kind)))
         });
-        out.dedup_by(|a, b| (*a).name == (*b).name);
+        out.dedup_by(|a, b| a.name == b.name);
         out
     }
 }

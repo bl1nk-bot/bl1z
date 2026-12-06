@@ -42,15 +42,13 @@ mod gui {
     use crate::editor::EditorView;
     use gpui::component::Root;
     use gpui::prelude::*;
-    use gpui::{
-        px, size, Application, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions,
-    };
+    use gpui::{px, size, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions};
 
     pub fn run() {
         let settings = crate::settings::Settings::load();
         let locale = settings.locale.clone();
 
-        Application::new()
+        gpui::application()
             .with_assets(assets::AppAssets)
             .run(move |cx| {
                 // ธีมทั้งหมดมาจาก JSON ตาม settings.theme; ภาษาตาม settings.locale
@@ -62,7 +60,7 @@ mod gui {
                 let title = i18n.t("app.window_title").to_string();
 
                 let window_options = WindowOptions {
-                    window_bounds: Some(WindowBounds::centered(size(px(900.), px(640.)), cx)),
+                    window_bounds: Some(WindowBounds::centered(None, size(px(900.), px(640.)), cx)),
                     titlebar: Some(TitlebarOptions {
                         title: Some(title.into()),
                         appears_transparent: true,

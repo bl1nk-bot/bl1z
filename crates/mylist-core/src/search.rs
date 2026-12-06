@@ -70,7 +70,7 @@ pub fn search<'a>(dataset: &'a Dataset, query: &str, limit: usize) -> Vec<Search
         }
     }
 
-    hits.sort_by(|a, b| b.score.cmp(&a.score));
+    hits.sort_by_key(|hit| std::cmp::Reverse(hit.score));
     hits.truncate(limit);
     hits
 }

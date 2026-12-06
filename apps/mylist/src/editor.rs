@@ -7,7 +7,7 @@ use crate::actions::{
 };
 use crate::settings::Settings;
 use crate::{autocomplete, icons, theme, themes};
-use gpui::component::input::{Input, InputEvent, InputState, Position};
+use gpui::component::input::{Input, InputEvent, InputState, Position, Textarea, TextareaState};
 use gpui::component::ActiveTheme;
 use gpui::prelude::*;
 use gpui::{
@@ -28,7 +28,7 @@ struct SearchRow {
 }
 
 pub struct EditorView {
-    editor: Entity<InputState>,
+    editor: Entity<TextareaState>,
     engine: CompletionEngine,
     suggest: Vec<Symbol>,
     open: bool,
@@ -49,16 +49,12 @@ pub struct EditorView {
 impl EditorView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>, settings: Settings) -> Self {
         let editor = cx.new(|cx| {
-            InputState::new(window, cx)
-                .multi_line(true)
+            TextareaState::new(window, cx)
                 .placeholder("Start typing…")
                 .default_value("# Welcome to Mylist\n\nType here. Ctrl+Z to undo.")
         });
-        let search_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .multi_line(false)
-                .placeholder("Search documents…")
-        });
+        let search_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Search documents…"));
 
         let engine = CompletionEngine::new(autocomplete::default_symbols());
         let sub = cx.subscribe(&editor, |this, _input, event: &InputEvent, cx| {
@@ -198,7 +194,7 @@ impl EditorView {
 
     /// บรรทัดปัจจุบัน (0-based)
     fn current_line(&self, cx: &Context<Self>) -> u32 {
-        self.editor.read(cx).cursor_position().line as u32
+        self.editor.read(cx).cursor_position().line
     }
 
     /// ย้าย cursor ไปต้นบรรทัด `line`
@@ -468,7 +464,7 @@ impl Render for EditorView {
             .flex_1()
             .relative()
             .p(px(theme::SPACE_MD))
-            .child(Input::new(&self.editor).h_full());
+            .child(Textarea::new(&self.editor).h_full());
         if self.open {
             editor_area = editor_area.child(popup);
         }

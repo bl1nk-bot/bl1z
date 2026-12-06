@@ -29,7 +29,7 @@ pub struct EditorSettings {
     pub font_size: f32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct KeyBindingSpec {
     pub keystroke: String,
@@ -74,16 +74,6 @@ impl Default for EditorSettings {
         Self {
             autocomplete: true,
             font_size: 14.0,
-        }
-    }
-}
-
-impl Default for KeyBindingSpec {
-    fn default() -> Self {
-        Self {
-            keystroke: String::new(),
-            action: String::new(),
-            context: None,
         }
     }
 }
