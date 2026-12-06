@@ -146,3 +146,8 @@ fn bracket_reference_reads_property_with_space() {
 fn unknown_bracket_reference_is_null() {
     assert!(!eval_bool(r#"note["absent"] == "x""#, &row()).unwrap());
 }
+
+#[test]
+fn bare_bracket_array_literal_is_not_rewritten_as_a_property() {
+    assert!(eval_bool(r#"len(["x"]) == 1"#, &row()).unwrap());
+}

@@ -304,7 +304,7 @@ impl EditorView {
                 return;
             }
         };
-        let mut table = match base_view::dataset::load(&root, &files, &view.order) {
+        let table = match base_view::dataset::load(&root, &files, &view.order) {
             Ok(table) => table,
             Err(error) => {
                 self.table_note = Some(format!("โหลด dataset ไม่ได้: {error}"));
@@ -312,28 +312,33 @@ impl EditorView {
             }
         };
 
+        let mut filtered_table = table.clone();
         for filters in [base.filters.as_ref(), view.filters.as_ref()]
             .into_iter()
             .flatten()
         {
-            if let Err(error) = base_view::filter::apply(&mut table, filters) {
+            if let Err(error) = base_view::filter::apply(&mut filtered_table, filters) {
                 // ฟังก์ชันของ Obsidian ที่ยังไม่รองรับ → แสดงข้อมูลทั้งชุดพร้อมบอกเหตุ
                 self.table_note = Some(format!("filter ใช้ไม่ได้ ({error}) — แสดงข้อมูลทั้งชุด"));
-                break;
+                self.table = Some(table);
+                self.table_labels = labels;
+                return;
             }
         }
-        base_view::apply_sort(&mut table, &view.sort);
-        base_view::apply_limit(&mut table, view.limit);
+        base_view::apply_sort(&mut filtered_table, &view.sort);
+        base_view::apply_limit(&mut filtered_table, view.limit);
 
-        self.table = Some(table);
+        self.table = Some(filtered_table);
         self.table_labels = labels;
     }
 
     /// เปิด/ปิด find bar (Ctrl+F)
-    fn toggle_find(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    fn toggle_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.find_open = !self.find_open;
         if self.find_open {
             self.apply_find_query(cx);
+            self.find_input
+                .update(cx, |state, cx| state.focus(window, cx));
         } else {
             self.editor.update(cx, |state, cx| state.close_search(cx));
         }
@@ -368,7 +373,12 @@ impl EditorView {
     }
 
     fn replace_every(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let query = self.find_input.read(cx).value().to_string();
         let replacement = self.find_replacement.read(cx).value().to_string();
+        let current = self.editor.read(cx).value().to_string();
+        if replace_all_text(&current, &query, &replacement).is_none() {
+            return;
+        }
         self.editor.update(cx, |state, cx| {
             state.replace_all_search_matches(&replacement, window, cx)
         });
@@ -633,15 +643,24 @@ impl Render for EditorView {
             .children(search_rows);
 
         let body: AnyElement = if self.table_open {
-            match &self.table {
+            let table_body = match &self.table {
                 Some(table) => crate::table::render(table, &self.table_labels, cx),
                 None => div()
-                    .p(px(theme::SPACE_MD))
                     .text_color(muted_fg)
                     .text_size(px(crate::theme::FONT_UI))
                     .child("ไม่มีตาราง — ตั้ง workspace.table เป็น .base/.csv/.tsv")
                     .into_any_element(),
+            };
+            let mut table_area = div().flex().flex_col().gap(px(theme::SPACE_SM));
+            if let Some(note) = &self.table_note {
+                table_area = table_area.child(
+                    div()
+                        .text_color(muted_fg)
+                        .text_size(px(crate::theme::FONT_UI))
+                        .child(note.clone()),
+                );
             }
+            table_area.child(table_body).into_any_element()
         } else {
             Editor::new(&self.editor).h_full().into_any_element()
         };
@@ -807,6 +826,8 @@ impl Render for EditorView {
             .on_action(cx.listener(|this, _: &ToggleTable, _window, cx| {
                 this.table_open = !this.table_open;
                 if this.table_open {
+                    this.find_open = false;
+                    this.editor.update(cx, |state, cx| state.close_search(cx));
                     this.open = false;
                     this.suggest.clear();
                     this.load_table();
@@ -924,6 +945,13 @@ fn marker_store_path() -> PathBuf {
     Settings::config_dir().join("markers.json")
 }
 
+fn replace_all_text(text: &str, query: &str, replacement: &str) -> Option<String> {
+    if query.is_empty() || !text.contains(query) {
+        return None;
+    }
+    Some(text.replace(query, replacement))
+}
+
 fn load_marker_store() -> MarkerStore {
     std::fs::read_to_string(marker_store_path())
         .ok()
@@ -995,4 +1023,23 @@ fn find_button(
         .child(label)
         .on_click(on_click)
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::replace_all_text;
+
+    #[test]
+    fn replace_all_text_replaces_every_occurrence() {
+        assert_eq!(
+            replace_all_text("foo foo", "foo", "bar"),
+            Some("bar bar".to_owned())
+        );
+    }
+
+    #[test]
+    fn replace_all_text_returns_none_for_empty_query_or_no_match() {
+        assert_eq!(replace_all_text("foo", "", "bar"), None);
+        assert_eq!(replace_all_text("foo", "baz", "bar"), None);
+    }
 }

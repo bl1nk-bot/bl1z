@@ -72,6 +72,7 @@ pub fn render(table: &Table, labels: &[(String, String)], cx: &App) -> AnyElemen
                     let numeric = base_view::property_type::is_numeric_text(&value);
                     let mut el = cell()
                         .bg(row_bg)
+                        .hover(move |style| style.bg(row_hover))
                         .text_color(if empty { muted } else { fg })
                         .border_color(line)
                         .child(SharedString::from(if empty {

@@ -68,6 +68,16 @@ fn csv_rejects_records_with_more_fields_than_the_header() {
 }
 
 #[test]
+fn csv_rejects_duplicate_headers_before_rows_are_loaded() {
+    let dir = tempdir().unwrap();
+    write(dir.path(), "data.csv", "name,name\nAlice,admin\n");
+
+    let error = load_single(&dir.path().join("data.csv")).unwrap_err();
+
+    assert!(error.to_string().contains("duplicate header"));
+}
+
+#[test]
 fn csv_allows_records_with_fewer_fields_than_the_header() {
     let dir = tempdir().unwrap();
     write(dir.path(), "data.csv", "name,status\nAlice\n");

@@ -296,7 +296,7 @@ pub(super) fn render_tabs(
     v_flex()
         .gap_0()
         .child(bar)
-        .child(div().h(px(1.)).w_full().bg(theme::LINE))
+        .child(render_divider())
         .child(panel)
         .into_any_element()
 }
@@ -324,7 +324,12 @@ pub(super) fn render_text(ctx: &ComponentContext, model: &ComponentModel) -> Any
 
 /// Divider — a faint horizontal rule matching the dark palette.
 pub(super) fn render_divider() -> AnyElement {
-    div().h(px(1.)).w_full().bg(theme::LINE).into_any_element()
+    div()
+        .h(px(1.))
+        .w_full()
+        .flex_shrink_0()
+        .bg(theme::LINE)
+        .into_any_element()
 }
 
 /// Icon — maps an icon name to an emoji / unicode glyph (mirrors the TUI/iced

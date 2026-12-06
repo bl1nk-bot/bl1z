@@ -85,7 +85,7 @@ fn rewrite_refs(tokens: &[Token]) -> (Vec<Token>, Vec<(String, String)>) {
 
     let mut i = 0;
     while i < tokens.len() {
-        // อ้างอิงแบบ bracket: `note["cost-usd"]`, `note["due date"]`, `["x"]`
+        // อ้างอิงแบบ bracket ที่มี prefix: `note["cost-usd"]`, `note["due date"]`
         if let Some((end, property)) = bracket_ref(tokens, i) {
             let alias = match refs.iter().find(|(_, name)| name == &property) {
                 Some((alias, _)) => alias.clone(),
@@ -163,7 +163,7 @@ fn is_kind(tokens: &[Token], index: usize, kind: &TokenKind) -> bool {
     tokens.get(index).is_some_and(|token| token.kind == *kind)
 }
 
-/// จับรูปแบบ `ident ["key"]` หรือ `["key"]` → (index ปิด, ชื่อ property)
+/// จับรูปแบบ `ident ["key"]` → (index ปิด, ชื่อ property)
 fn bracket_ref(tokens: &[Token], i: usize) -> Option<(usize, String)> {
     let prefixed = is_kind(tokens, i, &TokenKind::Identifier)
         && is_kind(tokens, i + 1, &TokenKind::LBracket)
@@ -178,13 +178,6 @@ fn bracket_ref(tokens: &[Token], i: usize) -> Option<(usize, String)> {
             format!("{prefix}.{key}")
         };
         return Some((i + 3, property));
-    }
-
-    let bare = is_kind(tokens, i, &TokenKind::LBracket)
-        && is_kind(tokens, i + 1, &TokenKind::String)
-        && is_kind(tokens, i + 2, &TokenKind::RBracket);
-    if bare {
-        return Some((i + 2, unquote(&tokens[i + 1].lexeme)));
     }
 
     None

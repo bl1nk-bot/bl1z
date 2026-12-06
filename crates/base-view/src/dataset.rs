@@ -4,7 +4,7 @@
 //! โดยไม่ผูกกับ GPUI และไม่รู้จัก `.base` schema
 
 use serde_yaml::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -18,6 +18,8 @@ pub enum DatasetError {
     Csv(#[from] csv::Error),
     #[error("CSV record has more fields than headers: expected {expected}, got {actual}")]
     CsvMoreFields { expected: usize, actual: usize },
+    #[error("CSV has duplicate header: {0}")]
+    CsvDuplicateHeader(String),
     #[error("unsupported extension: {0}")]
     UnsupportedExtension(String),
     #[error("dataset path escapes dataset root: {0}")]
@@ -62,7 +64,7 @@ impl Format {
 /// โหลด dataset จากหลายไฟล์แล้วรวมเป็นตารางเดียว
 ///
 /// `order` คือคอลัมน์ที่ต้องการตามลำดับ (จาก `.base` view); คอลัมน์ที่เหลือ
-/// ถูกต่อท้าย. `order` ว่าง = ใช้คอลัมน์ทั้งหมดเรียงตามชื่อ
+/// ถูกต่อท้าย. `order` ว่าง = ใช้คอลัมน์ทั้งหมดตามลำดับที่พบจาก headers/frontmatter
 pub fn load(root: &Path, files: &[PathBuf], order: &[String]) -> Result<Table> {
     let mut rows = Vec::new();
     // คอลัมน์จากไฟล์มาก่อน (เรียงตามลำดับจริง) แล้วค่อยเติมที่เหลือ
@@ -136,7 +138,11 @@ fn resolve_single_within_parent(path: &Path) -> Result<PathBuf> {
     {
         return Err(DatasetError::PathOutsideRoot(path.to_path_buf()));
     }
-    let root = fs::canonicalize(path.parent().unwrap_or(Path::new(".")))?;
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let root = fs::canonicalize(parent)?;
     let canonical = fs::canonicalize(path)?;
     if !canonical.starts_with(root) {
         return Err(DatasetError::PathOutsideRoot(path.to_path_buf()));
@@ -219,6 +225,12 @@ fn load_delimited(path: &Path, label: &str, delimiter: u8) -> Result<(Vec<String
         .flexible(true)
         .from_path(path)?;
     let headers: Vec<String> = reader.headers()?.iter().map(str::to_owned).collect();
+    let mut seen_headers = BTreeSet::new();
+    for header in &headers {
+        if !seen_headers.insert(header) {
+            return Err(DatasetError::CsvDuplicateHeader(header.clone()));
+        }
+    }
 
     let mut rows = Vec::new();
     for (index, record) in reader.records().enumerate() {

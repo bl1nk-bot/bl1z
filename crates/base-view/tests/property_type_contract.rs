@@ -13,6 +13,13 @@ fn numeric_text_detection_ignores_blank_and_supports_signs() {
 }
 
 #[test]
+fn numeric_text_rejects_non_finite_values() {
+    assert!(!base_view::property_type::is_numeric_text("NaN"));
+    assert!(!base_view::property_type::is_numeric_text("inf"));
+    assert!(!base_view::property_type::is_numeric_text("-inf"));
+}
+
+#[test]
 fn infers_scalar_types() {
     assert_eq!(kind("status", &["todo", "done"]), PropertyType::Text);
     assert_eq!(kind("priority", &["1", "2.5"]), PropertyType::Number);

@@ -20,7 +20,10 @@ pub enum PropertyType {
 /// ตัวเลขสำหรับจัดวางในตาราง (ใช้ร่วมกับ renderer)
 pub fn is_numeric_text(value: &str) -> bool {
     let trimmed = value.trim();
-    !trimmed.is_empty() && trimmed.parse::<f64>().is_ok()
+    !trimmed.is_empty()
+        && trimmed
+            .parse::<f64>()
+            .is_ok_and(|number| number.is_finite())
 }
 
 /// อนุมานชนิดจากชื่อคอลัมน์ + ตัวอย่างค่า (ข้ามค่าว่าง)
@@ -75,7 +78,7 @@ pub fn infer_property_type<'a>(
 }
 
 fn looks_like_number(value: &str) -> bool {
-    value.parse::<f64>().is_ok()
+    value.parse::<f64>().is_ok_and(|number| number.is_finite())
 }
 
 fn looks_like_date(value: &str) -> bool {
