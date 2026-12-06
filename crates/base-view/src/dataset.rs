@@ -63,11 +63,11 @@ impl Format {
 
 /// โหลด dataset จากหลายไฟล์แล้วรวมเป็นตารางเดียว
 ///
-/// `order` คือคอลัมน์ที่ต้องการตามลำดับ (จาก `.base` view); คอลัมน์ที่เหลือ
-/// ถูกต่อท้าย. `order` ว่าง = ใช้คอลัมน์ทั้งหมดตามลำดับที่พบจาก headers/frontmatter
+/// `order` คือคอลัมน์ที่ต้องการแสดงตามลำดับ (จาก `.base` view).
+/// `order` ว่าง = ใช้คอลัมน์ทั้งหมดตามลำดับที่พบจาก headers/frontmatter
 pub fn load(root: &Path, files: &[PathBuf], order: &[String]) -> Result<Table> {
     let mut rows = Vec::new();
-    // คอลัมน์จากไฟล์มาก่อน (เรียงตามลำดับจริง) แล้วค่อยเติมที่เหลือ
+    // คอลัมน์จากไฟล์ถูกเก็บตามลำดับที่พบ เพื่อใช้เมื่อ order ว่าง
     let mut discovered: Vec<String> = Vec::new();
 
     let root = fs::canonicalize(root)?;
@@ -154,13 +154,7 @@ fn resolve_order(order: &[String], discovered: &[String]) -> Vec<String> {
     if order.is_empty() {
         return discovered.to_vec();
     }
-    let mut columns = order.to_vec();
-    for column in discovered {
-        if !columns.contains(column) {
-            columns.push(column.clone());
-        }
-    }
-    columns
+    order.to_vec()
 }
 
 /// Markdown: YAML frontmatter เป็น property, เติม `file.*` ให้ด้วย

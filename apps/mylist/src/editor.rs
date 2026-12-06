@@ -250,13 +250,34 @@ impl EditorView {
             self.table_note = Some("ตั้ง workspace.root และ workspace.table ก่อน".to_owned());
             return;
         };
-        if PathBuf::from(&relative).is_absolute() {
-            self.table_note = Some("workspace.table ต้องเป็น path สัมพัทธ์จาก root".to_owned());
+        let relative_path = PathBuf::from(&relative);
+        if relative_path.is_absolute()
+            || relative_path
+                .components()
+                .any(|component| component == std::path::Component::ParentDir)
+        {
+            self.table_note = Some("workspace.table ต้องเป็น path สัมพัทธ์ภายใน root".to_owned());
             return;
         }
 
-        let root = PathBuf::from(root);
-        let path = root.join(&relative);
+        let root = match std::fs::canonicalize(root) {
+            Ok(root) => root,
+            Err(error) => {
+                self.table_note = Some(format!("หา workspace ไม่ได้: {error}"));
+                return;
+            }
+        };
+        let path = match std::fs::canonicalize(root.join(&relative_path)) {
+            Ok(path) if path.starts_with(&root) => path,
+            Ok(_) => {
+                self.table_note = Some("workspace.table อยู่นอก workspace root".to_owned());
+                return;
+            }
+            Err(error) => {
+                self.table_note = Some(format!("หาไฟล์ตารางไม่ได้: {error}"));
+                return;
+            }
+        };
         let is_base = path
             .extension()
             .and_then(|ext| ext.to_str())

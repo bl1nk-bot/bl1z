@@ -106,7 +106,7 @@ fn tsv_uses_tab_delimiter() {
 }
 
 #[test]
-fn order_goes_first_then_discovered_columns() {
+fn configured_order_selects_only_declared_columns() {
     let dir = tempdir().unwrap();
     write(dir.path(), "a.md", "---\nstatus: Todo\nz: 1\n---\n");
     write(dir.path(), "b.md", "---\nstatus: Done\n---\n");
@@ -115,8 +115,7 @@ fn order_goes_first_then_discovered_columns() {
     let order = vec!["file.name".to_owned(), "status".to_owned()];
     let table = load(dir.path(), &files, &order).unwrap();
 
-    assert_eq!(&table.columns[..2], ["file.name", "status"]);
-    assert!(table.columns.contains(&"z".to_owned()));
+    assert_eq!(table.columns, ["file.name", "status"]);
 }
 
 #[test]

@@ -43,3 +43,8 @@ fn infers_container_and_named_types() {
 fn empty_column_is_text() {
     assert_eq!(kind("x", &["", "  "]), PropertyType::Text);
 }
+
+#[test]
+fn non_ascii_text_does_not_panic_date_inference() {
+    assert_eq!(kind("name", &["ชื่อภาษาไทย"]), PropertyType::Text);
+}

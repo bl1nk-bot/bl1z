@@ -58,3 +58,25 @@ fn malformed_filter_structure_is_an_error() {
     assert_eq!(apply(&mut t, &filters), Err(FilterError::Invalid));
     assert_eq!(statuses(&t), ["done"]);
 }
+
+#[test]
+fn validates_short_circuited_unsupported_branch() {
+    let mut t = table(&["done"]);
+    let filters =
+        serde_yaml::from_str(r#"and: [{or: ['true', 'file.hasTag("x")']}, 'true']"#).unwrap();
+    assert!(matches!(
+        apply(&mut t, &filters),
+        Err(FilterError::Unsupported(_))
+    ));
+    assert_eq!(statuses(&t), ["done"]);
+}
+
+#[test]
+fn validates_unsupported_filter_on_empty_table() {
+    let mut t = table(&[]);
+    let filters = serde_yaml::from_str(r#"file.hasTag("x")"#).unwrap();
+    assert!(matches!(
+        apply(&mut t, &filters),
+        Err(FilterError::Unsupported(_))
+    ));
+}

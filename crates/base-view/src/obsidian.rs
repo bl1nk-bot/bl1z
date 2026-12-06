@@ -1,8 +1,9 @@
 //! Obsidian Bases (`.base`) syntax — โหลดตามสเปกจริงของ Obsidian
 //!
 //! top-level: `filters`, `formulas`, `properties`, `summaries`, `views`
-//! แต่ละ view: `type`, `name`, `limit`, `filters`, `groupBy`, `order`, `sort`,
-//! `summaries`. คอลัมน์ของตารางมาจาก `order`; `properties` เก็บแค่ displayName
+//! แต่ละ view: `type`, `name`, `limit`, `filters`, `groupBy`, `groupOrder`,
+//! `order`, `sort`, `summaries`. คอลัมน์ของตารางมาจาก `order`;
+//! `properties` เก็บแค่ displayName
 //!
 //! อ้างอิง: https://obsidian.md/help/bases/syntax
 
@@ -50,6 +51,12 @@ pub struct View {
     pub filters: Option<serde_yaml::Value>,
     #[serde(default, rename = "groupBy", skip_serializing_if = "Option::is_none")]
     pub group_by: Option<GroupBy>,
+    #[serde(
+        default,
+        rename = "groupOrder",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub group_order: Option<Vec<serde_yaml::Value>>,
     /// คอลัมน์/ลำดับ field ที่แสดง — ว่าง = ใช้ค่าเริ่มต้นของ renderer
     #[serde(default)]
     pub order: Vec<String>,
@@ -68,8 +75,6 @@ pub struct GroupBy {
     pub property: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub direction: Option<String>,
-    #[serde(default, rename = "groupOrder", skip_serializing_if = "Vec::is_empty")]
-    pub group_order: Vec<serde_yaml::Value>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

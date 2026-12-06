@@ -110,8 +110,11 @@ fn not_rejects_empty_sequence() {
 }
 
 #[test]
-fn not_rejects_multiple_children() {
+fn not_uses_nor_semantics_for_multiple_children() {
     let filters: Value = serde_yaml::from_str("not: [first, second]").unwrap();
-    let result = matches(&filters, &mut |_| true);
-    assert!(result.is_err());
+    let result = matches(&filters, &mut |expression| expression == "first");
+    assert!(!result.unwrap());
+
+    let result = matches(&filters, &mut |_| false);
+    assert!(result.unwrap());
 }

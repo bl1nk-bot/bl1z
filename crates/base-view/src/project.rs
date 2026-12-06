@@ -6,7 +6,8 @@ use crate::obsidian::Sort;
 use crate::Table;
 use std::cmp::Ordering;
 
-/// เรียงแถวตาม `sort` หลายคีย์ (คีย์แรกเป็นหลัก)
+/// เรียงแถวตาม `sort` หลายคีย์ (คีย์แรกเป็นหลัก) โดยค่าว่างอยู่ท้ายเสมอ
+/// และเปรียบเทียบตัวเลขก่อนข้อความเมื่อทั้งสองค่ามีชนิดเดียวกัน
 pub fn apply_sort(table: &mut Table, sort: &[Sort]) {
     if sort.is_empty() {
         return;
@@ -30,7 +31,7 @@ pub fn apply_sort(table: &mut Table, sort: &[Sort]) {
     });
 }
 
-/// เก็บแถวแรกสุด `limit` แถว
+/// เก็บแถวแรกสุดไม่เกิน `limit` แถว; เมื่อไม่มี limit จะไม่ตัดแถว
 pub fn apply_limit(table: &mut Table, limit: Option<usize>) {
     if let Some(limit) = limit {
         table.rows.truncate(limit);

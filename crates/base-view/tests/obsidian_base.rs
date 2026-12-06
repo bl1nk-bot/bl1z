@@ -54,6 +54,13 @@ fn parses_the_official_example_shape() {
 }
 
 #[test]
+fn parses_group_order_at_view_level() {
+    let yaml = "views:\n  - type: table\n    name: T\n    groupBy:\n      property: status\n    groupOrder: [Todo, Done]\n";
+    let base = BaseFile::parse(yaml).unwrap();
+    assert_eq!(base.views[0].group_order.as_ref().unwrap().len(), 2);
+}
+
+#[test]
 fn columns_follow_order_and_use_display_names() {
     let base = BaseFile::parse(SAMPLE).unwrap();
     let columns = base.columns(&base.views[0]);

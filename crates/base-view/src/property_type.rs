@@ -87,7 +87,7 @@ fn looks_like_date(value: &str) -> bool {
     if bytes.len() < 10 {
         return false;
     }
-    let digits = |range: std::ops::Range<usize>| value[range].chars().all(|c| c.is_ascii_digit());
+    let digits = |range: std::ops::Range<usize>| bytes[range].iter().all(u8::is_ascii_digit);
     digits(0..4)
         && matches!(bytes[4], b'-' | b'/')
         && digits(5..7)

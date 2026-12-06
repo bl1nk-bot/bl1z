@@ -1,7 +1,7 @@
 //! token ระยะ/มุมโค้ง/ขนาดตัวอักษรของ chrome
 //!
 //! สีทั้งหมดมาจาก `Theme` ที่โหลดจาก JSON (settings.theme) ไม่มี palette
-//! hardcode ในแอปแล้ว — ที่นี่เก็บเฉพาะ spacing/radius
+//! hardcode ในแอปแล้ว — ที่นี่เก็บ spacing/radius และ typography tokens
 #![allow(dead_code)]
 
 /// ตัวอักษร UI (chrome/label) — ไม่ใช่เนื้อหา

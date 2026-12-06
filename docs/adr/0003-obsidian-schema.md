@@ -1,4 +1,4 @@
-# ADR 0002 — `.base` ใช้สคีมาของ Obsidian ตามต้นฉบับ
+# ADR 0003 — `.base` ใช้สคีมาของ Obsidian ตามต้นฉบับ
 
 ## สถานะ
 Accepted (2026-12-06)
@@ -32,8 +32,9 @@ Accepted (2026-12-06)
 4. สคีมา legacy (`schemas/mylist-*.schema.json`, `docs/specs/SPEC-view-base-schema.md`,
    `tools/test_mylist_schemas.py`) **ถูกลบออกจาก tree** — ประวัติอยู่ใน git;
    ไม่เก็บโมเดลเก่าไว้ให้สับสน
-5. Semantics ที่รันได้เป็น subset ก่อน (table, `order`, `sort`, `groupBy`,
-   `limit`; filter/formula ที่ map ลง `bl1z` ได้) — ตัวที่ยังไม่รองรับ
+5. Semantics ที่รันได้เป็น subset ก่อน (table, `order`, `sort`, `limit`;
+   `groupBy` เป็น schema ที่ parse ได้แต่ deferred ใน renderer; filter/formula
+   ที่ map ลง `bl1z` ได้) — ตัวที่ยังไม่รองรับ
    ต้องรายงานว่า unsupported ไม่เดาเงียบ ๆ
 
 ## ผลที่ตามมา

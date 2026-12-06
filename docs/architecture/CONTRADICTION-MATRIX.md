@@ -57,4 +57,4 @@
 
 ## Canonical document map
 
-เอกสารที่ใช้ตัดสินใจปัจจุบันคือ `docs/adr/0001-document-property-query-view.md`, `docs/adr/0002-schema-authority.md`, `docs/specs/mylist-capability-map.md`, `docs/specs/SPEC-document-store.md`, `docs/specs/SPEC-property-system.md`, `docs/specs/SPEC-query-engine.md` (สคีมา `.base` ตาม Obsidian Bases แทน `SPEC-view-base-schema.md` ที่ถูกลบ). `docs/PRD.md` กับ `docs/achives/SPEC_V1.md` เป็นเอกสารอ้างอิงของ formula runtime ไม่ใช่ Mylist workspace spec
+เอกสารที่ใช้ตัดสินใจปัจจุบันคือ `docs/adr/0001-document-property-query-view.md`, `docs/adr/0002-schema-authority.md`, `docs/adr/0003-obsidian-schema.md`, `docs/specs/mylist-capability-map.md`, `docs/specs/SPEC-document-store.md`, `docs/specs/SPEC-property-system.md`, `docs/specs/SPEC-query-engine.md` (สคีมา `.base` ตาม Obsidian Bases แทน `SPEC-view-base-schema.md` ที่ถูกลบ). `docs/PRD.md` กับ `docs/achives/SPEC_V1.md` เป็นเอกสารอ้างอิงของ formula runtime ไม่ใช่ Mylist workspace spec
