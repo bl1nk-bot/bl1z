@@ -1,0 +1,99 @@
+//! ชนิดของ property ที่อนุมานจากค่าจริงในคอลัมน์
+//!
+//! `.base` ของ Obsidian ไม่เก็บ type ไว้ (ยกเว้นสูตรที่ขึ้นต้น `formula.`)
+//! จึงอนุมานจากตัวอย่างค่า: วันที่, ตัวเลข, ลิงก์, อีเมล, list, multi_select
+
+/// ชนิด property ที่ตารางใช้เลือกไอคอน/การจัดวาง
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PropertyType {
+    Text,
+    Number,
+    Date,
+    List,
+    MultiSelect,
+    Formula,
+    File,
+    Link,
+    Email,
+}
+
+/// อนุมานชนิดจากชื่อคอลัมน์ + ตัวอย่างค่า (ข้ามค่าว่าง)
+pub fn infer_property_type<'a>(
+    column: &str,
+    values: impl Iterator<Item = &'a str>,
+) -> PropertyType {
+    let lowered = column.to_ascii_lowercase();
+    if lowered.starts_with("formula.") {
+        return PropertyType::Formula;
+    }
+    if lowered.starts_with("file.") {
+        return PropertyType::File;
+    }
+
+    let samples: Vec<&str> = values
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .take(20)
+        .collect();
+    if samples.is_empty() {
+        return PropertyType::Text;
+    }
+
+    if samples.iter().all(|value| looks_like_email(value)) {
+        return PropertyType::Email;
+    }
+    if samples.iter().all(|value| looks_like_url(value)) {
+        return PropertyType::Link;
+    }
+    if samples.iter().all(|value| looks_like_date(value)) {
+        return PropertyType::Date;
+    }
+    if samples.iter().all(|value| looks_like_number(value)) {
+        return PropertyType::Number;
+    }
+
+    let has_commas = samples
+        .iter()
+        .any(|value| value.contains(',') || value.contains(';'));
+    if has_commas {
+        return PropertyType::MultiSelect;
+    }
+    let multiline_list = samples
+        .iter()
+        .any(|value| value.starts_with("- ") || value.contains("\n- "));
+    if multiline_list {
+        return PropertyType::List;
+    }
+
+    PropertyType::Text
+}
+
+fn looks_like_number(value: &str) -> bool {
+    value.parse::<f64>().is_ok() && !value.starts_with('+')
+}
+
+fn looks_like_date(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    // YYYY-MM-DD หรือ YYYY/MM/DD (รวม datetime ที่ต่อท้าย)
+    if bytes.len() < 10 {
+        return false;
+    }
+    let digits = |range: std::ops::Range<usize>| value[range].chars().all(|c| c.is_ascii_digit());
+    digits(0..4)
+        && matches!(bytes[4], b'-' | b'/')
+        && digits(5..7)
+        && matches!(bytes[7], b'-' | b'/')
+        && digits(8..10)
+}
+
+fn looks_like_url(value: &str) -> bool {
+    let lower = value.to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("www.")
+}
+
+fn looks_like_email(value: &str) -> bool {
+    let Some((local, domain)) = value.split_once('@') else {
+        return false;
+    };
+    !local.is_empty() && domain.contains('.') && !domain.starts_with('.') && !domain.ends_with('.')
+}

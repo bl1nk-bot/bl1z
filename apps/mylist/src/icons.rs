@@ -39,6 +39,14 @@ pub enum AppIcon {
     User,
     /// ปักดาว / รายการโปรด
     Star,
+    /// ชนิด property
+    TextProperty,
+    ListProperty,
+    NumberProperty,
+    FormulaProperty,
+    MultiSelectProperty,
+    LinkProperty,
+    MailProperty,
 }
 
 /// รูปแบบภาพของ Fluent
@@ -87,6 +95,13 @@ impl AppIcon {
         AppIcon::Book,
         AppIcon::User,
         AppIcon::Star,
+        AppIcon::TextProperty,
+        AppIcon::ListProperty,
+        AppIcon::NumberProperty,
+        AppIcon::FormulaProperty,
+        AppIcon::MultiSelectProperty,
+        AppIcon::LinkProperty,
+        AppIcon::MailProperty,
     ];
 
     /// ชื่อไฟล์ Fluent พื้นฐาน (ไม่รวมขนาด/รูปแบบ)
@@ -117,6 +132,13 @@ impl AppIcon {
             AppIcon::Book => "book",
             AppIcon::User => "person",
             AppIcon::Star => "star",
+            AppIcon::TextProperty => "text_description",
+            AppIcon::ListProperty => "list",
+            AppIcon::NumberProperty => "number_symbol",
+            AppIcon::FormulaProperty => "math_formula",
+            AppIcon::MultiSelectProperty => "tag_multiple",
+            AppIcon::LinkProperty => "link",
+            AppIcon::MailProperty => "mail",
         }
     }
 

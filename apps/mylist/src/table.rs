@@ -3,7 +3,7 @@
 //! ทุกสีมาจากธีม: `tokens.table_head`, `tokens.table`, `table_row_border`,
 //! `foreground`, `muted_foreground` — ไม่มีสี hardcode
 
-use base_view::Table;
+use base_view::{infer_property_type, PropertyType, Table};
 use gpui::component::ActiveTheme;
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, App, SharedString};
@@ -31,10 +31,24 @@ pub fn render(table: &Table, labels: &[(String, String)], cx: &App) -> AnyElemen
                 .find(|(key, _)| key == column)
                 .map(|(_, label)| label.clone())
                 .unwrap_or_else(|| column.clone());
+            let kind = infer_property_type(
+                column,
+                table
+                    .rows
+                    .iter()
+                    .filter_map(|row| row.cells.get(column))
+                    .map(String::as_str),
+            );
             cell()
                 .bg(head_bg)
                 .text_color(fg)
+                .gap(px(6.))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
+                .child(
+                    crate::icons::in_app(icon_for(kind))
+                        .size(px(12.))
+                        .text_color(muted),
+                )
                 .child(SharedString::from(label))
                 .border_color(line)
                 .into_any_element()
@@ -103,6 +117,22 @@ pub fn render(table: &Table, labels: &[(String, String)], cx: &App) -> AnyElemen
         )
         .children(rows)
         .into_any_element()
+}
+
+/// ไอคอนประจำชนิด property
+fn icon_for(kind: PropertyType) -> crate::icons::AppIcon {
+    use crate::icons::AppIcon;
+    match kind {
+        PropertyType::Text => AppIcon::TextProperty,
+        PropertyType::Number => AppIcon::NumberProperty,
+        PropertyType::Date => AppIcon::Calendar,
+        PropertyType::List => AppIcon::ListProperty,
+        PropertyType::MultiSelect => AppIcon::MultiSelectProperty,
+        PropertyType::Formula => AppIcon::FormulaProperty,
+        PropertyType::File => AppIcon::Document,
+        PropertyType::Link => AppIcon::LinkProperty,
+        PropertyType::Email => AppIcon::MailProperty,
+    }
 }
 
 fn cell() -> gpui::Div {

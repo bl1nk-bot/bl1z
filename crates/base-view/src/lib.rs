@@ -5,7 +5,9 @@
 
 pub mod dataset;
 pub mod obsidian;
+pub mod property_type;
 
 pub use dataset::{Format, Row, Table};
+pub use property_type::{infer_property_type, PropertyType};
 
 pub use obsidian::{BaseFile, GroupBy, PropertyConfig, Sort, View};
