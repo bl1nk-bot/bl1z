@@ -2,10 +2,10 @@
 //!
 //! เก็บเฉพาะเลขบรรทัด (0-based) — ไม่ผูก UI; navigation วนรอบ
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum MarkerKind {
     /// bookmark ถาวร
     Bookmark,
@@ -13,7 +13,7 @@ pub enum MarkerKind {
     Breakpoint,
 }
 
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Markers {
     bookmarks: BTreeSet<u32>,
     breakpoints: BTreeSet<u32>,
@@ -74,5 +74,33 @@ impl Markers {
             MarkerKind::Bookmark => &mut self.bookmarks,
             MarkerKind::Breakpoint => &mut self.breakpoints,
         }
+    }
+}
+
+/// markers หลายไฟล์ (key = path) พร้อม serialize เป็น JSON
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
+pub struct MarkerStore {
+    files: BTreeMap<String, Markers>,
+}
+
+impl MarkerStore {
+    pub fn get(&self, path: &str) -> Option<&Markers> {
+        self.files.get(path)
+    }
+
+    pub fn set(&mut self, path: impl Into<String>, markers: Markers) {
+        self.files.insert(path.into(), markers);
+    }
+
+    pub fn remove(&mut self, path: &str) -> Option<Markers> {
+        self.files.remove(path)
+    }
+
+    pub fn to_json(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string_pretty(self)
+    }
+
+    pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
+        serde_json::from_str(json)
     }
 }

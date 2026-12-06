@@ -17,7 +17,7 @@ pub use document_store::{
     RestoreReceipt, SourceSpec,
 };
 pub use i18n::{I18n, I18nError};
-pub use markers::{MarkerKind, Markers};
+pub use markers::{MarkerKind, MarkerStore, Markers};
 pub use migration::{migrate_legacy, LegacyMigration, MigrationError, MigrationReport};
 pub use search::{cosine, hashing_embed, search, SearchHit, VectorIndex};
 

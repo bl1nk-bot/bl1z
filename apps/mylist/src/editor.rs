@@ -17,7 +17,7 @@ use gpui_component::ActiveTheme;
 use mylist_core::complete::{
     cycle_index, token_prefix, word_candidates, CompletionEngine, Symbol, SymbolKind,
 };
-use mylist_core::{DocumentStore, MarkerKind, Markers, SourceSpec};
+use mylist_core::{DocumentStore, MarkerKind, MarkerStore, Markers, SourceSpec};
 use std::path::PathBuf;
 
 #[derive(Clone)]
@@ -39,6 +39,8 @@ pub struct EditorView {
     search_input: Entity<InputState>,
     search_results: Vec<SearchRow>,
     markers: Markers,
+    marker_store: MarkerStore,
+    current_path: Option<String>,
     settings: Settings,
     _sub: Subscription,
     _search_sub: Subscription,
@@ -82,6 +84,8 @@ impl EditorView {
             search_input,
             search_results: Vec::new(),
             markers: Markers::default(),
+            marker_store: load_marker_store(),
+            current_path: None,
             settings,
             _sub: sub,
             _search_sub: search_sub,
@@ -178,6 +182,20 @@ impl EditorView {
         });
     }
 
+    /// บันทึก markers ของไฟล์ปัจจุบันลง store + ไฟล์
+    fn persist_markers(&mut self) {
+        if let Some(key) = &self.current_path {
+            self.marker_store.set(key.clone(), self.markers.clone());
+        }
+        if let Ok(json) = self.marker_store.to_json() {
+            let path = marker_store_path();
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = std::fs::write(path, json);
+        }
+    }
+
     /// บรรทัดปัจจุบัน (0-based)
     fn current_line(&self, cx: &Context<Self>) -> u32 {
         self.editor.read(cx).cursor_position().line as u32
@@ -229,6 +247,7 @@ impl EditorView {
             return;
         };
         let store = DocumentStore::new(root);
+        self.persist_markers();
         if let Ok(document) = store.read(&row.path) {
             let body = document.body;
             self.editor.update(cx, |state, cx| {
@@ -236,6 +255,9 @@ impl EditorView {
                 state.set_cursor_position(Position::new(0, 0), window, cx);
             });
         }
+        let key = row.path.to_string_lossy().to_string();
+        self.markers = self.marker_store.get(&key).cloned().unwrap_or_default();
+        self.current_path = Some(key);
         self.search_open = false;
         self.search_results.clear();
         cx.notify();
@@ -606,11 +628,13 @@ impl Render for EditorView {
             .on_action(cx.listener(|this, _: &ToggleBookmark, _window, cx| {
                 let line = this.current_line(cx);
                 this.markers.toggle(MarkerKind::Bookmark, line);
+                this.persist_markers();
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ToggleBreakpoint, _window, cx| {
                 let line = this.current_line(cx);
                 this.markers.toggle(MarkerKind::Breakpoint, line);
+                this.persist_markers();
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &NextBookmark, window, cx| {
@@ -659,6 +683,17 @@ impl Render for EditorView {
             )
             .child(main_col)
     }
+}
+
+fn marker_store_path() -> PathBuf {
+    Settings::config_dir().join("markers.json")
+}
+
+fn load_marker_store() -> MarkerStore {
+    std::fs::read_to_string(marker_store_path())
+        .ok()
+        .and_then(|json| MarkerStore::from_json(&json).ok())
+        .unwrap_or_default()
 }
 
 fn mark_row(
