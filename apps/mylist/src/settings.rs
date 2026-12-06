@@ -41,6 +41,8 @@ pub struct KeyBindingSpec {
 #[serde(default)]
 pub struct WorkspaceSettings {
     pub restore: bool,
+    /// โฟลเดอร์ vault ที่ Search ใช้อ่าน (relative/absolute); None = ปิด search
+    pub root: Option<String>,
 }
 
 impl Default for Settings {
@@ -88,7 +90,10 @@ impl Default for KeyBindingSpec {
 
 impl Default for WorkspaceSettings {
     fn default() -> Self {
-        Self { restore: true }
+        Self {
+            restore: true,
+            root: None,
+        }
     }
 }
 

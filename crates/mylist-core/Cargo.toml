@@ -9,6 +9,7 @@ description = "Reusable document workspace domain and query contracts for mylist
 serde_json = "1"
 serde_yaml = "0.9"
 bl1z = { path = "../bl1z" }
+nucleo-matcher = "0.3"
 
 [lib]
 path = "src/lib.rs"

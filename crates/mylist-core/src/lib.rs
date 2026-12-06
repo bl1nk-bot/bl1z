@@ -7,6 +7,7 @@ pub mod complete;
 mod document_store;
 pub mod i18n;
 mod migration;
+pub mod search;
 pub mod symbols;
 
 pub use complete::{CompletionEngine, Symbol, SymbolKind};
@@ -16,6 +17,7 @@ pub use document_store::{
 };
 pub use i18n::{I18n, I18nError};
 pub use migration::{migrate_legacy, LegacyMigration, MigrationError, MigrationReport};
+pub use search::{cosine, hashing_embed, search, SearchHit, VectorIndex};
 
 /// ชื่อ package คงที่ ใช้ใน smoke check ของ workspace
 pub const PACKAGE_NAME: &str = "mylist-core";

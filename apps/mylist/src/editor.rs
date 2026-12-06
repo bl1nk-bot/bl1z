@@ -1,7 +1,5 @@
-//! หน้าตา editor ของแอป (GPUI): sidebar + header + editor + autocomplete + theme picker
-//!
-//! สีอ่านจาก `Theme` (ธีม JSON ตาม settings). ช่องเขียนใช้ `InputState`.
-//! autocomplete ใช้ symbol จริงจาก `bl1z`; theme picker เลือกจากธีมที่ฝังมา
+//! หน้าตา editor ของแอป (GPUI): sidebar + header + editor + autocomplete
+//! + theme picker + document search (fuzzy/literal จาก mylist-core)
 
 use crate::actions::{AcceptCompletion, ToggleStar};
 use crate::settings::Settings;
@@ -14,6 +12,15 @@ use gpui::{
 use gpui_component::input::{Input, InputEvent, InputState, Position};
 use gpui_component::ActiveTheme;
 use mylist_core::complete::{token_prefix, CompletionEngine, Symbol, SymbolKind};
+use mylist_core::{DocumentStore, SourceSpec};
+use std::path::PathBuf;
+
+#[derive(Clone)]
+struct SearchRow {
+    path: PathBuf,
+    filename: String,
+    snippet: String,
+}
 
 pub struct EditorView {
     editor: Entity<InputState>,
@@ -22,8 +29,12 @@ pub struct EditorView {
     open: bool,
     starred: bool,
     theme_open: bool,
+    search_open: bool,
+    search_input: Entity<InputState>,
+    search_results: Vec<SearchRow>,
     settings: Settings,
     _sub: Subscription,
+    _search_sub: Subscription,
 }
 
 impl EditorView {
@@ -34,11 +45,21 @@ impl EditorView {
                 .placeholder("Start typing…")
                 .default_value("# Welcome to Mylist\n\nType here. Ctrl+Z to undo.")
         });
+        let search_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .multi_line(false)
+                .placeholder("Search documents…")
+        });
 
         let engine = CompletionEngine::new(autocomplete::default_symbols());
         let sub = cx.subscribe(&editor, |this, _input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 this.refresh(cx);
+            }
+        });
+        let search_sub = cx.subscribe(&search_input, |this, _input, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.run_search(cx);
             }
         });
 
@@ -49,12 +70,16 @@ impl EditorView {
             open: false,
             starred: false,
             theme_open: false,
+            search_open: false,
+            search_input,
+            search_results: Vec::new(),
             settings,
             _sub: sub,
+            _search_sub: search_sub,
         }
     }
 
-    /// คำนวณ candidate จากข้อความ + cursor (cursor เป็น byte offset → แปลงเป็น char)
+    /// คำนวณ candidate จากข้อความ + cursor (byte offset → char index)
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let (text, cursor) = {
             let input = self.editor.read(cx);
@@ -72,7 +97,6 @@ impl EditorView {
         cx.notify();
     }
 
-    /// แทน prefix ก่อน cursor ด้วยชื่อ symbol
     fn accept(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(symbol) = self.suggest.get(index).cloned() else {
             return;
@@ -122,9 +146,51 @@ impl EditorView {
         self.theme_open = false;
         cx.notify();
     }
+
+    /// ค้นเอกสารใน vault (settings.workspace.root) ด้วย fuzzy + literal
+    fn run_search(&mut self, cx: &mut Context<Self>) {
+        let query = self.search_input.read(cx).value().to_string();
+        self.search_results.clear();
+
+        if !query.trim().is_empty() {
+            if let Some(root) = self.settings.workspace.root.clone() {
+                let store = DocumentStore::new(root);
+                if let Ok(dataset) = store.list(&SourceSpec::Vault) {
+                    for hit in mylist_core::search(&dataset, &query, 20) {
+                        self.search_results.push(SearchRow {
+                            path: hit.document.path.clone(),
+                            filename: hit.document.filename.clone(),
+                            snippet: hit.snippet,
+                        });
+                    }
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    fn open_result(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(row) = self.search_results.get(index).cloned() else {
+            return;
+        };
+        let Some(root) = self.settings.workspace.root.clone() else {
+            return;
+        };
+        let store = DocumentStore::new(root);
+        if let Ok(document) = store.read(&row.path) {
+            let body = document.body;
+            self.editor.update(cx, |state, cx| {
+                state.set_value(body, window, cx);
+                state.set_cursor_position(Position::new(0, 0), window, cx);
+            });
+        }
+        self.search_open = false;
+        self.search_results.clear();
+        cx.notify();
+    }
 }
 
-/// แปลง byte offset → lsp Position (line/character) สำหรับ `set_cursor_position`
+/// แปลง byte offset → lsp Position (line/character)
 fn position_at(text: &str, byte: usize) -> Position {
     let head = &text[..byte.min(text.len())];
     let line = head.matches('\n').count() as u32;
@@ -157,7 +223,7 @@ impl Render for EditorView {
         };
         let star_color = if starred { accent } else { muted_fg };
 
-        // รายการ autocomplete (สูงสุด 8 แถว)
+        // autocomplete
         let rows: Vec<AnyElement> = self
             .suggest
             .iter()
@@ -204,7 +270,7 @@ impl Render for EditorView {
             .gap(px(1.))
             .children(rows);
 
-        // theme picker: รายชื่อธีมทั้งหมด (chip)
+        // theme picker
         let current_theme = self.settings.theme.clone();
         let theme_rows: Vec<AnyElement> = themes::names()
             .into_iter()
@@ -222,7 +288,6 @@ impl Render for EditorView {
                     .child(name)
                     .on_click(cx.listener(move |this, _ev, _window, cx| {
                         this.pick_theme(chosen.clone(), cx);
-                        cx.notify();
                     }))
                     .into_any_element()
             })
@@ -242,6 +307,47 @@ impl Render for EditorView {
             .flex_wrap()
             .gap(px(4.))
             .children(theme_rows);
+
+        // search results
+        let search_rows: Vec<AnyElement> = self
+            .search_results
+            .iter()
+            .take(10)
+            .enumerate()
+            .map(|(index, row)| {
+                let filename = row.filename.clone();
+                let snippet = row.snippet.clone();
+                div()
+                    .id(SharedString::from(format!("sr-{index}")))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .px(px(theme::SPACE_SM))
+                    .py(px(theme::SPACE_XS))
+                    .rounded(px(theme::RADIUS_SM))
+                    .child(div().text_size(px(12.5)).child(filename))
+                    .child(div().text_size(px(11.)).text_color(muted_fg).child(snippet))
+                    .on_click(cx.listener(move |this, _ev, window, cx| {
+                        this.open_result(index, window, cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+
+        let search_panel = div()
+            .mx(px(theme::SPACE_MD))
+            .mb(px(theme::SPACE_SM))
+            .p(px(theme::SPACE_SM))
+            .bg(popover)
+            .text_color(popover_fg)
+            .border_1()
+            .border_color(border)
+            .rounded(px(theme::RADIUS_MD))
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(Input::new(&self.search_input))
+            .children(search_rows);
 
         let mut editor_area = div()
             .flex_1()
@@ -279,6 +385,22 @@ impl Render for EditorView {
                     .flex_row()
                     .items_center()
                     .gap(px(theme::SPACE_SM))
+                    .child(
+                        div()
+                            .id("search-toggle")
+                            .px(px(theme::SPACE_SM))
+                            .py(px(theme::SPACE_XS))
+                            .rounded(px(theme::RADIUS_SM))
+                            .child(
+                                icons::in_app(icons::AppIcon::Search)
+                                    .size(px(16.))
+                                    .text_color(muted_fg),
+                            )
+                            .on_click(cx.listener(|this, _ev, _window, cx| {
+                                this.search_open = !this.search_open;
+                                cx.notify();
+                            })),
+                    )
                     .child(
                         div()
                             .id("theme-toggle")
@@ -330,6 +452,9 @@ impl Render for EditorView {
             );
 
         let mut main_col = div().flex_1().h_full().flex().flex_col().child(header);
+        if self.search_open {
+            main_col = main_col.child(search_panel);
+        }
         if self.theme_open {
             main_col = main_col.child(theme_panel);
         }
@@ -352,7 +477,6 @@ impl Render for EditorView {
                     this.accept(0, window, cx);
                 }
             }))
-            // ---------- sidebar ----------
             .child(
                 div()
                     .w(px(240.))
@@ -377,7 +501,6 @@ impl Render for EditorView {
                     .child(nav_item(icons::AppIcon::Dashboard, "Dashboard", sidebar_fg))
                     .child(nav_item(icons::AppIcon::Star, "Starred", sidebar_fg)),
             )
-            // ---------- main ----------
             .child(main_col)
     }
 }
