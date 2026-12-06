@@ -80,7 +80,7 @@ fn materialize(dir: &PathBuf) {
             continue;
         };
         let bytes = asset.data.to_vec();
-        let changed = std::fs::read(&path).map(|old| old != bytes).unwrap_or(true);
+        let changed = !path.exists();
         if changed {
             let _ = std::fs::write(&path, bytes);
         }

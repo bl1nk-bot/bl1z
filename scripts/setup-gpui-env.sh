@@ -14,7 +14,7 @@ DEBIAN_PKGS=(
   libx11-dev libx11-xcb-dev libxcb1-dev
   libxcb-randr0-dev libxcb-xfixes0-dev libxcb-shape0-dev libxcb-xkb-dev
   libxcb-render0-dev libxcb-shm0-dev libxcb-sync-dev
-  libwayland-dev libgl1-mesa-dev libegl1-mesa-dev libvulkan-dev
+  libwayland-dev libwayland-protocols libgl1-mesa-dev libegl1-mesa-dev libvulkan-dev
   libasound2-dev libssl-dev
 )
 FEDORA_PKGS=(
@@ -46,7 +46,7 @@ detect_distro() {
 
 check_deps() {
   local missing=() pc_missing=() line
-  for cmd in cargo rustc pkg-config; do
+  for cmd in cargo rustc pkg-config cc cmake; do
     command -v "$cmd" >/dev/null 2>&1 || missing+=("$cmd")
   done
   if command -v pkg-config >/dev/null 2>&1; then

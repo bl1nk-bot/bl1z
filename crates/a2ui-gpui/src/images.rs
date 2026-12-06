@@ -35,8 +35,8 @@ pub(crate) fn decode_image(url: &str, bytes: &[u8]) -> Option<Image> {
     Some(Image::from_bytes(format, bytes.to_vec()))
 }
 
-/// Sniff the [`ImageFormat`] from (1) a `data:` URI's mime, (2) the URL's file
-/// extension, (3) the payload's magic bytes. Returns `None` for an unknown
+/// Sniff the [`ImageFormat`] from (1) a `data:` URI's mime, (2) the payload's
+/// magic bytes, (3) the URL's file extension. Returns `None` for an unknown
 /// payload so the caller falls back to the placeholder.
 fn detect_format(url: &str, bytes: &[u8]) -> Option<ImageFormat> {
     if let Some(fmt) = from_data_uri_mime(url) {
@@ -209,5 +209,10 @@ mod tests {
             detect_format("https://x.com/a.png", b"GIF89a"),
             Some(ImageFormat::Gif)
         );
+    }
+
+    #[test]
+    fn http_plaintext_is_rejected() {
+        assert!(resolve_bytes("http://x.com/a.png").is_none());
     }
 }

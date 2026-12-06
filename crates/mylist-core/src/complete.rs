@@ -117,6 +117,10 @@ impl CompletionEngine {
             .symbols
             .iter()
             .filter(|symbol| symbol.name.starts_with(prefix))
+            // ตัว operator ที่พิมพ์ครบแล้วไม่ต้องเด้ง popup ซ้ำ
+            .filter(|symbol| {
+                !(matches!(symbol.kind, SymbolKind::Operator) && symbol.name == prefix)
+            })
             .collect();
 
         out.sort_by(|a, b| {
@@ -129,14 +133,14 @@ impl CompletionEngine {
     }
 }
 
-/// prefix ของ identifier ที่ลงท้ายที่ `cursor` (character index) เป็น slice ของ
-/// `buffer` (ข้อความ)
+/// prefix ของ identifier/operator ที่ลงท้ายที่ `cursor` (character index)
+/// เป็น slice ของ `buffer` (ข้อความ)
 ///
-/// identifier ยึดตาม lexer ของสูตร: Unicode alphanumeric หรือ `_`
-/// (`is_alphanumeric() || '_'`) ตัวระบุภาษาไทยอย่าง `ราคา` จึงเติมได้
-/// คืน `None` เมื่อตัวอักษรหน้าก่อน cursor ไม่ใช่ identifier (prefix ว่าง = ไม่มี
-/// candidate) ไม่มีการ allocate: แปลง cursor เป็น byte boundary แล้วสแกนถอยหลัง
-/// บน `&str` เดิม
+/// identifier ยึดตาม lexer ของสูตร: ขึ้นต้นด้วย alphabetic หรือ `_` แล้วตามด้วย
+/// Unicode alphanumeric หรือ `_` (`ราคา` เติมได้) ส่วน operator ใช้
+/// `is_operator_char` หลังเครื่องหมาย; ตัวนำหน้าเป็นตัวเลขจึงไม่ใช่ identifier
+/// คืน `None` เมื่อไม่มี prefix ไม่มีการ allocate: แปลง cursor เป็น byte
+/// boundary แล้วสแกนถอยหลังบน `&str` เดิม
 pub fn token_prefix(buffer: &str, cursor: usize) -> Option<&str> {
     let byte = buffer
         .char_indices()
@@ -163,10 +167,18 @@ pub fn token_prefix(buffer: &str, cursor: usize) -> Option<&str> {
         .unwrap_or(byte);
 
     if start == byte {
-        None
-    } else {
-        Some(&buffer[start..byte])
+        return None;
     }
+    // identifier ต้องขึ้นต้นด้วย alphabetic หรือ _ (ไม่ใช่ตัวเลข)
+    if scan == is_identifier_char
+        && !buffer[start..byte]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphabetic() || c == '_')
+    {
+        return None;
+    }
+    Some(&buffer[start..byte])
 }
 
 /// นำ `completion` ไปแทน prefix ที่ลงท้าย `cursor` (char index)

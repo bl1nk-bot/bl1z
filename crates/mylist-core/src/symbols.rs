@@ -26,11 +26,11 @@ pub fn formula_symbols() -> Vec<Symbol> {
     }
 
     for operator in [
-        "==", "!=", "<=", ">=", "=>", "&&", "||", "+", "-", "*", "/", "%", "<", ">", "!",
+        "==", "!=", "<=", ">=", "=>", "&&", "||", "+", "-", "*", "/", "=", "<", ">", "!",
     ] {
         out.push(Symbol::operator(operator));
     }
-    for keyword in ["true", "false", "null"] {
+    for keyword in ["true", "false", "null", "fn", "if", "and", "or", "not"] {
         out.push(Symbol::keyword(keyword));
     }
 

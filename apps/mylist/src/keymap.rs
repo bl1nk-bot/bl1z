@@ -42,7 +42,22 @@ pub fn bind(cx: &mut App, settings: &Settings) {
 }
 
 fn binding_for(keystroke: &str, action: &str, context: Option<&str>) -> Option<KeyBinding> {
-    // shortcut: GPUI 0.3 ต้องใช้ &'static str — รั่วสตริงต่อ binding (มีไม่กี่ตัว, อายุเท่าโปรเซส)
+    if !matches!(
+        action,
+        "accept_completion"
+            | "accept_or_indent"
+            | "accept_or_newline"
+            | "select_next"
+            | "select_prev"
+            | "toggle_bookmark"
+            | "toggle_breakpoint"
+            | "next_bookmark"
+            | "prev_bookmark"
+            | "toggle_star"
+    ) {
+        return None;
+    }
+    // shortcut: GPUI 0.3 ต้องใช้ &'static str — รั่วเฉพาะ action ที่รู้จัก (มีไม่กี่ตัว)
     let keystroke: &'static str = Box::leak(keystroke.to_owned().into_boxed_str());
     if Keystroke::parse(keystroke).is_err() {
         return None;

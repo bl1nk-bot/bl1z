@@ -7,6 +7,9 @@ use crate::actions::{
 };
 use crate::settings::Settings;
 use crate::{autocomplete, icons, theme, themes};
+
+/// จำนวนแถวที่ popup แสดง — navigation ต้องวนไม่เกินนี้
+const POPUP_ROWS: usize = 8;
 use gpui::component::input::{Input, InputEvent, InputState, Position, Textarea, TextareaState};
 use gpui::component::ActiveTheme;
 use gpui::prelude::*;
@@ -48,11 +51,7 @@ pub struct EditorView {
 
 impl EditorView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>, settings: Settings) -> Self {
-        let editor = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .placeholder("Start typing…")
-                .default_value("# Welcome to Mylist\n\nType here. Ctrl+Z to undo.")
-        });
+        let editor = cx.new(|cx| TextareaState::new(window, cx).placeholder("Start typing…"));
         let search_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Search documents…"));
 
@@ -206,7 +205,7 @@ impl EditorView {
 
     fn pick_theme(&mut self, name: String, cx: &mut Context<Self>) {
         self.settings.theme = name;
-        self.settings.save();
+        let _ = self.settings.save();
         let dark = self.settings.is_dark();
         themes::apply_named(cx, &self.settings.theme, dark);
         self.theme_open = false;
@@ -244,13 +243,14 @@ impl EditorView {
         };
         let store = DocumentStore::new(root);
         self.persist_markers();
-        if let Ok(document) = store.read(&row.path) {
-            let body = document.body;
-            self.editor.update(cx, |state, cx| {
-                state.set_value(body, window, cx);
-                state.set_cursor_position(Position::new(0, 0), window, cx);
-            });
-        }
+        let Ok(document) = store.read(&row.path) else {
+            return; // อ่านไม่ได้ = ไม่เปลี่ยนเอกสาร/identity
+        };
+        let body = document.body;
+        self.editor.update(cx, |state, cx| {
+            state.set_value(body, window, cx);
+            state.set_cursor_position(Position::new(0, 0), window, cx);
+        });
         let key = row.path.to_string_lossy().to_string();
         self.markers = self.marker_store.get(&key).cloned().unwrap_or_default();
         self.current_path = Some(key);
@@ -312,7 +312,7 @@ impl Render for EditorView {
         let rows: Vec<AnyElement> = self
             .suggest
             .iter()
-            .take(8)
+            .take(POPUP_ROWS)
             .enumerate()
             .map(|(index, symbol)| {
                 let signature = symbol.signature.clone().unwrap_or_default();
@@ -607,7 +607,8 @@ impl Render for EditorView {
             }))
             .on_action(cx.listener(|this, _: &SelectNext, window, cx| {
                 if this.open {
-                    this.selected = cycle_index(this.selected, this.suggest.len(), 1);
+                    this.selected =
+                        cycle_index(this.selected, this.suggest.len().min(POPUP_ROWS), 1);
                     cx.notify();
                 } else {
                     this.move_vertical(1, window, cx);
@@ -615,7 +616,8 @@ impl Render for EditorView {
             }))
             .on_action(cx.listener(|this, _: &SelectPrev, window, cx| {
                 if this.open {
-                    this.selected = cycle_index(this.selected, this.suggest.len(), -1);
+                    this.selected =
+                        cycle_index(this.selected, this.suggest.len().min(POPUP_ROWS), -1);
                     cx.notify();
                 } else {
                     this.move_vertical(-1, window, cx);

@@ -122,3 +122,14 @@ fn cursor_past_end_is_clamped() {
         .collect();
     assert_eq!(got, vec!["substring", "sum"]);
 }
+
+#[test]
+fn function_candidate_keeps_function_kind() {
+    let e = CompletionEngine::new(vec![
+        Symbol::function("sum", "sum(x)"),
+        Symbol::variable("summary"),
+    ]);
+    let cands = e.candidates("su", 2);
+    let sum = cands.iter().find(|s| s.name == "sum").expect("sum");
+    assert_eq!(sum.kind, SymbolKind::Function);
+}

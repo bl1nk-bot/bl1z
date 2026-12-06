@@ -7,7 +7,7 @@ services:
     volumes:
       - ..:/work
       - cargo-registry:/usr/local/cargo/registry
-    command: bash
+    command: ["cargo", "check", "-p", "mylist", "--features", "desktop"]
 
 volumes:
   cargo-registry:

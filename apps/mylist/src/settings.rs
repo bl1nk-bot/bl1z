@@ -91,6 +91,7 @@ impl Settings {
     /// `$XDG_CONFIG_HOME/mylist` หรือ `~/.config/mylist`
     pub fn config_dir() -> PathBuf {
         let base = std::env::var_os("XDG_CONFIG_HOME")
+            .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
             .unwrap_or_else(|| PathBuf::from("."));
@@ -101,27 +102,27 @@ impl Settings {
         Self::config_dir().join("settings.json")
     }
 
-    /// โหลด หรือเขียนค่าเริ่มต้นถ้ายังไม่มี
+    /// โหลด; เขียนค่าเริ่มต้นเฉพาะเมื่อไฟล์ยังไม่มี (ไฟล์เสียไม่ถูกเขียนทับ)
     pub fn load() -> Self {
         let path = Self::path();
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            if let Ok(settings) = serde_json::from_str::<Settings>(&text) {
-                return settings;
+        match std::fs::read_to_string(&path) {
+            Ok(text) => serde_json::from_str::<Settings>(&text).unwrap_or_default(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let settings = Settings::default();
+                let _ = settings.save();
+                settings
             }
+            Err(_) => Settings::default(),
         }
-        let settings = Settings::default();
-        settings.save();
-        settings
     }
 
-    pub fn save(&self) {
+    pub fn save(&self) -> std::io::Result<()> {
         let path = Self::path();
         if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
+            std::fs::create_dir_all(parent)?;
         }
-        if let Ok(text) = serde_json::to_string_pretty(self) {
-            let _ = std::fs::write(path, text);
-        }
+        let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        std::fs::write(path, text)
     }
 
     pub fn is_dark(&self) -> bool {
