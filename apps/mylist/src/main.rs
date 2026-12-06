@@ -1,6 +1,8 @@
 #![allow(unused_crate_dependencies)]
 
 #[allow(dead_code)]
+mod assets;
+#[allow(dead_code)]
 mod icons;
 #[allow(dead_code)]
 mod theme;
@@ -10,7 +12,7 @@ use gpui::{
     div, px, size, Application, Context, Render, TitlebarOptions, Window, WindowBounds,
     WindowDecorations, WindowOptions,
 };
-use gpui_component::{Icon, Root};
+use gpui_component::Root;
 
 /// Minimal view that proves the theme tokens + icon set are wired.
 struct MylistView;
@@ -25,7 +27,16 @@ impl Render for MylistView {
             .flex()
             .flex_col()
             .gap(px(theme::SPACE_SM))
-            .child(div().text_size(px(18.)).child("Mylist"))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(theme::SPACE_SM))
+                    // app mark = Fluent Regular (outline)
+                    .child(icons::app_mark().size(px(22.)).text_color(theme::ACCENT))
+                    .child(div().text_size(px(18.)).child("Mylist")),
+            )
             .child(nav_row(icons::AppIcon::Search, "Search"))
             .child(nav_row(icons::AppIcon::Agent, "Agent"))
             .child(nav_row(icons::AppIcon::Dashboard, "Dashboard"))
@@ -38,8 +49,9 @@ fn nav_row(icon: icons::AppIcon, label: &'static str) -> impl IntoElement {
         .flex_row()
         .items_center()
         .gap(px(theme::SPACE_SM))
+        // in-app icon = Fluent Filled
         .child(
-            Icon::new(icon.icon_name())
+            icons::in_app(icon)
                 .size(px(16.))
                 .text_color(theme::SUBTEXT0),
         )
@@ -48,7 +60,7 @@ fn nav_row(icon: icons::AppIcon, label: &'static str) -> impl IntoElement {
 
 fn main() {
     Application::new()
-        .with_assets(gpui_component_assets::Assets)
+        .with_assets(assets::AppAssets)
         .run(move |cx| {
             // 1) register gpui-component (widgets, icon assets)
             gpui_component::init(cx);

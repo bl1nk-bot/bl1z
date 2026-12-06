@@ -66,11 +66,7 @@ impl I18n {
     }
 
     /// Add or replace the catalog for `locale` from a YAML string.
-    pub fn add_catalog(
-        &mut self,
-        locale: impl Into<String>,
-        yaml: &str,
-    ) -> Result<(), I18nError> {
+    pub fn add_catalog(&mut self, locale: impl Into<String>, yaml: &str) -> Result<(), I18nError> {
         self.catalogs.insert(locale.into(), parse_catalog(yaml)?);
         Ok(())
     }

@@ -23,11 +23,8 @@ fn embedded_thai_lookup() {
 #[test]
 fn nested_yaml_keys_are_flattened_with_dots() {
     let mut i18n = I18n::new("en");
-    i18n.add_catalog(
-        "en",
-        "menu:\n  file: File\n  edit:\n    undo: Undo\n",
-    )
-    .expect("valid yaml");
+    i18n.add_catalog("en", "menu:\n  file: File\n  edit:\n    undo: Undo\n")
+        .expect("valid yaml");
     assert_eq!(i18n.t("menu.file"), "File");
     assert_eq!(i18n.t("menu.edit.undo"), "Undo");
 }

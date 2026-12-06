@@ -4461,6 +4461,7 @@ dependencies = [
  "gpui-component",
  "gpui-component-assets",
  "mylist-core",
+ "rust-embed",
 ]
 
 [[package]]
