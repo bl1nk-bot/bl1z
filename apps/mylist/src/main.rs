@@ -19,6 +19,8 @@ mod keymap;
 #[cfg(feature = "desktop")]
 mod settings;
 #[cfg(feature = "desktop")]
+mod table;
+#[cfg(feature = "desktop")]
 mod theme;
 #[cfg(feature = "desktop")]
 mod themes;

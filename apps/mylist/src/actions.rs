@@ -14,6 +14,7 @@ actions!(
         SelectPrev,
         ToggleBookmark,
         ToggleBreakpoint,
+        ToggleTable,
         ToggleStar
     ]
 );

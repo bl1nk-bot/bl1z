@@ -3,7 +3,7 @@
 
 use crate::actions::{
     AcceptCompletion, AcceptOrIndent, AcceptOrNewline, NextBookmark, PrevBookmark, SelectNext,
-    SelectPrev, ToggleBookmark, ToggleBreakpoint, ToggleStar,
+    SelectPrev, ToggleBookmark, ToggleBreakpoint, ToggleStar, ToggleTable,
 };
 use crate::settings::Settings;
 use crate::{autocomplete, icons, theme, themes};
@@ -41,6 +41,9 @@ pub struct EditorView {
     search_open: bool,
     search_input: Entity<InputState>,
     search_results: Vec<SearchRow>,
+    table_open: bool,
+    table: Option<base_view::Table>,
+    table_labels: Vec<(String, String)>,
     markers: Markers,
     marker_store: MarkerStore,
     current_path: Option<String>,
@@ -78,6 +81,9 @@ impl EditorView {
             search_open: false,
             search_input,
             search_results: Vec::new(),
+            table_open: false,
+            table: None,
+            table_labels: Vec::new(),
             markers: Markers::default(),
             marker_store: load_marker_store(),
             current_path: None,
@@ -210,6 +216,40 @@ impl EditorView {
         themes::apply_named(cx, &self.settings.theme, dark);
         self.theme_open = false;
         cx.notify();
+    }
+
+    /// โหลดตารางจาก settings: `.base` (view แรก) หรือ `.csv`/`.tsv`
+    fn load_table(&mut self) {
+        self.table = None;
+        self.table_labels.clear();
+        let (Some(root), Some(relative)) = (
+            self.settings.workspace.root.clone(),
+            self.settings.workspace.table.clone(),
+        ) else {
+            return;
+        };
+        let root = PathBuf::from(root);
+        let path = root.join(&relative);
+        let Ok(source) = std::fs::read_to_string(&path) else {
+            return;
+        };
+
+        if path.extension().and_then(|ext| ext.to_str()) == Some("base") {
+            let Ok(base) = base_view::BaseFile::parse(&source) else {
+                return;
+            };
+            let Some(view) = base.views.first() else {
+                return;
+            };
+            let labels = base.columns(view);
+            let files = base_view::dataset::collect_markdown(&root).unwrap_or_default();
+            if let Ok(table) = base_view::dataset::load(&root, &files, &view.order) {
+                self.table = Some(table);
+                self.table_labels = labels;
+            }
+        } else if let Ok(table) = base_view::dataset::load_single(&path) {
+            self.table = Some(table);
+        }
     }
 
     /// ค้นเอกสารใน vault (settings.workspace.root) ด้วย fuzzy + literal
@@ -460,11 +500,21 @@ impl Render for EditorView {
             .child(Input::new(&self.search_input))
             .children(search_rows);
 
-        let mut editor_area = div()
-            .flex_1()
-            .relative()
-            .p(px(theme::SPACE_MD))
-            .child(Textarea::new(&self.editor).h_full());
+        let body: AnyElement = if self.table_open {
+            match &self.table {
+                Some(table) => crate::table::render(table, &self.table_labels, cx),
+                None => div()
+                    .p(px(theme::SPACE_MD))
+                    .text_color(muted_fg)
+                    .text_size(px(13.))
+                    .child("ไม่มีตาราง — ตั้ง workspace.table เป็น .base/.csv/.tsv")
+                    .into_any_element(),
+            }
+        } else {
+            Textarea::new(&self.editor).h_full().into_any_element()
+        };
+
+        let mut editor_area = div().flex_1().relative().p(px(theme::SPACE_MD)).child(body);
         if self.open {
             editor_area = editor_area.child(popup);
         }
@@ -579,6 +629,13 @@ impl Render for EditorView {
             .text_color(fg)
             .flex()
             .flex_row()
+            .on_action(cx.listener(|this, _: &ToggleTable, _window, cx| {
+                this.table_open = !this.table_open;
+                if this.table_open {
+                    this.load_table();
+                }
+                cx.notify();
+            }))
             .on_action(cx.listener(|this, _: &ToggleStar, _window, cx| {
                 this.starred = !this.starred;
                 cx.notify();

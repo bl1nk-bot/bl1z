@@ -24,6 +24,7 @@ pub fn bind(cx: &mut App, settings: &Settings) {
         ("f2", "next_bookmark", Some("Input")),
         ("shift-f2", "prev_bookmark", Some("Input")),
         ("ctrl-enter", "accept_completion", None),
+        ("ctrl-t", "toggle_table", Some("Editor")),
     ] {
         if let Some(binding) = binding_for(keystroke, action, context) {
             bindings.push(binding);
@@ -54,6 +55,7 @@ fn binding_for(keystroke: &str, action: &str, context: Option<&str>) -> Option<K
             | "next_bookmark"
             | "prev_bookmark"
             | "toggle_star"
+            | "toggle_table"
     ) {
         return None;
     }

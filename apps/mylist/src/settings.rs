@@ -41,8 +41,10 @@ pub struct KeyBindingSpec {
 #[serde(default)]
 pub struct WorkspaceSettings {
     pub restore: bool,
-    /// โฟลเดอร์ vault ที่ Search ใช้อ่าน (relative/absolute); None = ปิด search
+    /// โฟลเดอร์ vault ที่ Search/Table ใช้อ่าน (relative/absolute); None = ปิด search
     pub root: Option<String>,
+    /// ไฟล์ตาราง (.base/.csv/.tsv) relative จาก `root`; None = ไม่มีตาราง
+    pub table: Option<String>,
 }
 
 impl Default for Settings {
@@ -83,6 +85,7 @@ impl Default for WorkspaceSettings {
         Self {
             restore: true,
             root: None,
+            table: None,
         }
     }
 }

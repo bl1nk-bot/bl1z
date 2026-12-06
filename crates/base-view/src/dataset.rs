@@ -234,3 +234,30 @@ fn value_to_string(value: &Value) -> String {
             .to_owned(),
     }
 }
+
+/// เก็บไฟล์ Markdown ทั้งหมดใต้ `root` (ข้ามโฟลเดอร์ที่ขึ้นต้นด้วย `.`)
+pub fn collect_markdown(root: &Path) -> Result<Vec<PathBuf>> {
+    fn walk(dir: &Path, base: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') {
+                continue;
+            }
+            if path.is_dir() {
+                walk(&path, base, out)?;
+            } else if Format::from_path(&path) == Some(Format::Frontmatter) {
+                if let Ok(relative) = path.strip_prefix(base) {
+                    out.push(relative.to_path_buf());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    let mut out = Vec::new();
+    walk(root, root, &mut out)?;
+    out.sort();
+    Ok(out)
+}

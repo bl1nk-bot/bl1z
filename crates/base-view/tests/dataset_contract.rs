@@ -83,3 +83,18 @@ fn unsupported_extension_is_rejected() {
     let err = load_single(&dir.path().join("x.txt")).unwrap_err();
     assert!(err.to_string().contains("unsupported"));
 }
+
+#[test]
+fn collect_markdown_walks_recursively_and_skips_hidden_dirs() {
+    let dir = tempdir().unwrap();
+    write(dir.path(), "a.md", "---\nstatus: Todo\n---\n");
+    write(dir.path(), "sub/b.md", "---\nstatus: Done\n---\n");
+    write(dir.path(), ".hidden/c.md", "---\nstatus: X\n---\n");
+
+    let files = base_view::dataset::collect_markdown(dir.path()).unwrap();
+    let names: Vec<String> = files
+        .iter()
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .collect();
+    assert_eq!(names, ["a.md", "sub/b.md"]);
+}
