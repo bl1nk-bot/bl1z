@@ -10,6 +10,12 @@ members = [
     "crates/mylist-core",
 ]
 
+# Linux fix: xattr 0.2.3 uses libc::ENOATTR on linux/android, which newer libc
+# (0.2.191) no longer defines (Linux uses ENODATA). Patch a vendored copy so
+# gpui's zed-async-tar -> xattr dependency compiles on Linux.
+[patch.crates-io]
+xattr = { path = "vendor/xattr" }
+
 [profile.release]
 opt-level = 3
 lto = true

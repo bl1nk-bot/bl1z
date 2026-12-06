@@ -70,3 +70,4 @@ Vault adapter
 - **A2UI v1.0** ใช้เป็น protocol/model layer: `a2ui-base` (framework-agnostic) อยู่ใน domain crates; renderer คือ fork ของเรา `crates/a2ui-gpui` (UI-layer crate ที่ depend gpui ได้) และ `apps/mylist` เป็นผู้เปิด `backend` feature
 - หลักการเดิมยังคงมีผล: core crates ห้ามมี GPUI/window/renderer
 - เพิ่มข้อ: protocol A2UI อยู่ใน core, การ render A2UI surface อยู่ใน app; A2UI text ที่ agent ส่งมาเป็น data ไม่ใช่ i18n resource ของ app
+- **UI หลักคือ native GPUI ที่เราสร้างเอง** (theme + icon อยู่ใน `apps/mylist`: `theme.rs`, `icons.rs`); **A2UI เป็นส่วนเสริม** (supplementary surfaces) ไม่ใช่ renderer หลัก

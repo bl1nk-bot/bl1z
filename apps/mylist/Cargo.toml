@@ -6,4 +6,7 @@ description = "Mylist desktop application"
 
 [dependencies]
 a2ui-gpui = { path = "../../crates/a2ui-gpui", features = ["backend"] }
+gpui = "0.2.2"
+gpui-component = { version = "0.5.1", default-features = false }
+gpui-component-assets = "0.5.1"
 mylist-core = { path = "../../crates/mylist-core" }
