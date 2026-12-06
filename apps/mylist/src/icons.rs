@@ -1,18 +1,18 @@
-//! Fluent UI System Icons (MIT, © Microsoft) for the native GPUI app.
+//! ไอคอน Fluent UI System (MIT, © Microsoft) สำหรับแอป GPUI
 //!
-//! Two roles, matching the design rule:
-//! - **In-app** chrome / navigation icons use the **Filled** variant.
-//! - The **app mark** (the app's own logo) uses the **Regular** (outline) variant.
+//! กฎการใช้งาน:
+//! - ไอคอน **ในแอป** (chrome / navigation) ใช้แบบ **Filled**
+//! - **มาร์กของแอป** (โลโก้) ใช้แบบ **Regular** (outline)
 //!
-//! SVG files are vendored under `assets/fluent/{filled,regular}/` and served by
-//! [`crate::assets::AppAssets`]. GPUI tints an SVG with the element's text color
-//! (`window.paint_svg(.., color)`), so callers set color/size via `.text_color`
-//! and `.size`.
+//! ไฟล์ SVG เก็บที่ `assets/fluent/{filled,regular}/` และเสิร์ฟผ่าน
+//! [`crate::assets::AppAssets`] GPUI จะทาสี SVG ตามสีตัวอักษรของ element
+//! (`window.paint_svg(.., color)`) ผู้เรียกจึงกำหนดสี/ขนาดด้วย `.text_color`
+//! และ `.size`
 #![allow(dead_code)]
 
 use gpui::{svg, Svg};
 
-/// Semantic icons used by the app chrome.
+/// ไอคอนเชิงความหมายที่ใช้ในแอป
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AppIcon {
     NewDocument,
@@ -41,17 +41,17 @@ pub enum AppIcon {
     User,
 }
 
-/// Fluent artwork variant.
+/// รูปแบบภาพของ Fluent
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IconStyle {
-    /// Solid glyph — used inside the app.
+    /// แบบทึบ — ใช้ในแอป
     Filled,
-    /// Outline glyph — used for the app mark.
+    /// แบบเส้น (outline) — ใช้กับมาร์กแอป
     Regular,
 }
 
 impl IconStyle {
-    /// Folder name inside `assets/fluent`.
+    /// ชื่อโฟลเดอร์ใน `assets/fluent`
     pub const fn dir(self) -> &'static str {
         match self {
             IconStyle::Filled => "filled",
@@ -88,7 +88,7 @@ impl AppIcon {
         AppIcon::User,
     ];
 
-    /// Base Fluent glyph name (filename without size/style suffix).
+    /// ชื่อไฟล์ Fluent พื้นฐาน (ไม่รวมขนาด/รูปแบบ)
     pub const fn fluent_name(self) -> &'static str {
         match self {
             AppIcon::NewDocument => "add",
@@ -118,26 +118,26 @@ impl AppIcon {
         }
     }
 
-    /// Asset path, e.g. `filled/search.svg` or `regular/book.svg`.
+    /// path ของ asset เช่น `filled/search.svg` หรือ `regular/book.svg`
     pub fn path(self, style: IconStyle) -> String {
         format!("{}/{}.svg", style.dir(), self.fluent_name())
     }
 
-    /// Build the SVG element (size + color set by the caller).
+    /// สร้าง element SVG (ขนาด/สีตั้งโดยผู้เรียก)
     pub fn icon(self, style: IconStyle) -> Svg {
         svg().path(self.path(style))
     }
 }
 
-/// The application's own mark — always the Regular (outline) Fluent variant.
+/// มาร์กของแอป — ใช้แบบ Regular (outline) เสมอ
 pub const APP_ICON: AppIcon = AppIcon::Book;
 
-/// In-app icon (Filled).
+/// ไอคอนในแอป (Filled)
 pub fn in_app(icon: AppIcon) -> Svg {
     icon.icon(IconStyle::Filled)
 }
 
-/// App mark (Regular / outline).
+/// มาร์กแอป (Regular / outline)
 pub fn app_mark() -> Svg {
     APP_ICON.icon(IconStyle::Regular)
 }

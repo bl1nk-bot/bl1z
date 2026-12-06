@@ -1,8 +1,8 @@
-//! mylist desktop entry point.
+//! จุดเริ่มต้นของแอป mylist
 //!
-//! The native GPUI window lives behind the `desktop` feature so that default
-//! and workspace builds do not require GPUI's system libraries. Build/run the
-//! GUI with: `cargo run -p mylist --features desktop`.
+//! หน้าต่าง GPUI ถูกกันไว้หลังฟีเจอร์ `desktop` เพื่อให้ build ปกติ/workspace
+//! ไม่ต้องใช้ system library ของ GPUI รัน GUI ด้วย:
+//! `cargo run -p mylist --features desktop`
 
 #[cfg(feature = "desktop")]
 mod assets;
@@ -14,7 +14,7 @@ mod theme;
 #[cfg(not(feature = "desktop"))]
 fn main() {
     println!(
-        "{} (build with `--features desktop` to run the GUI)",
+        "{} (เปิด GUI ด้วย `--features desktop`)",
         mylist_core::PACKAGE_NAME
     );
 }
@@ -34,7 +34,7 @@ mod gui {
     };
     use gpui_component::Root;
 
-    /// Minimal view that proves the theme tokens + icon set are wired.
+    /// view ขั้นต่ำไว้ยืนยันว่า theme + icon ต่อกันครบ
     struct MylistView;
 
     impl Render for MylistView {
@@ -53,7 +53,7 @@ mod gui {
                         .flex_row()
                         .items_center()
                         .gap(px(theme::SPACE_SM))
-                        // app mark = Fluent Regular (outline)
+                        // มาร์กของแอป = Fluent Regular (outline)
                         .child(icons::app_mark().size(px(22.)).text_color(theme::ACCENT))
                         .child(div().text_size(px(18.)).child("Mylist")),
                 )
@@ -69,7 +69,7 @@ mod gui {
             .flex_row()
             .items_center()
             .gap(px(theme::SPACE_SM))
-            // in-app icon = Fluent Filled
+            // ไอคอนในแอป = Fluent Filled
             .child(
                 icons::in_app(icon)
                     .size(px(16.))
@@ -82,13 +82,13 @@ mod gui {
         Application::new()
             .with_assets(assets::AppAssets)
             .run(move |cx| {
-                // 1) register gpui-component (widgets, icon assets)
+                // 1) ลงทะเบียน gpui-component (widget + ไอคอน)
                 gpui_component::init(cx);
-                // 2) apply our palette to the global gpui-component theme
+                // 2) ใช้ palette ของเรา
                 theme::apply(cx);
 
-                // 3) localized app title from mylist-core's YAML catalogs
-                let i18n = mylist_core::I18n::with_builtin(mylist_core::i18n::LOCALE_TH);
+                // 3) ชื่อหน้าต่างจาก catalog YAML (เริ่มที่อังกฤษ แล้วค่อยสลับไทย)
+                let i18n = mylist_core::I18n::with_builtin(mylist_core::i18n::LOCALE_EN);
                 let title = i18n.t("app.window_title").to_string();
 
                 let window_options = WindowOptions {

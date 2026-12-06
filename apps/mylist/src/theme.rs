@@ -1,21 +1,20 @@
-//! Native GPUI visual theme for the mylist app.
+//! ธีมภาพ (GPUI) ของแอป mylist
 //!
-//! The app is a **hand-built GPUI UI**; A2UI surfaces are supplementary. All
-//! chrome (colors, spacing, radii) is owned here, and [`apply`] retints the
-//! global gpui-component `Theme` so native widgets (Button, Input, Scrollbar,
-//! focus rings, …) agree with the bespoke palette.
+//! แอปเป็น UI ที่สร้างเองด้วย GPUI; A2UI เป็นส่วนเสริม สี/ระยะ/มุมโค้งทั้งหมด
+//! เก็บไว้ที่นี่ และ [`apply`] จะตั้ง `Theme` ของ gpui-component ให้ widget
+//! พื้นฐาน (Button, Input, Scrollbar, focus ring ฯลฯ) ตรงกับ palette ของเรา
 //!
-//! The palette is the single source of truth for the app; A2UI surfaces should
-//! reference these tokens rather than carry their own copy.
+//! palette นี้เป็นแหล่งความจริงเดียวของแอป; surface ของ A2UI ควรอ้าง token
+//! เหล่านี้แทนการก๊อปสีไปใช้เอง
 #![allow(dead_code)]
 
 use gpui::{Hsla, Rgba};
 use gpui_component::{theme::ThemeMode, Theme};
 
 // ---------------------------------------------------------------------------
-// Palette — Catppuccin-Mocha-style neutrals with a green accent.
-// `Rgba` fields are pub f32, so a const constructor works (gpui's rgb()/hsla()
-// are runtime fns).
+// Palette — โทนCatppuccin-Mocha + accent สีเขียว
+// ฟิลด์ของ `Rgba` เป็น pub f32 จึงเขียน const constructor ได้
+// (rgb()/hsla() ของ gpui เป็น runtime fn)
 // ---------------------------------------------------------------------------
 
 const fn rgb(r: u8, g: u8, b: u8) -> Rgba {
@@ -36,37 +35,37 @@ const fn rgba(r: u8, g: u8, b: u8, a: f32) -> Rgba {
     }
 }
 
-/// Whole-app background behind every panel.
+/// พื้นหลังรวมของทั้งแอป
 pub const CRUST: Rgba = rgb(0x11, 0x11, 0x1B);
-/// Sidebar / top-bar tint.
+/// โทนของ sidebar / top bar
 pub const MANTLE: Rgba = rgb(0x18, 0x18, 0x25);
-/// Main content surface.
+/// พื้นผิวเนื้อหาหลัก
 pub const BASE: Rgba = rgb(0x1E, 0x1E, 0x2E);
-/// Elevated surface — cards, inputs, selected rows.
+/// พื้นผิวยกขึ้น — การ์ด, input, แถวที่เลือก
 pub const SURFACE0: Rgba = rgb(0x31, 0x32, 0x44);
-/// Hover surface.
+/// พื้นผิว hover
 pub const SURFACE1: Rgba = rgb(0x45, 0x47, 0x5A);
-/// 1px hairline between panels.
+/// เส้นคั่นบาง ๆ ระหว่าง panel
 pub const LINE: Rgba = rgba(0xC6, 0xD0, 0xF5, 0.06);
-/// Faint border around cards / inputs.
+/// เส้นขอบจางรอบการ์ด/input
 pub const EDGE: Rgba = rgba(0xC6, 0xD0, 0xF5, 0.08);
-/// Primary text.
+/// ข้อความหลัก
 pub const TEXT: Rgba = rgb(0xCD, 0xD6, 0xF4);
-/// Secondary text.
+/// ข้อความรอง
 pub const SUBTEXT0: Rgba = rgb(0xA6, 0xAD, 0xC8);
-/// Tertiary text — hints, captions.
+/// ข้อความระดับสาม — คำใบ้, caption
 pub const SUBTEXT1: Rgba = rgb(0x93, 0x99, 0xB0);
-/// Brand accent (green) — primary buttons + selection.
+/// สีแบรนด์ (เขียว) — ปุ่มหลัก + สถานะเลือก
 pub const ACCENT: Rgba = rgb(0x3D, 0xD6, 0x8C);
-/// Brighter accent for hover.
+/// accent สว่างขึ้นสำหรับ hover
 pub const ACCENT_HI: Rgba = rgb(0x6B, 0xE9, 0xB0);
-/// Translucent accent — selected-row washes, focus rings.
+/// accent แบบโปร่ง — แถวที่เลือก, focus ring
 pub const ACCENT_WASH: Rgba = rgba(0x3D, 0xD6, 0x8C, 0.16);
-/// Dimmed scrim behind a modal overlay.
+/// ฉากมืดด้านหลัง modal
 pub const SCRIM: Rgba = rgba(0x00, 0x00, 0x00, 0.55);
 
 // ---------------------------------------------------------------------------
-// Layout tokens (px as f32; call `px(theme::SPACE_MD)` at the call site).
+// token ระยะ (px เป็น f32; เรียก px(theme::SPACE_MD) ที่จุดใช้งาน)
 // ---------------------------------------------------------------------------
 
 pub const RADIUS_SM: f32 = 4.0;
@@ -78,10 +77,10 @@ pub const SPACE_SM: f32 = 8.0;
 pub const SPACE_MD: f32 = 12.0;
 pub const SPACE_LG: f32 = 16.0;
 
-/// Apply the app theme once at boot, after `gpui_component::init`.
+/// ตั้งธีมครั้งเดียวตอนบูต (หลัง `gpui_component::init`)
 ///
-/// Flips gpui-component to dark mode and sets `primary`/`accent` to the brand
-/// green so native widgets not restyled explicitly still match the chrome.
+/// สลับเป็น dark mode และตั้ง `primary`/`accent` เป็นสีเขียวแบรนด์ เพื่อให้
+/// widget ที่ไม่ได้ถูกจัดสไตล์เองยังตรงกับ chrome
 pub fn apply(cx: &mut gpui::App) {
     Theme::change(ThemeMode::Dark, None, cx);
     let accent: Hsla = ACCENT.into();

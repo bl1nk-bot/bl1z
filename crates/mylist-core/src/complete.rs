@@ -1,36 +1,35 @@
-//! UI-free autocomplete engine.
+//! เอนจิน autocomplete ที่ไม่ผูก UI
 //!
-//! Maps `(buffer, cursor_char_index)` to completion candidates from a symbol
-//! table (function names + context variable names). It is inspired by the
-//! *concept* of trigger/prefix matching in text expanders such as espanso's
-//! `espanso-match`, but implemented from scratch — we deliberately do **not**
-//! copy espanso code, which is GPL-3.0, into this MIT/Apache-2.0 workspace.
+//! แปลง `(buffer, cursor_char_index)` เป็น candidate จากตาราง symbol
+//! (ชื่อฟังก์ชัน + ชื่อตัวแปรใน context) แนวคิด prefix/trigger มาจาก text
+//! expander อย่าง espanso (`espanso-match`) แต่เขียนใหม่เองทั้งหมด — ไม่คัดลอก
+//! โค้ด espanso (GPL-3.0) เข้า workspace ที่เป็น MIT/Apache-2.0 นี้
 //!
-//! No UI dependency: the app owns the popup and key handling; core owns the
-//! prefix→candidate matching so it is unit-testable without GPUI.
+//! ไม่มี dependency ด้าน UI: แอปเป็นเจ้าของ popup/การกดปุ่ม ส่วน core เป็นเจ้าของ
+//! การจับคู่ prefix→candidate จึงยูนิตเทสต์ได้โดยไม่ต้องมี GPUI
 
-/// What a completion candidate refers to.
+/// ชนิดของ symbol
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SymbolKind {
-    /// A callable, e.g. `sum(array)`.
+    /// ฟังก์ชัน เช่น `sum(array)`
     Function,
-    /// A bound value, e.g. a context variable `score`.
+    /// ค่าที่ผูกไว้ เช่นตัวแปร `score`
     Variable,
 }
 
-/// A symbol the engine can complete against.
+/// symbol ที่เอนจินใช้เติมให้
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Symbol {
-    /// Identifier as typed, e.g. `sum`.
+    /// ชื่อที่พิมพ์ เช่น `sum`
     pub name: String,
-    /// Whether the symbol is a function or a variable.
+    /// เป็นฟังก์ชันหรือตัวแปร
     pub kind: SymbolKind,
-    /// Optional display signature, e.g. `sum(array)`.
+    /// ลายเซ็นไว้แสดงผล เช่น `sum(array)`
     pub signature: Option<String>,
 }
 
 impl Symbol {
-    /// Build a function symbol with a display signature.
+    /// สร้าง symbol ชนิดฟังก์ชัน พร้อมลายเซ็น
     pub fn function(name: impl Into<String>, signature: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -39,7 +38,7 @@ impl Symbol {
         }
     }
 
-    /// Build a context-variable symbol.
+    /// สร้าง symbol ชนิดตัวแปร
     pub fn variable(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -49,31 +48,30 @@ impl Symbol {
     }
 }
 
-/// Prefix-based completion over a fixed symbol table.
+/// เอนจินเติมคำแบบ prefix บนตาราง symbol คงที่
 #[derive(Debug, Clone, Default)]
 pub struct CompletionEngine {
     symbols: Vec<Symbol>,
 }
 
 impl CompletionEngine {
-    /// Build an engine over `symbols`.
+    /// สร้างเอนจินจาก `symbols`
     pub fn new(symbols: Vec<Symbol>) -> Self {
         Self { symbols }
     }
 
-    /// Build from any iterator of symbols.
+    /// สร้างจาก iterator ของ symbol
     pub fn from_symbols(symbols: impl IntoIterator<Item = Symbol>) -> Self {
         Self {
             symbols: symbols.into_iter().collect(),
         }
     }
 
-    /// Candidates for the identifier immediately left of `cursor`.
+    /// candidate ของ identifier ที่อยู่ซ้ายของ `cursor`
     ///
-    /// `cursor` is a **character index** (matching the editor's selection model),
-    /// not a byte offset, so multibyte text such as Thai is handled correctly.
-    /// Returns borrows into the symbol table (alphabetical, de-duplicated); empty
-    /// when there is no identifier prefix at the cursor.
+    /// `cursor` เป็น **character index** (ตรงกับ selection ของ editor) ไม่ใช่
+    /// byte offset จึงรองรับข้อความหลายไบต์อย่างไทย คืนค่าเป็น borrow จากตาราง
+    /// (เรียงตามตัวอักษร, ไม่ซ้ำ); ว่างเมื่อไม่มี prefix ที่ cursor
     pub fn candidates(&self, buffer: &str, cursor: usize) -> Vec<&Symbol> {
         let Some(prefix) = token_prefix(buffer, cursor) else {
             return Vec::new();
@@ -95,14 +93,14 @@ impl CompletionEngine {
     }
 }
 
-/// The identifier prefix ending at `cursor` (a character index), as a slice of
-/// `buffer`.
+/// prefix ของ identifier ที่ลงท้ายที่ `cursor` (character index) เป็น slice ของ
+/// `buffer`
 ///
-/// Identifiers follow the formula lexer: Unicode alphanumeric or `_`
-/// (`is_alphanumeric() || '_'`), so Thai identifiers such as `ราคา` complete.
-/// Returns `None` when the character just before the cursor is not an identifier
-/// char (so an empty prefix yields no candidates). Allocation-free: it resolves
-/// the cursor to a byte boundary and scans backwards over the original `&str`.
+/// identifier ยึดตาม lexer ของสูตร: Unicode alphanumeric หรือ `_`
+/// (`is_alphanumeric() || '_'`) ตัวระบุภาษาไทยอย่าง `ราคา` จึงเติมได้
+/// คืน `None` เมื่อตัวอักษรหน้าก่อน cursor ไม่ใช่ identifier (prefix ว่าง = ไม่มี
+/// candidate) ไม่มีการ allocate: แปลง cursor เป็น byte boundary แล้วสแกนถอยหลัง
+/// บน `&str` เดิม
 pub fn token_prefix(buffer: &str, cursor: usize) -> Option<&str> {
     let byte = buffer
         .char_indices()

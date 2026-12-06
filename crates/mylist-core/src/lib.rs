@@ -1,7 +1,7 @@
-//! Reusable domain library for the mylist workspace.
+//! ไลบรารีโดเมนที่ใช้ซ้ำได้ของ workspace mylist
 //!
-//! This crate intentionally has no UI, windowing, renderer, or asset ownership.
-//! Domain modules are added phase by phase behind contract tests.
+//! crate นี้ไม่มี UI, windowing, renderer หรือ ownership ของ asset โดยตั้งใจ
+//! แต่ละโมดูลโดเมนจะถูกเพิ่มทีละเฟสพร้อม contract test
 
 pub mod complete;
 mod document_store;
@@ -16,7 +16,7 @@ pub use document_store::{
 pub use i18n::{I18n, I18nError};
 pub use migration::{migrate_legacy, LegacyMigration, MigrationError, MigrationReport};
 
-/// Stable package identity used by workspace smoke checks.
+/// ชื่อ package คงที่ ใช้ใน smoke check ของ workspace
 pub const PACKAGE_NAME: &str = "mylist-core";
 
 #[cfg(test)]
