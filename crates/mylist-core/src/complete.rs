@@ -150,7 +150,8 @@ pub fn token_prefix(buffer: &str, cursor: usize) -> Option<&str> {
     let head = &buffer[..byte];
 
     let last = head.chars().last()?;
-    let scan: fn(char) -> bool = if is_identifier_char(last) {
+    let identifier = is_identifier_char(last);
+    let scan: fn(char) -> bool = if identifier {
         is_identifier_char
     } else if is_operator_char(last) {
         is_operator_char
@@ -170,7 +171,7 @@ pub fn token_prefix(buffer: &str, cursor: usize) -> Option<&str> {
         return None;
     }
     // identifier ต้องขึ้นต้นด้วย alphabetic หรือ _ (ไม่ใช่ตัวเลข)
-    if scan == is_identifier_char
+    if identifier
         && !buffer[start..byte]
             .chars()
             .next()

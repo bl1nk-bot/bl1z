@@ -1,4 +1,4 @@
-//! action ของแอป (ใช้กับ keymap ใน settings)
+//! action ของแอป (ใช้กับ keymap และ settings)
 
 use gpui::actions;
 
@@ -14,6 +14,7 @@ actions!(
         SelectPrev,
         ToggleBookmark,
         ToggleBreakpoint,
+        ToggleFind,
         ToggleStar
     ]
 );
