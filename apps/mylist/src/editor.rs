@@ -10,7 +10,7 @@ use crate::{autocomplete, icons, theme, themes};
 
 /// จำนวนแถวที่ popup แสดง — navigation ต้องวนไม่เกินนี้
 const POPUP_ROWS: usize = 8;
-use gpui::component::input::{Input, InputEvent, InputState, Position, Textarea, TextareaState};
+use gpui::component::input::{Editor, EditorState, Input, InputEvent, InputState, Position};
 use gpui::component::ActiveTheme;
 use gpui::prelude::*;
 use gpui::{
@@ -31,7 +31,7 @@ struct SearchRow {
 }
 
 pub struct EditorView {
-    editor: Entity<TextareaState>,
+    editor: Entity<EditorState>,
     engine: CompletionEngine,
     suggest: Vec<Symbol>,
     open: bool,
@@ -51,7 +51,7 @@ pub struct EditorView {
 
 impl EditorView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>, settings: Settings) -> Self {
-        let editor = cx.new(|cx| TextareaState::new(window, cx).placeholder("Start typing…"));
+        let editor = cx.new(|cx| EditorState::new(window, cx).placeholder("Start typing…"));
         let search_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Search documents…"));
 
@@ -464,7 +464,7 @@ impl Render for EditorView {
             .flex_1()
             .relative()
             .p(px(theme::SPACE_MD))
-            .child(Textarea::new(&self.editor).h_full());
+            .child(Editor::new(&self.editor).h_full());
         if self.open {
             editor_area = editor_area.child(popup);
         }
