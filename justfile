@@ -53,3 +53,7 @@ package:
 # Remove Cargo build artifacts.
 clean:
     cargo clean
+
+# Drop stale cargo hash dirs, keep the newest per crate (disk guard).
+clean-cache *args:
+    scripts/clean-build-cache.sh "$@"

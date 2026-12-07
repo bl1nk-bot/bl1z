@@ -22,5 +22,14 @@
   ทาง Docker: `docker compose -f docker/compose.dev.yml run --rm dev`
 - host แบบ headless เปิดหน้าต่าง GUI ไม่ได้ — ให้บอกคำสั่ง `cargo run -p mylist --features desktop` แทนการอ้างว่าตรวจด้วยตา
 
+## ดิสก์ / build cache
+- ดิสก์ workspace มี 25G — ให้ `target/` อยู่ใต้ 8G
+- build ด้วยชุดคำสั่งเดิมทุกครั้ง (`just check` / `just test` / `just clippy` หรือ 4 คำสั่งในหัวข้อ "งาน");
+  ห้ามเพิ่ม `--features` / `--all-targets` / `RUSTFLAGS` ad-hoc เพราะ cargo สร้าง hash dir ใหม่ต่อ config
+  แล้วไม่ลบของเก่า (1 config ≈ 4G; ของเดิมเคยค้าง 3,671 dir)
+- เหลือพื้นที่ < 5G ให้รัน `./scripts/clean-build-cache.sh` (เก็บ dir ล่าสุดของแต่ละ crate, เสียแค่ build script รอบหน้า);
+  ดูของที่จะลบก่อนด้วย `--dry-run`
+- `cargo clean` เต็ม rebuild ทั้งหมด — ใช้เฉพาะตอนจำเป็นจริง
+
 ## กติกาแก้ไข
 ข้อตกลงที่คุยกันในแชทต้องถูกเขียนไว้ในไฟล์นี้; ถ้าโค้ดไม่ตรงกับข้อตกลง ให้แก้โค้ดหรืออัปเดตไฟล์นี้ทันที
