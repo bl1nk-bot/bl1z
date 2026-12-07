@@ -142,7 +142,7 @@ Important behavior:
 
 - `date_add` parses a civil date and adds whole calendar days using `jiff`.
 - `year`, `month`, and `day` accept either a date string or a timestamp string because `parse_to_timestamp` tries both.
-- `date_diff` currently ignores the third `unit` argument and always returns day-based output.
+- `date_diff` honours the third `unit` argument: fixed units (`days`, `hours`, `minutes`) return fractional values from the real duration, and calendar units (`months`, `years`) are computed on the zoned calendar, not as 30/365-day approximations. The direction is `dt1 → dt2`, so a reversed pair returns a negative number.
 
 ## Combining Built-Ins
 

@@ -32,7 +32,7 @@ fn parse_to_timestamp(s: &str) -> Result<jiff::Timestamp, FormulaError> {
     jiff::Timestamp::from_str(s)
         .or_else(|_| {
             jiff::civil::Date::from_str(s)
-                .and_then(|d| d.to_zoned(jiff::tz::TimeZone::UTC).map(|z| z.timestamp()))
+                .and_then(|d| d.to_zoned_datetime(jiff::tz::TimeZone::UTC).map(|z| z.timestamp()))
         })
         .map_err(|_| {
             FormulaError::new(
@@ -128,7 +128,7 @@ pub fn date() -> BuiltinFunction {
 
             // แปลง civil::Date → Timestamp (เวลา 00:00:00 UTC)
             let ts = d
-                .to_zoned(jiff::tz::TimeZone::UTC)
+                .to_zoned_datetime(jiff::tz::TimeZone::UTC)
                 .map_err(|_| {
                     FormulaError::new(
                         ErrorKind::FunctionError,
@@ -151,7 +151,7 @@ pub fn year() -> BuiltinFunction {
         arity: 1,
         call: |args, _| {
             let ts = require_datetime_or_string(&args[0])?;
-            let zdt = ts.to_zoned(jiff::tz::TimeZone::UTC);
+            let zdt = ts.to_zoned_datetime(jiff::tz::TimeZone::UTC);
             Ok(Value::Number(zdt.year() as f64))
         },
     }
@@ -165,7 +165,7 @@ pub fn month() -> BuiltinFunction {
         arity: 1,
         call: |args, _| {
             let ts = require_datetime_or_string(&args[0])?;
-            let zdt = ts.to_zoned(jiff::tz::TimeZone::UTC);
+            let zdt = ts.to_zoned_datetime(jiff::tz::TimeZone::UTC);
             Ok(Value::Number(zdt.month() as f64))
         },
     }
@@ -179,7 +179,7 @@ pub fn day() -> BuiltinFunction {
         arity: 1,
         call: |args, _| {
             let ts = require_datetime_or_string(&args[0])?;
-            let zdt = ts.to_zoned(jiff::tz::TimeZone::UTC);
+            let zdt = ts.to_zoned_datetime(jiff::tz::TimeZone::UTC);
             Ok(Value::Number(zdt.day() as f64))
         },
     }
@@ -193,7 +193,7 @@ pub fn weekday() -> BuiltinFunction {
         arity: 1,
         call: |args, _| {
             let ts = require_datetime_or_string(&args[0])?;
-            let zdt = ts.to_zoned(jiff::tz::TimeZone::UTC);
+            let zdt = ts.to_zoned_datetime(jiff::tz::TimeZone::UTC);
             Ok(Value::Number(zdt.weekday().to_monday_one_offset() as f64))
         },
     }
@@ -231,7 +231,7 @@ pub fn date_add() -> BuiltinFunction {
                 "days".to_string()
             };
 
-            let zdt = ts.to_zoned(jiff::tz::TimeZone::UTC);
+            let zdt = ts.to_zoned_datetime(jiff::tz::TimeZone::UTC);
             let new_zdt = match unit_str.to_lowercase().as_str() {
                 "days" | "day" => {
                     let span = jiff::Span::new().days(n as i64);
@@ -287,41 +287,28 @@ pub fn date_diff() -> BuiltinFunction {
             let ts2 = require_datetime_or_string(&args[1])?;
             let unit_str = require_string(&args[2])?;
 
-            let span = ts2 - ts1;
+            let duration = ts2 - ts1;
+            let zdt1 = ts1.to_zoned_datetime(jiff::tz::TimeZone::UTC);
+            let zdt2 = ts2.to_zoned_datetime(jiff::tz::TimeZone::UTC);
 
             let result = match unit_str.to_lowercase().as_str() {
-                "days" | "day" => {
-                    let rel = jiff::SpanRelativeTo::days_are_24_hours();
-                    span.total((jiff::Unit::Day, rel)).map_err(|_| {
+                // วัน/ชั่วโมง/นาที = ความยาวคงที่จาก duration (ไม่ขึ้นกับปฏิทิน)
+                "days" | "day" => duration.as_secs_f64() / 86_400.0,
+                "hours" | "hour" => duration.as_secs_f64() / 3_600.0,
+                "minutes" | "minute" => duration.as_secs_f64() / 60.0,
+                // เดือน/ปี คิดตามปฏิทิน → ใช้ span ระหว่าง zoned datetime
+                "months" | "month" => {
+                    let span = zdt1.until(&zdt2).map_err(|_| {
                         FormulaError::new(
                             ErrorKind::FunctionError,
                             "E301",
-                            &format!("ไม่สามารถคำนวณผลต่างเป็นจำนวนวันระหว่าง {} และ {} ได้", ts1, ts2),
+                            &format!(
+                                "ไม่สามารถคำนวณผลต่างเป็นจำนวนเดือนระหว่าง {} และ {} ได้",
+                                ts1, ts2
+                            ),
                             None,
                         )
-                    })?
-                }
-                "hours" | "hour" => span.total(jiff::Unit::Hour).map_err(|_| {
-                    FormulaError::new(
-                        ErrorKind::FunctionError,
-                        "E301",
-                        &format!(
-                            "ไม่สามารถคำนวณผลต่างเป็นจำนวนชั่วโมงระหว่าง {} และ {} ได้",
-                            ts1, ts2
-                        ),
-                        None,
-                    )
-                })?,
-                "minutes" | "minute" => span.total(jiff::Unit::Minute).map_err(|_| {
-                    FormulaError::new(
-                        ErrorKind::FunctionError,
-                        "E301",
-                        &format!("ไม่สามารถคำนวณผลต่างเป็นจำนวนนาทีระหว่าง {} และ {} ได้", ts1, ts2),
-                        None,
-                    )
-                })?,
-                "months" | "month" => {
-                    let zdt1 = ts1.to_zoned(jiff::tz::TimeZone::UTC);
+                    })?;
                     span.total((jiff::Unit::Month, &zdt1)).map_err(|_| {
                         FormulaError::new(
                             ErrorKind::FunctionError,
@@ -335,7 +322,14 @@ pub fn date_diff() -> BuiltinFunction {
                     })?
                 }
                 "years" | "year" => {
-                    let zdt1 = ts1.to_zoned(jiff::tz::TimeZone::UTC);
+                    let span = zdt1.until(&zdt2).map_err(|_| {
+                        FormulaError::new(
+                            ErrorKind::FunctionError,
+                            "E301",
+                            &format!("ไม่สามารถคำนวณผลต่างเป็นจำนวนปีระหว่าง {} และ {} ได้", ts1, ts2),
+                            None,
+                        )
+                    })?;
                     span.total((jiff::Unit::Year, &zdt1)).map_err(|_| {
                         FormulaError::new(
                             ErrorKind::FunctionError,
@@ -400,7 +394,7 @@ mod tests {
         .unwrap();
         match result {
             Value::DateTime(ts) => {
-                let zdt = ts.to_zoned(jiff::tz::TimeZone::UTC);
+                let zdt = ts.to_zoned_datetime(jiff::tz::TimeZone::UTC);
                 assert_eq!(zdt.year(), 2025);
                 assert_eq!(zdt.month() as i32, 6);
                 assert_eq!(zdt.day() as i32, 15);
@@ -489,7 +483,7 @@ mod tests {
         .unwrap();
         match result {
             Value::DateTime(ts) => {
-                let zdt = ts.to_zoned(jiff::tz::TimeZone::UTC);
+                let zdt = ts.to_zoned_datetime(jiff::tz::TimeZone::UTC);
                 assert_eq!(zdt.year(), 2023);
                 assert_eq!(zdt.month() as i32, 1);
                 assert_eq!(zdt.day() as i32, 11);
@@ -504,7 +498,7 @@ mod tests {
         let result = call_fn(date_add(), vec![Value::DateTime(ts), Value::Number(30.0)]).unwrap();
         match result {
             Value::DateTime(ts2) => {
-                let zdt = ts2.to_zoned(jiff::tz::TimeZone::UTC);
+                let zdt = ts2.to_zoned_datetime(jiff::tz::TimeZone::UTC);
                 assert_eq!(zdt.year(), 2023);
                 assert_eq!(zdt.month() as i32, 1);
                 assert_eq!(zdt.day() as i32, 31);
