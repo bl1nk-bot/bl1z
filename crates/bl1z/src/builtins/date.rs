@@ -302,7 +302,10 @@ pub fn date_diff() -> BuiltinFunction {
                         FormulaError::new(
                             ErrorKind::FunctionError,
                             "E301",
-                            &format!("ไม่สามารถคำนวณผลต่างเป็นจำนวนเดือนระหว่าง {} และ {} ได้", ts1, ts2),
+                            &format!(
+                                "ไม่สามารถคำนวณผลต่างเป็นจำนวนเดือนระหว่าง {} และ {} ได้",
+                                ts1, ts2
+                            ),
                             None,
                         )
                     })?;
@@ -310,7 +313,10 @@ pub fn date_diff() -> BuiltinFunction {
                         FormulaError::new(
                             ErrorKind::FunctionError,
                             "E301",
-                            &format!("ไม่สามารถคำนวณผลต่างเป็นจำนวนเดือนระหว่าง {} และ {} ได้", ts1, ts2),
+                            &format!(
+                                "ไม่สามารถคำนวณผลต่างเป็นจำนวนเดือนระหว่าง {} และ {} ได้",
+                                ts1, ts2
+                            ),
                             None,
                         )
                     })?

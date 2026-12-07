@@ -367,12 +367,14 @@ impl<'a> Parser<'a> {
                     .parse::<jiff::Timestamp>()
                     .or_else(|_| {
                         date_str.parse::<jiff::civil::Date>().and_then(|d| {
-                            d.to_zoned_datetime(jiff::tz::TimeZone::UTC).map(|z| z.timestamp())
+                            d.to_zoned_datetime(jiff::tz::TimeZone::UTC)
+                                .map(|z| z.timestamp())
                         })
                     })
                     .or_else(|_| {
                         date_str.parse::<jiff::civil::DateTime>().and_then(|dt| {
-                            dt.to_zoned_datetime(jiff::tz::TimeZone::UTC).map(|z| z.timestamp())
+                            dt.to_zoned_datetime(jiff::tz::TimeZone::UTC)
+                                .map(|z| z.timestamp())
                         })
                     })
                     .map_err(|_| {
