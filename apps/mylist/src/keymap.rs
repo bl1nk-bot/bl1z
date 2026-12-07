@@ -5,7 +5,7 @@
 
 use crate::actions::{
     AcceptCompletion, AcceptOrIndent, AcceptOrNewline, NextBookmark, PrevBookmark, SelectNext,
-    SelectPrev, ToggleBookmark, ToggleBreakpoint, ToggleStar,
+    SelectPrev, ToggleBookmark, ToggleBreakpoint, ToggleFind, ToggleStar, ToggleTable,
 };
 use crate::settings::Settings;
 use gpui::{App, KeyBinding, Keystroke};
@@ -24,6 +24,8 @@ pub fn bind(cx: &mut App, settings: &Settings) {
         ("f2", "next_bookmark", Some("Input")),
         ("shift-f2", "prev_bookmark", Some("Input")),
         ("ctrl-enter", "accept_completion", None),
+        ("ctrl-shift-s", "toggle_star", None),
+        ("ctrl-t", "toggle_table", Some("Editor")),
         ("ctrl-f", "toggle_find", Some("Editor")),
     ] {
         if let Some(binding) = binding_for(keystroke, action, context) {
@@ -55,6 +57,7 @@ fn binding_for(keystroke: &str, action: &str, context: Option<&str>) -> Option<K
             | "next_bookmark"
             | "prev_bookmark"
             | "toggle_star"
+            | "toggle_table"
             | "toggle_find"
     ) {
         return None;
@@ -75,6 +78,8 @@ fn binding_for(keystroke: &str, action: &str, context: Option<&str>) -> Option<K
         "next_bookmark" => Some(KeyBinding::new(keystroke, NextBookmark, context)),
         "prev_bookmark" => Some(KeyBinding::new(keystroke, PrevBookmark, context)),
         "toggle_star" => Some(KeyBinding::new(keystroke, ToggleStar, context)),
+        "toggle_table" => Some(KeyBinding::new(keystroke, ToggleTable, context)),
+        "toggle_find" => Some(KeyBinding::new(keystroke, ToggleFind, context)),
         _ => None,
     }
 }

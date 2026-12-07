@@ -33,7 +33,7 @@ feature/mylist-desktop
 
 ทุก branch ต้องมี commit ขนาดเล็กตาม concern เดียว, test ต้องเขียนก่อน implementation สำหรับ behavior ใหม่, และต้องรัน verification ของ branch ปัจจุบันรวมกับ baseline ก่อน merge. ห้าม merge branch ที่มี failing test แล้วหวังให้ branch ถัดไปแก้ทีหลัง
 
-การย้าย `base-view` และ `markdown-editor` จะทำหลังมีผู้ใช้จริงของ `mylist-core` ใน branch ที่เกี่ยวข้องแล้วเท่านั้น. ระหว่าง migration ให้ถือเป็น legacy compatibility crates และห้ามคัดลอก `ViewKind`, evaluator หรือ property model เข้า core/app เป็นชุดที่สอง
+การย้าย `base-view` จะทำหลังมีผู้ใช้จริงของ `mylist-core` ใน branch ที่เกี่ยวข้องแล้วเท่านั้น. ระหว่าง migration ให้ถือเป็น legacy compatibility crates และห้ามคัดลอก `ViewKind`, evaluator หรือ property model เข้า core/app เป็นชุดที่สอง
 
 ## Code review ที่ต้องทำซ้ำทุก phase
 

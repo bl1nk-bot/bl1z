@@ -1,8 +1,9 @@
 //! ไอคอน Fluent UI System (MIT, © Microsoft) สำหรับแอป GPUI
 //!
 //! กฎการใช้งาน:
-//! - ไอคอน **ในแอป** (chrome / navigation) ใช้แบบ **Filled**
-//! - **มาร์กของแอป** (โลโก้) ใช้แบบ **Regular** (outline)
+//! - ไอคอน **UI** (chrome / navigation / หัวตาราง) ใช้แบบ **Regular** (outline)
+//! - ไอคอน **ในเนื้อหา** (ค่า/แถว/การ์ด) ใช้แบบ **Filled**
+//! - **มาร์กของแอป** (โลโก้) ใช้แบบ **Regular**
 //!
 //! ไฟล์ SVG เก็บที่ `assets/fluent/{filled,regular}/` และเสิร์ฟผ่าน
 //! [`crate::assets::AppAssets`] GPUI จะทาสี SVG ตามสีตัวอักษรของ element
@@ -39,14 +40,22 @@ pub enum AppIcon {
     User,
     /// ปักดาว / รายการโปรด
     Star,
+    /// ชนิด property
+    TextProperty,
+    ListProperty,
+    NumberProperty,
+    FormulaProperty,
+    MultiSelectProperty,
+    LinkProperty,
+    MailProperty,
 }
 
 /// รูปแบบภาพของ Fluent
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IconStyle {
-    /// แบบทึบ — ใช้ในแอป
+    /// แบบทึบ — ใช้กับไอคอน **ในเนื้อหา**
     Filled,
-    /// แบบเส้น (outline) — ใช้กับมาร์กแอป
+    /// แบบเส้น (outline) — ใช้กับไอคอน **UI** และมาร์กแอป
     Regular,
 }
 
@@ -87,6 +96,13 @@ impl AppIcon {
         AppIcon::Book,
         AppIcon::User,
         AppIcon::Star,
+        AppIcon::TextProperty,
+        AppIcon::ListProperty,
+        AppIcon::NumberProperty,
+        AppIcon::FormulaProperty,
+        AppIcon::MultiSelectProperty,
+        AppIcon::LinkProperty,
+        AppIcon::MailProperty,
     ];
 
     /// ชื่อไฟล์ Fluent พื้นฐาน (ไม่รวมขนาด/รูปแบบ)
@@ -117,6 +133,13 @@ impl AppIcon {
             AppIcon::Book => "book",
             AppIcon::User => "person",
             AppIcon::Star => "star",
+            AppIcon::TextProperty => "text_description",
+            AppIcon::ListProperty => "list",
+            AppIcon::NumberProperty => "number_symbol",
+            AppIcon::FormulaProperty => "math_formula",
+            AppIcon::MultiSelectProperty => "tag_multiple",
+            AppIcon::LinkProperty => "link",
+            AppIcon::MailProperty => "mail",
         }
     }
 
@@ -134,8 +157,13 @@ impl AppIcon {
 /// มาร์กของแอป — ใช้แบบ Regular (outline) เสมอ
 pub const APP_ICON: AppIcon = AppIcon::Book;
 
-/// ไอคอนในแอป (Filled)
+/// ไอคอน UI (outline) — chrome, navigation, หัวตาราง
 pub fn in_app(icon: AppIcon) -> Svg {
+    icon.icon(IconStyle::Regular)
+}
+
+/// ไอคอนในเนื้อหา (filled) — ค่า/แถว/การ์ด
+pub fn in_content(icon: AppIcon) -> Svg {
     icon.icon(IconStyle::Filled)
 }
 

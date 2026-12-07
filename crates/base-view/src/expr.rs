@@ -1,0 +1,246 @@
+//! ประเมิน expression ของ Obsidian Bases ต่อหนึ่งแถว ด้วย `bl1z`
+//!
+//! - property ที่ไม่มี = `null` (เงื่อนไขเทียบได้ false ไม่ error)
+//! - อ้างอิงแบบมีจุด (`file.ext`, `note.age`, `formula.x`) ถูกแทนด้วย alias ระดับ token
+//!   จึงไม่แก้ string literal หรือชื่อที่ยาวกว่า (`file.extension`)
+//! - `note.` prefix ถูกถอดออก (Obsidian shorthand)
+
+use crate::dataset::Row;
+use bl1z::ast::SpannedExpr;
+use bl1z::lexer::{Token, TokenKind};
+use bl1z::span::Span;
+use bl1z::{builtins, evaluate, parse, tokenize, Context, FormulaError, FunctionRegistry, Value};
+use std::collections::BTreeSet;
+
+#[derive(Debug, thiserror::Error)]
+pub enum ExprError {
+    #[error("formula error: {0}")]
+    Formula(#[from] FormulaError),
+    #[error("expression ไม่ใช่ค่าที่ตีความเป็น boolean ได้")]
+    NotBoolean,
+}
+
+/// expression ที่ compile แล้ว: parse และสร้าง registry ครั้งเดียว ใช้กับทุกแถวได้
+pub struct CompiledFilter {
+    ast: SpannedExpr,
+    registry: FunctionRegistry,
+    /// (alias, ชื่อ property) ของการอ้างอิงแบบมีจุด
+    refs: Vec<(String, String)>,
+    /// identifier ธรรมดาที่ใช้ใน expression
+    names: BTreeSet<String>,
+}
+
+/// Compile expression และรายงาน syntax error ก่อนประเมินแต่ละแถว
+///
+/// # Arguments
+///
+/// * `expression` - สูตร boolean ที่ใช้ชื่อ property ของ `Row`
+///
+/// # Returns
+///
+/// ตัวประเมินที่ compile แล้ว หรือ `ExprError` เมื่อ syntax ไม่ถูกต้อง
+///
+/// # Examples
+///
+/// ```
+/// use base_view::expr::compile;
+/// let filter = compile(r#"status == "done""#).unwrap();
+/// let row = base_view::dataset::Row {
+///     path: "note.md".into(),
+///     cells: [("status".into(), "done".into())].into_iter().collect(),
+/// };
+/// assert!(filter.eval(&row).unwrap());
+/// ```
+pub fn compile(expression: &str) -> Result<CompiledFilter, ExprError> {
+    let tokens = tokenize(expression)?;
+    let (rewritten, refs) = rewrite_refs(&tokens);
+    let names = tokens
+        .iter()
+        .filter(|token| token.kind == TokenKind::Identifier)
+        .map(|token| token.lexeme.clone())
+        .collect();
+    let ast = parse(&rewritten)?;
+
+    let mut registry = FunctionRegistry::new();
+    builtins::register_all(&mut registry);
+    Ok(CompiledFilter {
+        ast,
+        registry,
+        refs,
+        names,
+    })
+}
+
+impl CompiledFilter {
+    /// ประเมินกับหนึ่งแถวและคืนผล boolean ของ expression
+    ///
+    /// # Arguments
+    ///
+    /// * `row` - แถวข้อมูลที่ใช้ resolve property; property ที่ไม่มีจะเป็น `null`
+    ///
+    /// # Returns
+    ///
+    /// `Ok(true/false)` หรือ `ExprError` เมื่อ evaluator ประเมินสูตรไม่ได้
+    pub fn eval(&self, row: &Row) -> Result<bool, ExprError> {
+        let mut context = Context::new();
+        // identifier ธรรมดา: ค่าจากแถว หรือ null ถ้าไม่มี
+        for name in &self.names {
+            context.set(name, typed(row.cells.get(name).map(String::as_str)));
+        }
+        for (alias, property) in &self.refs {
+            context.set(alias, typed(row.cells.get(property).map(String::as_str)));
+        }
+        truthy(evaluate(&self.ast, &context, &self.registry)?)
+    }
+}
+
+/// Compile และประเมิน expression กับแถวเดียวในครั้งเดียว
+///
+/// # Arguments
+///
+/// * `expression` - สูตร boolean
+/// * `row` - แถวข้อมูลสำหรับ resolve property
+///
+/// # Returns
+///
+/// ผล boolean หรือ `ExprError` จากการ tokenize, parse หรือ evaluate
+pub fn eval_bool(expression: &str, row: &Row) -> Result<bool, ExprError> {
+    compile(expression)?.eval(row)
+}
+
+/// แทน `a.b.c` ด้วย alias หนึ่งตัวต่อชื่อ property ระดับ token
+/// คืน token ที่แทนแล้ว และรายการ (alias, ชื่อ property)
+fn rewrite_refs(tokens: &[Token]) -> (Vec<Token>, Vec<(String, String)>) {
+    let reserved: BTreeSet<&str> = tokens
+        .iter()
+        .filter(|token| token.kind == TokenKind::Identifier)
+        .map(|token| token.lexeme.as_str())
+        .collect();
+    let mut next_alias = 0;
+    let mut refs: Vec<(String, String)> = Vec::new();
+    let mut out = Vec::with_capacity(tokens.len());
+
+    let mut i = 0;
+    while i < tokens.len() {
+        // อ้างอิงแบบ bracket ที่มี prefix: `note["cost-usd"]`, `note["due date"]`
+        if let Some((end, property)) = bracket_ref(tokens, i) {
+            let alias = match refs.iter().find(|(_, name)| name == &property) {
+                Some((alias, _)) => alias.clone(),
+                None => {
+                    let alias = fresh_alias(&reserved, &mut next_alias);
+                    refs.push((alias.clone(), property));
+                    alias
+                }
+            };
+            out.push(Token {
+                kind: TokenKind::Identifier,
+                span: Span::new(tokens[i].span.start, tokens[end].span.end),
+                lexeme: alias,
+            });
+            i = end + 1;
+            continue;
+        }
+
+        // สะสม `ident (. ident)*` เป็นการอ้างอิงเดียว
+        let mut end = i;
+        if tokens[i].kind == TokenKind::Identifier {
+            while is_kind(tokens, end + 1, &TokenKind::Dot)
+                && is_kind(tokens, end + 2, &TokenKind::Identifier)
+            {
+                end += 2;
+            }
+        }
+        if end == i {
+            out.push(tokens[i].clone());
+            i += 1;
+            continue;
+        }
+
+        let mut parts: Vec<&str> = tokens[i..=end]
+            .iter()
+            .step_by(2)
+            .map(|token| token.lexeme.as_str())
+            .collect();
+        // `note.x` ย่อจาก `x` (Obsidian shorthand)
+        if parts[0] == "note" {
+            parts.remove(0);
+        }
+        let property = parts.join(".");
+
+        let alias = match refs.iter().find(|(_, name)| name == &property) {
+            Some((alias, _)) => alias.clone(),
+            None => {
+                let alias = fresh_alias(&reserved, &mut next_alias);
+                refs.push((alias.clone(), property));
+                alias
+            }
+        };
+        out.push(Token {
+            kind: TokenKind::Identifier,
+            span: Span::new(tokens[i].span.start, tokens[end].span.end),
+            lexeme: alias,
+        });
+        i = end + 1;
+    }
+    (out, refs)
+}
+
+/// alias ที่ไม่ชนกับ identifier ใน expression
+fn fresh_alias(reserved: &BTreeSet<&str>, next: &mut usize) -> String {
+    loop {
+        let alias = format!("__mylist_k{next}");
+        *next += 1;
+        if !reserved.contains(alias.as_str()) {
+            return alias;
+        }
+    }
+}
+
+fn is_kind(tokens: &[Token], index: usize, kind: &TokenKind) -> bool {
+    tokens.get(index).is_some_and(|token| token.kind == *kind)
+}
+
+/// จับรูปแบบ `ident ["key"]` → (index ปิด, ชื่อ property)
+fn bracket_ref(tokens: &[Token], i: usize) -> Option<(usize, String)> {
+    let prefixed = is_kind(tokens, i, &TokenKind::Identifier)
+        && is_kind(tokens, i + 1, &TokenKind::LBracket)
+        && is_kind(tokens, i + 2, &TokenKind::String)
+        && is_kind(tokens, i + 3, &TokenKind::RBracket);
+    if prefixed {
+        let prefix = tokens[i].lexeme.as_str();
+        let key = tokens[i + 2].lexeme.clone();
+        let property = if prefix == "note" {
+            key
+        } else {
+            format!("{prefix}.{key}")
+        };
+        return Some((i + 3, property));
+    }
+
+    None
+}
+
+fn typed(raw: Option<&str>) -> Value {
+    let Some(raw) = raw else {
+        return Value::Null;
+    };
+    if let Ok(number) = raw.parse::<f64>() {
+        return Value::Number(number);
+    }
+    match raw {
+        "true" => Value::Bool(true),
+        "false" => Value::Bool(false),
+        "" => Value::Null,
+        _ => Value::String(raw.to_owned()),
+    }
+}
+
+fn truthy(value: Value) -> Result<bool, ExprError> {
+    match value {
+        Value::Bool(value) => Ok(value),
+        Value::Null => Ok(false),
+        Value::Number(number) => Ok(number != 0.0),
+        Value::String(value) => Ok(!value.is_empty()),
+        _ => Err(ExprError::NotBoolean),
+    }
+}

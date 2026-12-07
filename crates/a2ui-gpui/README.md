@@ -1,38 +1,27 @@
-# a2ui-gpui (vendored fork)
+# a2ui-gpui
 
-Our own pinned copy of the A2UI GPUI renderer, vendored from
-[`Liangdi/a2ui`](https://github.com/Liangdi/a2ui) `crates/gpui`. It lives inside
-the bl1z workspace on purpose: upstream ships it as a **standalone workspace**
-with its own `Cargo.lock` because `gpui 0.2.2` pins `cocoa =0.26.0`, which
-conflicts with `dioxus`. bl1z has no dioxus, so we take ownership, drop the
-standalone `[workspace]`, and share the single bl1z lockfile.
+`a2ui-gpui` คือ renderer backend สำหรับแปลง component tree ของ A2UI เป็น element tree ของ GPUI และส่ง interaction กลับไปยัง `a2ui-base` เป็น fork ที่ vendored ไว้ใน workspace `bl1z` เพื่อควบคุม dependency และใช้ lockfile ร่วมกัน
 
-## Layers
+## ขอบเขต
 
-- `a2ui-base` (crates.io) — A2UI v1.0 protocol/model/catalog/processor. **No GUI
-  dependency**; safe for core crates.
-- this crate — the GPUI renderer. Depends on `gpui` + `gpui-component` +
-  `a2ui-image`, all behind the `backend` feature.
+- `a2ui-base` เป็น protocol/model/catalog/processor ที่ไม่ผูกกับ UI
+- crate นี้เพิ่ม walker, component renderer, image source และ theme สำหรับ GPUI
+- API ของ renderer เปิดใช้เฉพาะเมื่อเปิด feature `backend`
+- เมื่อไม่เปิด feature จะเป็น shell ขนาดเล็ก เหมาะกับการตรวจ workspace โดยไม่ดึง toolchain GUI
 
-## Build
+## API หลัก
 
-The renderer is behind the `backend` feature:
+เมื่อเปิด `backend` จะ re-export `GpuiApp`, `dispatch_event`, `FocusManager`, `apply_event_result` และ `customize` สำหรับ host ที่ต้องการเปิดหน้าต่าง GPUI
 
-```sh
+## การตรวจสอบ
+
+```bash
+cargo check -p a2ui-gpui
 cargo check -p a2ui-gpui --features backend
 ```
 
-GPUI needs system windowing/dev libraries. On Debian/Ubuntu:
+การ build `backend` ต้องใช้ system libraries ของ GPUI เช่น X11/Wayland, fontconfig, freetype, clang และ cmake ดูรายการติดตั้งที่ [README หลัก](../../README.md)
 
-```sh
-sudo apt-get install -y \
-  libxkbcommon-dev libxkbcommon-x11-dev \
-  libwayland-dev wayland-protocols \
-  libx11-dev libxcb1-dev \
-  libfontconfig1-dev libfreetype-dev \
-  pkg-config clang cmake
-```
+## แหล่งที่มาและใบอนุญาต
 
-A headless container without these cannot build this crate; build it on a
-desktop/CI image that has them. Without `--features backend` the crate compiles
-as an empty shell (only `a2ui-base` is pulled in).
+โค้ดนี้เป็น vendored fork ที่ปรับให้เข้ากับ workspace ของ bl1z และเผยแพร่ภายใต้ MIT ตาม manifest ของ crate

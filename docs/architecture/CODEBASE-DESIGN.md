@@ -6,7 +6,7 @@
 
 `crates/mylist-core` เป็น scaffold ที่ถูกต้องในแง่ตำแหน่ง แต่ยังเป็น **shallow module** เพราะ interface มีเพียง `PACKAGE_NAME` และยังไม่มี behavior ที่ caller ใช้ได้. ห้ามแก้ด้วยการ export struct ทุกตัวจากทุก subsystem เพราะจะเปลี่ยน crate ให้เป็นถุงรวม type ที่ไม่มี locality
 
-`crates/base-view` มี interface ซ้ำสองชุด: filesystem-backed `BaseView` ใน `src/lib.rs` และ editor-backed `BaseView<B>` ใน `src/editor.rs` พร้อม `ViewKind`, row types, Kanban และ Dashboard ซ้ำกัน. การเพิ่ม feature ต่อใน crate นี้จะเพิ่มความซ้ำและทำให้ seam ของ domain กับ rendererปนกัน จึงคงไว้เป็น legacy compatibility adapter และไม่ deepen ต่อ
+`crates/base-view` มี legacy interface เดิมใน `src/lib.rs`/`src/editor.rs` ที่ยังคงไว้เป็น compatibility adapter ขณะเดียวกัน public dataset layer ใน `src/dataset.rs`, filter และ parser ของ Obsidian `.base` เป็นชั้น UI-free ที่ `apps/mylist` ใช้ระหว่าง migration. ห้ามย้าย ownership ของ Document, Query หรือ Projection จาก `mylist-core` มาไว้ที่ crate นี้
 
 `crates/bl1z` เป็น deep formula module ที่มี interface หลักอยู่แล้ว (`tokenize`, parse/evaluate และ function registry). `crates/base-rs` เป็น facade/value adapter ของ formula และ Base semantics; ห้ามย้าย formula implementation เข้า `mylist-core`
 
@@ -32,7 +32,7 @@ apps/mylist
 
 QueryEngine ──formula seam──> bl1z
 PropertyResolver ──value compatibility──> base-rs (เฉพาะที่ contract ต้องใช้)
-base-view ──legacy adapter (ชั่วคราว)──> contracts ที่กำลังถูกแทนที่
+base-view ──Obsidian parser + dataset adapter (ช่วง migration)──> apps/mylist
 ```
 
 ลูกศรแสดง dependency direction เท่านั้น. `mylist-core` ไม่เรียกกลับไปหา app และ app ไม่อ่าน filesystem หรือประเมินสูตรเอง
@@ -176,7 +176,6 @@ impl ProjectionEngine {
 |---|---|---|
 | `base-view::BaseView` ใน `lib.rs` | freeze และใช้เป็น compatibility adapter ชั่วคราว | มี filesystem + view + mutation + rendering policy ใน interface เดียว |
 | `base-view::editor::BaseView` | freeze และห้ามเพิ่ม view kind ใหม่ | มี `ViewKind`, Document และ projections ซ้ำกับอีก implementation |
-| `markdown-editor` | คงไว้จน app มี editor consumer จริง | เป็น editor state adapter ไม่ใช่ domain DocumentStore |
 | `base-rs::formula` | คงเป็น facade ของ `bl1z` | เป็น seam ที่ได้รับการยอมรับ ไม่สร้าง evaluator ใหม่ |
 | ZIP `dashboard.rs` evaluator | ไม่ย้าย | เป็น legacy compatibility reference; semantics ต้องผ่าน `bl1z` |
 

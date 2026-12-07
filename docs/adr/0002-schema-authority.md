@@ -1,6 +1,6 @@
 # ADR-0002: แยก schema ของ plugin ออกจาก schema ของ Mylist workspace
 
-- สถานะ: Accepted
+- สถานะ: Superseded by ADR-0003 (Obsidian `.base` เป็น canonical; `schemas/` ถูกถอดออก)
 - วันที่: 2026-12-02
 - ขอบเขต: `bl1z` plugin ecosystem และ `mylist` desktop workspace
 

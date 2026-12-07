@@ -14,17 +14,17 @@ publish = false
 default = []
 # The single switch that links the gpui + gpui-component stack. OFF by default
 # so the crate is an empty shell without the heavy GUI toolchain.
-backend = ["dep:gpui", "dep:gpui-component", "dep:gpui-component-assets", "dep:a2ui-image"]
+backend = ["dep:gpui", "dep:gpui-component", "dep:a2ui-image"]
 
 [dependencies]
 # Framework-agnostic A2UI core (protocol/model/catalog/processor). No GUI dep.
 a2ui-base = "0.3.1"
 serde_json = "1"
-# Optional GPUI runtime; default features pull the Linux wayland + x11 backends.
-gpui = { version = "0.2.2", optional = true }
+# Optional GPUI runtime; gpui-kit/gpui-component 0.12 are built on gpui-pre 0.3.15.
+# Keeping the same package identity is required so their App/Element/Styled types
+# remain interchangeable when the backend feature is enabled.
+gpui = { package = "gpui-pre", version = "=0.3.15", optional = true }
 # longbridge gpui-component widget set; default-features=false drops optional extras.
 gpui-component = { version = "0.12.0", default-features = false, optional = true }
-# Bundled fonts + icon assets required by `gpui_component::init`.
-gpui-component-assets = { version = "0.5.1", optional = true }
 # Shared image source resolution (http / data: / file:// -> bytes).
 a2ui-image = { version = "0.3.1", optional = true }

@@ -37,14 +37,13 @@ use gpui::prelude::*;
 use gpui::{AnyElement, ClickEvent, Context, Entity, Image, Render, Subscription, div, px};
 use gpui_component::TitleBar;
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::divider::Divider;
 use gpui_component::input::InputState;
 use gpui_component::select::{SearchableVec, SelectState};
 use gpui_component::slider::SliderState;
 use gpui_component::{h_flex, v_flex};
 use serde_json::Value;
 
-use crate::components::Walk;
+use crate::components::{Walk, render_divider};
 use crate::theme;
 use crate::walker::render_node;
 
@@ -246,7 +245,7 @@ impl GpuiApp {
             .gap_3()
             .w(px(248.))
             .child(brand)
-            .child(Divider::horizontal().color(theme::LINE))
+            .child(render_divider())
             .child(section)
             .child(
                 div()
@@ -255,7 +254,7 @@ impl GpuiApp {
                     .overflow_y_scroll()
                     .child(list),
             )
-            .child(Divider::horizontal().color(theme::LINE))
+            .child(render_divider())
             .child(footer)
             .into_any_element()
     }
@@ -311,7 +310,7 @@ impl GpuiApp {
             .size_full()
             .bg(theme::BASE)
             .child(top_bar)
-            .child(Divider::horizontal().color(theme::LINE))
+            .child(render_divider())
             .child(preview)
             .into_any_element()
     }

@@ -1,0 +1,158 @@
+//! ตาราง (read-only) — เส้นตาราง/หัวตาราง/สี ใช้ token จาก Theme
+//!
+//! ทุกสีมาจากธีม: `tokens.table_head`, `tokens.table`, `table_row_border`,
+//! `foreground`, `muted_foreground` — ไม่มีสี hardcode
+
+use base_view::{infer_property_type, PropertyType, Table};
+use gpui::component::ActiveTheme;
+use gpui::prelude::*;
+use gpui::{div, px, AnyElement, App, SharedString};
+
+/// ความสูงหัวตาราง/แถว และ padding ของ cell
+const HEAD_H: f32 = 34.0;
+const ROW_H: f32 = 32.0;
+const CELL_PX: f32 = 10.0;
+
+/// วาดตาราง: หัวตารางมี bg เฉพาะ, ทุก cell มีเส้นขวา, ทุกแถวมีเส้นล่าง
+pub fn render(table: &Table, labels: &[(String, String)], cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let head_bg = theme.tokens.table_head;
+    let head_fg = theme.table_head_foreground;
+    let row_bg = theme.tokens.table;
+    let row_hover = theme.table_hover;
+    let line = theme.table_row_border;
+    let fg = theme.foreground;
+    let muted = theme.muted_foreground;
+
+    let header: Vec<AnyElement> = table
+        .columns
+        .iter()
+        .map(|column| {
+            let label = labels
+                .iter()
+                .find(|(key, _)| key == column)
+                .map(|(_, label)| label.clone())
+                .unwrap_or_else(|| column.clone());
+            let kind = infer_property_type(
+                column,
+                table
+                    .rows
+                    .iter()
+                    .filter_map(|row| row.cells.get(column))
+                    .map(String::as_str),
+            );
+            cell()
+                .bg(head_bg)
+                .text_color(head_fg)
+                .text_size(px(crate::theme::FONT_UI))
+                .gap(px(6.))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .child(
+                    crate::icons::in_app(icon_for(kind))
+                        .size(px(12.))
+                        .text_color(muted),
+                )
+                .child(SharedString::from(label))
+                .border_color(line)
+                .into_any_element()
+        })
+        .collect();
+
+    let rows: Vec<AnyElement> = table
+        .rows
+        .iter()
+        .enumerate()
+        .map(|(index, row)| {
+            let cells: Vec<AnyElement> = table
+                .columns
+                .iter()
+                .map(|column| {
+                    let value = row.cells.get(column).cloned().unwrap_or_default();
+                    let empty = value.is_empty();
+                    let numeric = base_view::property_type::is_numeric_text(&value);
+                    let mut el = cell()
+                        .bg(row_bg)
+                        .hover(move |style| style.bg(row_hover))
+                        .text_color(if empty { muted } else { fg })
+                        .border_color(line)
+                        .child(SharedString::from(if empty {
+                            "—".to_owned()
+                        } else {
+                            value
+                        }));
+                    if numeric {
+                        el = el.justify_end();
+                    }
+                    el.into_any_element()
+                })
+                .collect();
+
+            div()
+                .id(SharedString::from(format!("row-{index}")))
+                .flex()
+                .flex_row()
+                .h(px(ROW_H))
+                .border_b_1()
+                .border_color(line)
+                .hover(move |style| style.bg(row_hover))
+                .children(cells)
+                .into_any_element()
+        })
+        .collect();
+
+    div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .rounded(px(crate::theme::RADIUS_SM))
+        .border_1()
+        .border_color(line)
+        .overflow_hidden()
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .h(px(HEAD_H))
+                .border_b_1()
+                .border_color(line)
+                .children(header),
+        )
+        .child(
+            div()
+                .id("table-body")
+                .flex()
+                .flex_col()
+                .overflow_y_scroll()
+                .children(rows),
+        )
+        .into_any_element()
+}
+
+/// ไอคอนประจำชนิด property
+fn icon_for(kind: PropertyType) -> crate::icons::AppIcon {
+    use crate::icons::AppIcon;
+    match kind {
+        PropertyType::Text => AppIcon::TextProperty,
+        PropertyType::Number => AppIcon::NumberProperty,
+        PropertyType::Date => AppIcon::Calendar,
+        PropertyType::List => AppIcon::ListProperty,
+        PropertyType::MultiSelect => AppIcon::MultiSelectProperty,
+        PropertyType::Formula => AppIcon::FormulaProperty,
+        PropertyType::File => AppIcon::Document,
+        PropertyType::Link => AppIcon::LinkProperty,
+        PropertyType::Email => AppIcon::MailProperty,
+    }
+}
+
+fn cell() -> gpui::Div {
+    div()
+        .flex()
+        .items_center()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .px(px(CELL_PX))
+        .border_r_1()
+        .text_size(px(crate::theme::FONT_CONTENT))
+        .overflow_hidden()
+}

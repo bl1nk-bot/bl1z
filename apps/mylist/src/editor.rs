@@ -3,7 +3,7 @@
 
 use crate::actions::{
     AcceptCompletion, AcceptOrIndent, AcceptOrNewline, NextBookmark, PrevBookmark, SelectNext,
-    SelectPrev, ToggleBookmark, ToggleBreakpoint, ToggleFind, ToggleStar,
+    SelectPrev, ToggleBookmark, ToggleBreakpoint, ToggleFind, ToggleStar, ToggleTable,
 };
 use crate::settings::Settings;
 use crate::{autocomplete, icons, theme, themes};
@@ -14,8 +14,8 @@ use gpui::component::input::{Editor, EditorState, Input, InputEvent, InputState,
 use gpui::component::ActiveTheme;
 use gpui::prelude::*;
 use gpui::{
-    div, px, AnyElement, Context, Entity, Hsla, InteractiveElement, Render, SharedString,
-    StatefulInteractiveElement, Subscription, Window,
+    div, px, AnyElement, Context, Entity, FocusHandle, Hsla, InteractiveElement, Render,
+    SharedString, StatefulInteractiveElement, Subscription, Window,
 };
 use mylist_core::complete::{
     cycle_index, token_prefix, word_candidates, CompletionEngine, Symbol, SymbolKind,
@@ -44,6 +44,11 @@ pub struct EditorView {
     find_input: Entity<InputState>,
     find_replacement: Entity<InputState>,
     search_results: Vec<SearchRow>,
+    table_open: bool,
+    table: Option<base_view::Table>,
+    table_labels: Vec<(String, String)>,
+    table_note: Option<String>,
+    table_focus: FocusHandle,
     markers: Markers,
     marker_store: MarkerStore,
     current_path: Option<String>,
@@ -92,6 +97,11 @@ impl EditorView {
             find_input,
             find_replacement,
             search_results: Vec::new(),
+            table_open: false,
+            table: None,
+            table_labels: Vec::new(),
+            table_note: None,
+            table_focus: cx.focus_handle(),
             markers: Markers::default(),
             marker_store: load_marker_store(),
             current_path: None,
@@ -227,11 +237,134 @@ impl EditorView {
         cx.notify();
     }
 
+    /// โหลดตารางจาก settings: `.base` (view แรก) หรือ `.csv`/`.tsv`
+    ///
+    /// เก็บเหตุผลที่โหลดไม่ได้ไว้ใน `table_note` — ไม่แสดงตารางว่างเงียบ ๆ
+    fn load_table(&mut self) {
+        self.table = None;
+        self.table_labels.clear();
+        self.table_note = None;
+
+        let (Some(root), Some(relative)) = (
+            self.settings.workspace.root.clone(),
+            self.settings.workspace.table.clone(),
+        ) else {
+            self.table_note = Some("ตั้ง workspace.root และ workspace.table ก่อน".to_owned());
+            return;
+        };
+        let relative_path = PathBuf::from(&relative);
+        if relative_path.is_absolute()
+            || relative_path
+                .components()
+                .any(|component| component == std::path::Component::ParentDir)
+        {
+            self.table_note = Some("workspace.table ต้องเป็น path สัมพัทธ์ภายใน root".to_owned());
+            return;
+        }
+
+        let root = match std::fs::canonicalize(root) {
+            Ok(root) => root,
+            Err(error) => {
+                self.table_note = Some(format!("หา workspace ไม่ได้: {error}"));
+                return;
+            }
+        };
+        let path = match std::fs::canonicalize(root.join(&relative_path)) {
+            Ok(path) if path.starts_with(&root) => path,
+            Ok(_) => {
+                self.table_note = Some("workspace.table อยู่นอก workspace root".to_owned());
+                return;
+            }
+            Err(error) => {
+                self.table_note = Some(format!("หาไฟล์ตารางไม่ได้: {error}"));
+                return;
+            }
+        };
+        let is_base = path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("base"));
+
+        if !is_base {
+            match base_view::dataset::load_single(&path) {
+                Ok(table) => self.table = Some(table),
+                Err(error) => self.table_note = Some(format!("อ่านตารางไม่ได้: {error}")),
+            }
+            return;
+        }
+
+        let source = match std::fs::read_to_string(&path) {
+            Ok(source) => source,
+            Err(error) => {
+                self.table_note = Some(format!("อ่าน .base ไม่ได้: {error}"));
+                return;
+            }
+        };
+        let base = match base_view::BaseFile::parse(&source) {
+            Ok(base) => base,
+            Err(error) => {
+                self.table_note = Some(format!(".base ไม่ถูกต้อง: {error}"));
+                return;
+            }
+        };
+        let Some(view) = base.views.first() else {
+            self.table_note = Some(".base ไม่มี view".to_owned());
+            return;
+        };
+        if view.kind != "table" {
+            self.table_note = Some(format!(
+                "view `{}` เป็นชนิด {} — ยังรองรับเฉพาะ table",
+                view.name, view.kind
+            ));
+            return;
+        }
+
+        let labels = base.columns(view);
+        let files = match base_view::dataset::collect_markdown(&root) {
+            Ok(files) => files,
+            Err(error) => {
+                self.table_note = Some(format!("อ่าน vault ไม่ได้: {error}"));
+                return;
+            }
+        };
+        let table = match base_view::dataset::load(&root, &files, &view.order) {
+            Ok(table) => table,
+            Err(error) => {
+                self.table_note = Some(format!("โหลด dataset ไม่ได้: {error}"));
+                return;
+            }
+        };
+
+        let mut filtered_table = table.clone();
+        for filters in [base.filters.as_ref(), view.filters.as_ref()]
+            .into_iter()
+            .flatten()
+        {
+            if let Err(error) = base_view::filter::apply(&mut filtered_table, filters) {
+                // ฟังก์ชันของ Obsidian ที่ยังไม่รองรับ → แสดงข้อมูลทั้งชุดพร้อมบอกเหตุ
+                self.table_note = Some(format!("filter ใช้ไม่ได้ ({error}) — แสดงข้อมูลทั้งชุด"));
+                self.table = Some(table);
+                self.table_labels = labels;
+                return;
+            }
+        }
+        base_view::apply_sort(&mut filtered_table, &view.sort);
+        base_view::apply_limit(&mut filtered_table, view.limit);
+
+        self.table = Some(filtered_table);
+        self.table_labels = labels;
+    }
+
     /// เปิด/ปิด find bar (Ctrl+F)
-    fn toggle_find(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    fn toggle_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.table_open {
+            return;
+        }
         self.find_open = !self.find_open;
         if self.find_open {
             self.apply_find_query(cx);
+            self.find_input
+                .update(cx, |state, cx| state.focus(window, cx));
         } else {
             self.editor.update(cx, |state, cx| state.close_search(cx));
         }
@@ -247,6 +380,9 @@ impl EditorView {
     }
 
     fn find_step(&mut self, back: bool, cx: &mut Context<Self>) {
+        if self.table_open {
+            return;
+        }
         self.editor.update(cx, |state, cx| {
             if back {
                 state.previous_search_match(cx);
@@ -258,6 +394,9 @@ impl EditorView {
     }
 
     fn replace_one(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.table_open {
+            return;
+        }
         let replacement = self.find_replacement.read(cx).value().to_string();
         self.editor.update(cx, |state, cx| {
             state.replace_current_search_match(&replacement, window, cx);
@@ -266,7 +405,14 @@ impl EditorView {
     }
 
     fn replace_every(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.table_open {
+            return;
+        }
+        let query = self.find_input.read(cx).value().to_string();
         let replacement = self.find_replacement.read(cx).value().to_string();
+        if !replace_all_allowed(&query) {
+            return;
+        }
         self.editor.update(cx, |state, cx| {
             state.replace_all_search_matches(&replacement, window, cx)
         });
@@ -315,6 +461,10 @@ impl EditorView {
         let key = row.path.to_string_lossy().to_string();
         self.markers = self.marker_store.get(&key).cloned().unwrap_or_default();
         self.current_path = Some(key);
+        self.table_open = false;
+        self.table = None;
+        self.table_labels.clear();
+        self.table_note = None;
         self.search_open = false;
         self.search_results.clear();
         cx.notify();
@@ -399,15 +549,19 @@ impl Render for EditorView {
                             .gap(px(6.))
                             .child(
                                 div()
-                                    .text_size(px(10.))
+                                    .text_size(px(crate::theme::FONT_UI))
                                     .text_color(accent)
                                     .child(symbol.kind.marker()),
                             )
-                            .child(div().text_size(px(12.5)).child(symbol.name.clone())),
+                            .child(
+                                div()
+                                    .text_size(px(crate::theme::FONT_UI))
+                                    .child(symbol.name.clone()),
+                            ),
                     )
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(px(crate::theme::FONT_UI))
                             .text_color(muted_fg)
                             .child(signature),
                     )
@@ -447,7 +601,7 @@ impl Render for EditorView {
                     .px(px(theme::SPACE_SM))
                     .py(px(theme::SPACE_XS))
                     .rounded(px(theme::RADIUS_SM))
-                    .text_size(px(12.))
+                    .text_size(px(crate::theme::FONT_UI))
                     .text_color(if active { accent } else { fg })
                     .child(name)
                     .on_click(cx.listener(move |this, _ev, _window, cx| {
@@ -497,8 +651,13 @@ impl Render for EditorView {
                     .px(px(theme::SPACE_SM))
                     .py(px(theme::SPACE_XS))
                     .rounded(px(theme::RADIUS_SM))
-                    .child(div().text_size(px(12.5)).child(filename))
-                    .child(div().text_size(px(11.)).text_color(muted_fg).child(snippet))
+                    .child(div().text_size(px(crate::theme::FONT_UI)).child(filename))
+                    .child(
+                        div()
+                            .text_size(px(crate::theme::FONT_UI))
+                            .text_color(muted_fg)
+                            .child(snippet),
+                    )
                     .on_click(cx.listener(move |this, _ev, window, cx| {
                         this.open_result(index, window, cx);
                     }))
@@ -521,6 +680,35 @@ impl Render for EditorView {
             .child(Input::new(&self.search_input))
             .children(search_rows);
 
+        let body: AnyElement = if self.table_open {
+            let table_body = match &self.table {
+                Some(table) => crate::table::render(table, &self.table_labels, cx),
+                None => div()
+                    .text_color(muted_fg)
+                    .text_size(px(crate::theme::FONT_UI))
+                    .child("ไม่มีตาราง — ตั้ง workspace.table เป็น .base/.csv/.tsv")
+                    .into_any_element(),
+            };
+            let mut table_area = div()
+                .id("table-area")
+                .key_context("Editor")
+                .track_focus(&self.table_focus)
+                .flex()
+                .flex_col()
+                .gap(px(theme::SPACE_SM));
+            if let Some(note) = &self.table_note {
+                table_area = table_area.child(
+                    div()
+                        .text_color(muted_fg)
+                        .text_size(px(crate::theme::FONT_UI))
+                        .child(note.clone()),
+                );
+            }
+            table_area.child(table_body).into_any_element()
+        } else {
+            Editor::new(&self.editor).h_full().into_any_element()
+        };
+
         let find_bar = div()
             .mx(px(theme::SPACE_MD))
             .mb(px(theme::SPACE_XS))
@@ -538,27 +726,19 @@ impl Render for EditorView {
             .child(div().flex_1().child(Input::new(&self.find_replacement)))
             .child(find_button(
                 "Prev",
-                cx.listener(|this, _ev, _window, cx| {
-                    this.find_step(true, cx);
-                }),
+                cx.listener(|this, _ev, _window, cx| this.find_step(true, cx)),
             ))
             .child(find_button(
                 "Next",
-                cx.listener(|this, _ev, _window, cx| {
-                    this.find_step(false, cx);
-                }),
+                cx.listener(|this, _ev, _window, cx| this.find_step(false, cx)),
             ))
             .child(find_button(
                 "Replace",
-                cx.listener(|this, _ev, window, cx| {
-                    this.replace_one(window, cx);
-                }),
+                cx.listener(|this, _ev, window, cx| this.replace_one(window, cx)),
             ))
             .child(find_button(
                 "All",
-                cx.listener(|this, _ev, window, cx| {
-                    this.replace_every(window, cx);
-                }),
+                cx.listener(|this, _ev, window, cx| this.replace_every(window, cx)),
             ))
             .child(find_button(
                 "Close",
@@ -569,11 +749,7 @@ impl Render for EditorView {
                 }),
             ));
 
-        let mut editor_area = div()
-            .flex_1()
-            .relative()
-            .p(px(theme::SPACE_MD))
-            .child(Editor::new(&self.editor).h_full());
+        let mut editor_area = div().flex_1().relative().p(px(theme::SPACE_MD)).child(body);
         if self.open {
             editor_area = editor_area.child(popup);
         }
@@ -597,7 +773,7 @@ impl Render for EditorView {
                             .size(px(16.))
                             .text_color(muted_fg),
                     )
-                    .child(div().text_size(px(14.)).child("Untitled")),
+                    .child(div().text_size(px(crate::theme::FONT_UI)).child("Untitled")),
             )
             .child(
                 div()
@@ -638,7 +814,7 @@ impl Render for EditorView {
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(px(crate::theme::FONT_UI))
                                     .text_color(muted_fg)
                                     .child(current_theme),
                             )
@@ -660,7 +836,7 @@ impl Render for EditorView {
                             .child(star.size(px(18.)).text_color(star_color))
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(px(crate::theme::FONT_UI))
                                     .text_color(muted_fg)
                                     .child(if starred { "Starred" } else { "Star" }),
                             )
@@ -678,7 +854,7 @@ impl Render for EditorView {
         if self.theme_open {
             main_col = main_col.child(theme_panel);
         }
-        if self.find_open {
+        if self.find_open && !self.table_open {
             main_col = main_col.child(find_bar);
         }
         main_col = main_col.child(editor_area);
@@ -691,6 +867,21 @@ impl Render for EditorView {
             .text_color(fg)
             .flex()
             .flex_row()
+            .on_action(cx.listener(|this, _: &ToggleTable, window, cx| {
+                this.table_open = !this.table_open;
+                if this.table_open {
+                    this.find_open = false;
+                    this.editor.update(cx, |state, cx| state.close_search(cx));
+                    this.open = false;
+                    this.suggest.clear();
+                    this.load_table();
+                    let table_focus = this.table_focus.clone();
+                    window.defer(cx, move |window, cx| {
+                        table_focus.focus(window, cx);
+                    });
+                }
+                cx.notify();
+            }))
             .on_action(cx.listener(|this, _: &ToggleFind, window, cx| {
                 this.toggle_find(window, cx);
             }))
@@ -779,7 +970,7 @@ impl Render for EditorView {
                             .gap(px(theme::SPACE_SM))
                             .pb(px(theme::SPACE_MD))
                             .child(icons::app_mark().size(px(22.)).text_color(accent))
-                            .child(div().text_size(px(16.)).child("Mylist")),
+                            .child(div().text_size(px(crate::theme::FONT_UI)).child("Mylist")),
                     )
                     .child(nav_item(icons::AppIcon::Search, "Search", sidebar_fg))
                     .child(nav_item(icons::AppIcon::Agent, "Agent", sidebar_fg))
@@ -788,7 +979,7 @@ impl Render for EditorView {
                     .child(
                         div()
                             .pt(px(theme::SPACE_MD))
-                            .text_size(px(11.))
+                            .text_size(px(crate::theme::FONT_UI))
                             .text_color(muted_fg)
                             .child("Marks"),
                     )
@@ -800,6 +991,10 @@ impl Render for EditorView {
 
 fn marker_store_path() -> PathBuf {
     Settings::config_dir().join("markers.json")
+}
+
+fn replace_all_allowed(query: &str) -> bool {
+    !query.is_empty()
 }
 
 fn load_marker_store() -> MarkerStore {
@@ -824,8 +1019,17 @@ fn mark_row(
         .px(px(theme::SPACE_SM))
         .py(px(theme::SPACE_XS))
         .rounded(px(theme::RADIUS_SM))
-        .child(div().text_size(px(10.)).text_color(color).child(label))
-        .child(div().text_size(px(12.)).child(format!("{}", line + 1)))
+        .child(
+            div()
+                .text_size(px(crate::theme::FONT_UI))
+                .text_color(color)
+                .child(label),
+        )
+        .child(
+            div()
+                .text_size(px(crate::theme::FONT_UI))
+                .child(format!("{}", line + 1)),
+        )
         .on_click(cx.listener(move |this, _ev, window, cx| {
             this.goto_line(line, window, cx);
         }))
@@ -842,7 +1046,12 @@ fn nav_item(icon: icons::AppIcon, label: &'static str, fg: Hsla) -> impl IntoEle
         .py(px(theme::SPACE_XS))
         .rounded(px(theme::RADIUS_SM))
         .child(icons::in_app(icon).size(px(16.)).text_color(fg))
-        .child(div().text_size(px(13.)).text_color(fg).child(label))
+        .child(
+            div()
+                .text_size(px(crate::theme::FONT_UI))
+                .text_color(fg)
+                .child(label),
+        )
 }
 
 /// ปุ่มเล็ก ๆ ของ find bar
@@ -859,4 +1068,19 @@ fn find_button(
         .child(label)
         .on_click(on_click)
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::replace_all_allowed;
+
+    #[test]
+    fn replace_all_allows_case_insensitive_search_queries() {
+        assert!(replace_all_allowed("FOO"));
+    }
+
+    #[test]
+    fn replace_all_rejects_only_empty_query() {
+        assert!(!replace_all_allowed(""));
+    }
 }
