@@ -41,7 +41,9 @@ for builddir in "$TARGET"/*/build; do
   profile=$(basename "$(dirname "$builddir")")
   for pkg in "$builddir"/*; do
     [[ -d "$pkg" ]] || continue
-    mapfile -t hashes < <(ls -1t "$pkg" 2>/dev/null)
+    # เอาเฉพาะ dir ที่ชื่อเป็น hash 16 hex (layout ใหม่: build/<pkg>/<hash>/)
+    # ห้ามแตะ out/ output/invoked.timestamp และไฟล์ของ build script
+    mapfile -t hashes < <(ls -1t "$pkg" 2>/dev/null | grep -E '^[0-9a-f]{16}$')
     ((${#hashes[@]} > KEEP)) || continue
     for old in "${hashes[@]:KEEP}"; do
       path="$pkg/$old"
