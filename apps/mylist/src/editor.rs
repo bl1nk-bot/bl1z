@@ -48,6 +48,8 @@ pub struct EditorView {
     table: Option<base_view::Table>,
     table_labels: Vec<(String, String)>,
     table_note: Option<String>,
+    /// error ล่าสุดที่ต้องเห็นบนหน้าจอ (ไม่ใช่ log เงียบ)
+    error: Option<String>,
     table_focus: FocusHandle,
     markers: Markers,
     marker_store: MarkerStore,
@@ -101,6 +103,7 @@ impl EditorView {
             table: None,
             table_labels: Vec::new(),
             table_note: None,
+            error: None,
             table_focus: cx.focus_handle(),
             markers: Markers::default(),
             marker_store: load_marker_store(),
@@ -202,17 +205,31 @@ impl EditorView {
         });
     }
 
+    /// รายงาน error ให้ผู้ใช้เห็น (stderr + แถบแดงในหน้าต่าง) ไม่กลืนเงียบ
+    fn report_error(&mut self, message: String) {
+        eprintln!("mylist: {message}");
+        self.error = Some(message);
+    }
+
     /// บันทึก markers ของไฟล์ปัจจุบันลง store + ไฟล์
     fn persist_markers(&mut self) {
         if let Some(key) = &self.current_path {
             self.marker_store.set(key.clone(), self.markers.clone());
         }
-        if let Ok(json) = self.marker_store.to_json() {
-            let path = marker_store_path();
-            if let Some(parent) = path.parent() {
-                let _ = std::fs::create_dir_all(parent);
+        match self.marker_store.to_json() {
+            Ok(json) => {
+                let path = marker_store_path();
+                if let Some(parent) = path.parent() {
+                    if let Err(error) = std::fs::create_dir_all(parent) {
+                        self.report_error(format!("สร้างโฟลเดอร์ markers ไม่ได้: {error}"));
+                        return;
+                    }
+                }
+                if let Err(error) = std::fs::write(&path, json) {
+                    self.report_error(format!("บันทึก markers ไม่ได้: {error}"));
+                }
             }
-            let _ = std::fs::write(path, json);
+            Err(error) => self.report_error(format!("แปลง markers เป็น JSON ไม่ได้: {error}")),
         }
     }
 
@@ -230,7 +247,9 @@ impl EditorView {
 
     fn pick_theme(&mut self, name: String, cx: &mut Context<Self>) {
         self.settings.theme = name;
-        let _ = self.settings.save();
+        if let Err(error) = self.settings.save() {
+            self.report_error(format!("บันทึก settings ไม่ได้: {error}"));
+        }
         let dark = self.settings.is_dark();
         themes::apply_named(cx, &self.settings.theme, dark);
         self.theme_open = false;
@@ -848,6 +867,21 @@ impl Render for EditorView {
             );
 
         let mut main_col = div().flex_1().h_full().flex().flex_col().child(header);
+        if let Some(error) = self.error.clone() {
+            main_col = main_col.child(
+                div()
+                    .mx(px(theme::SPACE_MD))
+                    .mb(px(theme::SPACE_SM))
+                    .p(px(theme::SPACE_SM))
+                    .rounded(px(theme::RADIUS_SM))
+                    .bg(popover)
+                    .border_1()
+                    .border_color(danger)
+                    .text_color(danger)
+                    .text_size(px(theme::FONT_UI))
+                    .child(error),
+            );
+        }
         if self.search_open {
             main_col = main_col.child(search_panel);
         }

@@ -47,7 +47,14 @@ mod gui {
     use gpui::{px, size, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions};
 
     pub fn run() {
-        let settings = crate::settings::Settings::load();
+        let settings = match crate::settings::Settings::load() {
+            Ok(settings) => settings,
+            Err(error) => {
+                // ไฟล์ตั้งค่าเสีย = หยุดพร้อมบอก path/บรรทัด ไม่ใช่รันด้วยค่าดีฟอลต์เงียบ ๆ
+                eprintln!("mylist: {error}");
+                std::process::exit(1);
+            }
+        };
         let locale = settings.locale.clone();
 
         gpui::application()
