@@ -6,7 +6,9 @@
 
 - parse `.base` YAML ด้วย `BaseFile`, `View`, `Sort`, `GroupBy` และ `PropertyConfig`
 - โหลด dataset เป็น `Table` ที่ประกอบด้วย `columns` และ `Row`
-- รองรับ `file.*` properties จากไฟล์ Markdown/CSV/TSV
+- คำนวณ automatic `file.*` properties จาก vault/file จริง: `name`, `basename`, `path`,
+  `folder`, `ext`, `size`, `ctime`, `mtime`, `day`, `tags`, `etags`, `outlinks`,
+  `embeds` และ `inlinks`
 - ตรวจ path ให้อยู่ภายใน dataset root
 - filter ด้วย expression, sort หลายคีย์ และจำกัดจำนวนแถวด้วย `limit`
 - infer ชนิด property สำหรับชั้น renderer

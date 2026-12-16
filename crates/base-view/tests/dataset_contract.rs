@@ -1,4 +1,4 @@
-use base_view::dataset::{load, load_single};
+use base_view::dataset::{load, load_single, Vault};
 use std::fs;
 use std::path::{Path, PathBuf};
 use tempfile::tempdir;
@@ -37,6 +37,49 @@ fn markdown_frontmatter_becomes_a_row() {
         Some("notes/a.md")
     );
     assert_eq!(row.cells.get("file.ext").map(String::as_str), Some("md"));
+}
+
+#[test]
+fn markdown_exposes_automatic_file_metadata_and_links() {
+    let dir = tempdir().unwrap();
+    write(
+        dir.path(),
+        "notes/a.md",
+        "---\ntags: [project, rust]\n---\n#project [[notes/b]] ![[assets/cover.png]]\n",
+    );
+    write(dir.path(), "notes/b.md", "---\n---\n[[notes/a]]\n");
+    write(dir.path(), "assets/cover.png", "png");
+
+    let table = load(dir.path(), &[PathBuf::from("notes/a.md")], &[]).unwrap();
+    let row = &table.rows[0];
+
+    assert_eq!(
+        row.cells.get("file.folder").map(String::as_str),
+        Some("notes")
+    );
+    assert_eq!(row.cells.get("file.day").map(String::as_str), Some(""));
+    assert!(row.cells["file.size"].parse::<u64>().unwrap() > 0);
+    assert!(!row.cells["file.ctime"].is_empty());
+    assert!(!row.cells["file.mtime"].is_empty());
+    assert!(row.cells["file.ctime"].contains('T'));
+    assert!(row.cells["file.mtime"].contains('T'));
+    assert!(row.cells["file.tags"].contains("#project"));
+    assert!(row.cells["file.tags"].contains("#rust"));
+    assert!(row.cells["file.etags"].contains("project"));
+    assert!(row.cells["file.outlinks"].contains("notes/b"));
+    assert!(row.cells["file.embeds"].contains("assets/cover.png"));
+    assert!(row.cells["file.inlinks"].contains("notes/b.md"));
+    assert!(!row.cells["file.inlinks"].contains("notes/a.md"));
+}
+
+#[test]
+fn markdown_filename_exposes_file_day() {
+    let dir = tempdir().unwrap();
+    write(dir.path(), "2025-06-12.md", "content\n");
+
+    let table = load(dir.path(), &[PathBuf::from("2025-06-12.md")], &[]).unwrap();
+
+    assert_eq!(table.rows[0].cells["file.day"], "2025-06-12");
 }
 
 #[test]
@@ -233,4 +276,27 @@ fn csv_header_order_is_preserved_not_sorted() {
     write(dir.path(), "data.csv", "zeta,alpha\n1,2\n");
     let table = load_single(&dir.path().join("data.csv")).unwrap();
     assert_eq!(table.columns, vec!["zeta", "alpha"]);
+}
+
+#[test]
+fn vault_loads_internal_paths_with_posix_separators_on_any_host() {
+    let dir = tempdir().unwrap();
+    write(dir.path(), "notes/a.md", "---\nstatus: Todo\n---\n");
+
+    let vault = Vault::new(dir.path());
+    let table = vault.load(&[PathBuf::from(r"notes\a.md")], &[]).unwrap();
+
+    assert_eq!(table.rows[0].path, "notes/a.md");
+}
+
+#[test]
+fn vault_rejects_windows_absolute_paths_even_on_unix() {
+    let dir = tempdir().unwrap();
+    let vault = Vault::new(dir.path());
+
+    let error = vault
+        .load(&[PathBuf::from(r"C:\outside\secret.md")], &[])
+        .unwrap_err();
+
+    assert!(error.to_string().contains("escapes dataset root"));
 }

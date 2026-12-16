@@ -1,0 +1,28 @@
+[package]
+name = "base-gpui-thumbnail"
+version = "0.1.0"
+edition = "2021"
+description = "Resolve Obsidian Base views and render deterministic GPUI thumbnails"
+readme = "README.md"
+
+[features]
+default = []
+gpui-render = ["dep:gpui", "dep:gpui-platform", "dep:gpui-wgpu", "dep:anyhow", "dep:image"]
+
+[dependencies]
+base-view = { path = "../base-view" }
+thiserror = "1"
+anyhow = { version = "1", optional = true }
+image = { version = "0.25", optional = true }
+
+# Optional embedded renderer. The domain/render-plan API stays GPUI-free.
+gpui = { package = "gpui-kit", version = "0.12.0", default-features = false, features = ["gpui-pre", "test-support"], optional = true }
+gpui-platform = { package = "gpui-pre-platform", path = "../gpui-platform/vendor/gpui-platform", features = ["x11", "wayland", "test-support"], optional = true }
+gpui-wgpu = { package = "gpui-pre-wgpu", path = "../gpui-platform/vendor/gpui-wgpu", features = ["test-support"], optional = true }
+
+[dev-dependencies]
+serde_yaml = "0.9"
+
+[[example]]
+name = "render_probe"
+required-features = ["gpui-render"]
