@@ -50,7 +50,7 @@ mod gui {
         let settings = crate::settings::Settings::load();
         let locale = settings.locale.clone();
 
-        gpui::application()
+        gpui_platform::application()
             .with_assets(assets::AppAssets)
             .run(move |cx| {
                 // ธีมทั้งหมดมาจาก JSON ตาม settings.theme; ภาษาตาม settings.locale

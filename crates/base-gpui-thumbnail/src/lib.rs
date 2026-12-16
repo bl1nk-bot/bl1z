@@ -1,0 +1,177 @@
+//! Base linked-data resolution and embedded thumbnail rendering.
+//!
+//! The resolver deliberately depends on `base-view` only. GPUI is an optional
+//! adapter so the Base schema and dataset pipeline remain reusable and testable.
+
+use base_view::dataset::DatasetError;
+use base_view::{apply_limit, apply_sort, BaseFile, FilterError, Table, Vault, View};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+/// A display column after applying the Base view's `order` and labels.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenderColumn {
+    pub key: String,
+    pub label: String,
+}
+
+/// One deterministic row consumed by a thumbnail renderer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenderRow {
+    pub path: String,
+    pub cells: BTreeMap<String, String>,
+}
+
+/// Fixed-layout input produced from a Base view and its linked files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenderPlan {
+    pub view_name: String,
+    pub columns: Vec<RenderColumn>,
+    pub rows: Vec<RenderRow>,
+}
+
+/// Errors crossing the Base-to-embed boundary.
+#[derive(Debug, thiserror::Error)]
+pub enum ThumbnailError {
+    #[error("Base view not found: {0}")]
+    ViewNotFound(String),
+    #[error("dataset resolution failed: {0}")]
+    Dataset(#[from] DatasetError),
+    #[error("Base filter evaluation failed: {0}")]
+    Filter(#[from] FilterError),
+}
+
+/// Resolve one existing Base view against linked files inside a `Vault`.
+///
+/// The function applies Base/view filters, column order, sort, and limit.
+pub fn resolve_view(
+    base: &BaseFile,
+    view_name: &str,
+    vault: &Vault,
+    files: &[PathBuf],
+) -> Result<RenderPlan, ThumbnailError> {
+    let view = base
+        .views
+        .iter()
+        .find(|view| view.name == view_name)
+        .ok_or_else(|| ThumbnailError::ViewNotFound(view_name.to_owned()))?;
+
+    let table = resolve_table(vault, files, base, view)?;
+    let columns = resolve_columns(base, view, &table);
+    let rows = table
+        .rows
+        .into_iter()
+        .map(|row| RenderRow {
+            path: row.path,
+            cells: row.cells,
+        })
+        .collect();
+
+    Ok(RenderPlan {
+        view_name: view.name.clone(),
+        columns,
+        rows,
+    })
+}
+
+fn resolve_table(
+    vault: &Vault,
+    files: &[PathBuf],
+    base: &BaseFile,
+    view: &View,
+) -> Result<Table, ThumbnailError> {
+    let mut table = vault.load(files, &view.order)?;
+    if let Some(filters) = &base.filters {
+        base_view::filter::apply(&mut table, filters)?;
+    }
+    if let Some(filters) = &view.filters {
+        base_view::filter::apply(&mut table, filters)?;
+    }
+    apply_sort(&mut table, &view.sort);
+    apply_limit(&mut table, view.limit);
+    Ok(table)
+}
+
+fn resolve_columns(base: &BaseFile, view: &View, table: &Table) -> Vec<RenderColumn> {
+    let configured = base.columns(view);
+    if configured.is_empty() {
+        return table
+            .columns
+            .iter()
+            .map(|key| RenderColumn {
+                key: key.clone(),
+                label: key.clone(),
+            })
+            .collect();
+    }
+    configured
+        .into_iter()
+        .map(|(key, label)| RenderColumn { key, label })
+        .collect()
+}
+
+#[cfg(feature = "gpui-render")]
+mod gpui_renderer;
+
+#[cfg(feature = "gpui-render")]
+pub use gpui_renderer::{render_thumbnail, ThumbnailSize};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn resolves_base_view_into_fixed_render_plan() {
+        let root = unique_temp_dir();
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            root.join("alpha.md"),
+            "---\ntitle: Alpha\npriority: 2\n---\n",
+        )
+        .unwrap();
+        fs::write(root.join("beta.md"), "---\ntitle: Beta\npriority: 1\n---\n").unwrap();
+
+        let base = base_view::BaseFile::parse(
+            "properties:\n  title: {displayName: Title}\n  priority: {displayName: Rank}\nviews:\n  - type: table\n    name: Thumbnail\n    filters: priority > 1\n    order: [title, priority]\n    sort:\n      - property: priority\n        direction: asc\n    limit: 1\n",
+        )
+        .unwrap();
+
+        let plan = resolve_view(
+            &base,
+            "Thumbnail",
+            &Vault::new(&root),
+            &[PathBuf::from("alpha.md"), PathBuf::from("beta.md")],
+        )
+        .unwrap();
+
+        assert_eq!(
+            plan.columns,
+            vec![
+                RenderColumn {
+                    key: "title".into(),
+                    label: "Title".into()
+                },
+                RenderColumn {
+                    key: "priority".into(),
+                    label: "Rank".into()
+                },
+            ]
+        );
+        assert_eq!(plan.rows.len(), 1);
+        assert_eq!(plan.rows[0].cells["title"], "Alpha");
+        assert_eq!(plan.rows[0].cells["priority"], "2");
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    fn unique_temp_dir() -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!("base-gpui-thumbnail-{nanos}"))
+    }
+}

@@ -3,6 +3,7 @@
 //! loader คืนตารางกลาง (columns + rows) ให้ projection/renderer ใช้ต่อ
 //! โดยไม่ผูกกับ GPUI และไม่รู้จัก `.base` schema
 
+use chrono::{DateTime, SecondsFormat, Utc};
 use serde_yaml::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -42,6 +43,33 @@ pub struct Table {
     pub rows: Vec<Row>,
 }
 
+/// A filesystem-backed vault whose internal references are relative paths.
+#[derive(Debug, Clone)]
+pub struct Vault {
+    root: PathBuf,
+}
+
+impl Vault {
+    /// Create a vault rooted at a host-provided directory.
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self { root: root.into() }
+    }
+
+    /// Return the host path supplied when the vault was created.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Load files referenced by relative vault paths.
+    pub fn load(&self, files: &[PathBuf], order: &[String]) -> Result<Table> {
+        let files = files
+            .iter()
+            .map(|path| normalize_relative_path(path))
+            .collect::<Result<Vec<_>>>()?;
+        load(&self.root, &files, order)
+    }
+}
+
 /// รูปแบบข้อมูลที่ loader รองรับตอนนี้
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
@@ -72,13 +100,14 @@ pub fn load(root: &Path, files: &[PathBuf], order: &[String]) -> Result<Table> {
 
     let root = fs::canonicalize(root)?;
     for relative in files {
-        let path = resolve_within_root(&root, relative)?;
+        let relative = normalize_relative_path(relative)?;
+        let path = resolve_within_root(&root, &relative)?;
         let Some(format) = Format::from_path(&path) else {
             return Err(DatasetError::UnsupportedExtension(
                 path.display().to_string(),
             ));
         };
-        let label = normalize(relative);
+        let label = normalize(&relative);
         let (columns, loaded_rows) = match format {
             Format::Frontmatter => load_frontmatter(&path, &label)?,
             Format::Csv => load_delimited(&path, &label, b',')?,
@@ -92,10 +121,12 @@ pub fn load(root: &Path, files: &[PathBuf], order: &[String]) -> Result<Table> {
         rows.extend(loaded_rows);
     }
 
-    Ok(Table {
+    let mut table = Table {
         columns: resolve_order(order, &discovered),
         rows,
-    })
+    };
+    enrich_inlinks(&root, &mut table)?;
+    Ok(table)
 }
 
 /// อ่านไฟล์เดียวเป็นตาราง (เปิด `.csv`/`.tsv` ตรง ๆ)
@@ -130,6 +161,24 @@ fn resolve_within_root(root: &Path, relative: &Path) -> Result<PathBuf> {
     Ok(canonical)
 }
 
+fn normalize_relative_path(relative: &Path) -> Result<PathBuf> {
+    let normalized = relative.to_string_lossy().replace('\\', "/");
+    let bytes = normalized.as_bytes();
+    let windows_drive = bytes.len() >= 2 && bytes[1] == b':';
+    if normalized.starts_with('/') || windows_drive {
+        return Err(DatasetError::PathOutsideRoot(PathBuf::from(normalized)));
+    }
+
+    let path = PathBuf::from(&normalized);
+    if path
+        .components()
+        .any(|component| component == std::path::Component::ParentDir)
+    {
+        return Err(DatasetError::PathOutsideRoot(path));
+    }
+    Ok(path)
+}
+
 fn resolve_single_within_parent(path: &Path) -> Result<PathBuf> {
     if path.is_relative()
         && path
@@ -160,11 +209,16 @@ fn resolve_order(order: &[String], discovered: &[String]) -> Vec<String> {
 /// Markdown: YAML frontmatter เป็น property, เติม `file.*` ให้ด้วย
 fn load_frontmatter(path: &Path, label: &str) -> Result<(Vec<String>, Vec<Row>)> {
     let source = fs::read_to_string(path)?;
-    let mut cells = file_properties(label);
+    let mut cells = file_properties(path, label, &source);
 
     if let Some(frontmatter) = extract_frontmatter(&source)? {
         for (key, value) in frontmatter {
             if !key.starts_with("file.") {
+                if key == "tags" {
+                    let (tags, etags) = tags_from_value(&value);
+                    cells.insert("file.tags".to_owned(), join_values(&tags));
+                    cells.insert("file.etags".to_owned(), join_values(&etags));
+                }
                 cells.insert(key, value_to_string(&value));
             }
         }
@@ -235,7 +289,7 @@ fn load_delimited(path: &Path, label: &str, delimiter: u8) -> Result<(Vec<String
                 actual: record.len(),
             });
         }
-        let mut cells = file_properties(label);
+        let mut cells = file_properties(path, label, "");
         for (column, value) in headers.iter().zip(record.iter()) {
             cells.insert(column.clone(), value.to_owned());
         }
@@ -248,20 +302,22 @@ fn load_delimited(path: &Path, label: &str, delimiter: u8) -> Result<(Vec<String
     Ok((headers, rows))
 }
 
-/// file properties ขั้นต้นตามสเปก Obsidian
-fn file_properties(label: &str) -> BTreeMap<String, String> {
-    let path = Path::new(label);
+/// Automatic file properties ที่คำนวณจาก path, filesystem metadata และเนื้อหาไฟล์
+fn file_properties(path: &Path, label: &str, source: &str) -> BTreeMap<String, String> {
+    let label_path = Path::new(label);
     let mut cells = BTreeMap::new();
     cells.insert(
         "file.name".to_owned(),
-        path.file_name()
+        label_path
+            .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or(label)
             .to_owned(),
     );
     cells.insert(
         "file.basename".to_owned(),
-        path.file_stem()
+        label_path
+            .file_stem()
             .and_then(|name| name.to_str())
             .unwrap_or(label)
             .to_owned(),
@@ -269,16 +325,218 @@ fn file_properties(label: &str) -> BTreeMap<String, String> {
     cells.insert("file.path".to_owned(), label.to_owned());
     cells.insert(
         "file.ext".to_owned(),
-        path.extension()
+        label_path
+            .extension()
             .and_then(|ext| ext.to_str())
             .unwrap_or_default()
             .to_owned(),
     );
     cells.insert(
         "file.folder".to_owned(),
-        normalize(path.parent().unwrap_or(Path::new(""))),
+        normalize(label_path.parent().unwrap_or(Path::new(""))),
     );
+    let metadata = fs::metadata(path).ok();
+    cells.insert(
+        "file.size".to_owned(),
+        metadata
+            .as_ref()
+            .map(|metadata| metadata.len().to_string())
+            .unwrap_or_default(),
+    );
+    cells.insert(
+        "file.ctime".to_owned(),
+        metadata
+            .as_ref()
+            .and_then(|metadata| metadata.created().ok())
+            .map(rfc3339_time)
+            .unwrap_or_default(),
+    );
+    cells.insert(
+        "file.mtime".to_owned(),
+        metadata
+            .as_ref()
+            .and_then(|metadata| metadata.modified().ok())
+            .map(rfc3339_time)
+            .unwrap_or_default(),
+    );
+    cells.insert("file.day".to_owned(), file_day(label_path));
+
+    let (tags, etags) = extract_tags(source);
+    cells.insert("file.tags".to_owned(), tags.join(", "));
+    cells.insert("file.etags".to_owned(), etags.join(", "));
+    let (outlinks, embeds) = extract_links(source);
+    cells.insert("file.outlinks".to_owned(), outlinks.join(", "));
+    cells.insert("file.embeds".to_owned(), embeds.join(", "));
+    cells.insert("file.inlinks".to_owned(), String::new());
     cells
+}
+
+fn rfc3339_time(time: std::time::SystemTime) -> String {
+    DateTime::<Utc>::from(time).to_rfc3339_opts(SecondsFormat::Secs, true)
+}
+
+fn file_day(path: &Path) -> String {
+    let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else {
+        return String::new();
+    };
+    let bytes = stem.as_bytes();
+    if bytes.len() >= 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes[..4].iter().all(u8::is_ascii_digit)
+        && bytes[5..7].iter().all(u8::is_ascii_digit)
+        && bytes[8..10].iter().all(u8::is_ascii_digit)
+    {
+        stem[..10].to_owned()
+    } else {
+        String::new()
+    }
+}
+
+fn extract_tags(source: &str) -> (Vec<String>, Vec<String>) {
+    let mut tags = Vec::new();
+    let source = strip_wikilinks(source);
+    for word in source.split_whitespace() {
+        let Some(start) = word.find('#') else {
+            continue;
+        };
+        let tag = word[start..]
+            .trim_matches(|character: char| {
+                !character.is_ascii_alphanumeric()
+                    && character != '#'
+                    && character != '_'
+                    && character != '-'
+            })
+            .to_owned();
+        if tag.len() > 1
+            && tag[1..].chars().all(|character| {
+                character.is_alphanumeric()
+                    || character == '_'
+                    || character == '-'
+                    || character == '/'
+            })
+            && !tags.contains(&tag)
+        {
+            tags.push(tag);
+        }
+    }
+    let etags = tags.iter().map(|tag| tag[1..].to_owned()).collect();
+    (tags, etags)
+}
+
+fn strip_wikilinks(source: &str) -> String {
+    let mut result = String::with_capacity(source.len());
+    let mut rest = source;
+    while let Some(start) = rest.find("[[") {
+        result.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("]]") else {
+            result.push_str(rest);
+            return result;
+        };
+        result.push_str("  ");
+        rest = &after[end + 2..];
+    }
+    result.push_str(rest);
+    result
+}
+
+fn tags_from_value(value: &Value) -> (Vec<String>, Vec<String>) {
+    let values = match value {
+        Value::Sequence(values) => values.iter().map(value_to_string).collect(),
+        Value::String(value) => vec![value.clone()],
+        _ => vec![value_to_string(value)],
+    };
+    let tags = values
+        .into_iter()
+        .map(|value| {
+            if value.starts_with('#') {
+                value
+            } else {
+                format!("#{value}")
+            }
+        })
+        .filter(|value| value.len() > 1)
+        .collect::<Vec<_>>();
+    let etags = tags.iter().map(|tag| tag[1..].to_owned()).collect();
+    (tags, etags)
+}
+
+fn join_values(values: &[String]) -> String {
+    values.join(", ")
+}
+
+fn extract_links(source: &str) -> (Vec<String>, Vec<String>) {
+    let mut links = Vec::new();
+    let mut embeds = Vec::new();
+    let mut rest = source;
+    while let Some(start) = rest.find("[[") {
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("]]") else { break };
+        let target = after[..end]
+            .split('|')
+            .next()
+            .unwrap_or_default()
+            .split('#')
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .to_owned();
+        if !target.is_empty() {
+            if start > 0 && rest.as_bytes()[start - 1] == b'!' {
+                if !embeds.contains(&target) {
+                    embeds.push(target);
+                }
+            } else if !links.contains(&target) {
+                links.push(target);
+            }
+        }
+        rest = &after[end + 2..];
+    }
+    (links, embeds)
+}
+
+fn enrich_inlinks(root: &Path, table: &mut Table) -> Result<()> {
+    let mut index: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let sources = collect_markdown(root)?;
+    for source in sources {
+        let source_path = root.join(&source);
+        let contents = fs::read_to_string(&source_path)?;
+        let (links, _) = extract_links(&contents);
+        for target in links {
+            let target = normalize_link_target(&target);
+            let entry = index.entry(target).or_default();
+            let source = normalize(&source);
+            if !entry.contains(&source) {
+                entry.push(source);
+            }
+        }
+    }
+    for row in &mut table.rows {
+        let row_path = row.path.split('#').next().unwrap_or(&row.path);
+        let target = normalize_link_target(row_path);
+        let sources = index.get(&target).cloned().or_else(|| {
+            Path::new(row_path)
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .and_then(|stem| index.get(&normalize_link_target(stem)).cloned())
+        });
+        if let Some(sources) = sources {
+            row.cells
+                .insert("file.inlinks".to_owned(), sources.join(", "));
+        }
+    }
+    Ok(())
+}
+
+fn normalize_link_target(target: &str) -> String {
+    let target = target.replace('\\', "/");
+    let path = Path::new(&target);
+    if path.extension().is_none() {
+        format!("{target}.md")
+    } else {
+        target
+    }
 }
 
 fn normalize(path: &Path) -> String {

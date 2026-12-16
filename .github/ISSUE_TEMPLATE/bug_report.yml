@@ -1,0 +1,100 @@
+name: Bug report
+description: รายงาน behavior ที่ผิดจาก contract พร้อมหลักฐานตรวจสอบได้
+title: ""
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > หลังสร้าง: ตั้ง Issue Type เป็น Bug, ตั้ง Milestone และ native `blocked by` จากหน้า issue
+        > ใช้หัวข้อสั้น (ห้ามใส่เลขในหัวข้อ) และใช้ Markdown links เต็มสำหรับการอ้างอิง
+  - type: textarea
+    id: goal
+    attributes:
+      label: "เป้าหมาย / ปัญหา"
+      description: ทำไมต้องทำ และ outcome ที่ต้องการ
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: "ขั้นตอนทำซ้ำ"
+      description: ขั้นตอนน้อยที่สุดที่ทำให้เกิดปัญหา
+      placeholder: |
+        1.
+        2.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: "หลักฐาน"
+      description: Current behavior, expected outcome, file, command หรือ example ที่ตรวจได้จริง ใช้ numbered list
+      placeholder: |
+        1. Current behavior:
+        2. Expected outcome:
+        3. Evidence link:
+    validations:
+      required: true
+  - type: textarea
+    id: work
+    attributes:
+      label: "งานที่ต้องทำ"
+      description: ใช้ numbered list และระบุ test/automation ที่ต้องเพิ่ม
+      placeholder: |
+        1. งานแรก
+        2. งานถัดไป
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: "เวลาเริ่ม / blocker / links"
+      description: หลังสร้างแล้วตั้ง Issue Type, Milestone และ native blocked by; ใช้ Markdown links เต็ม
+      placeholder: |
+        - เริ่มทำเมื่อ:
+        - Blocked by:
+        - Related links:
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: "เสร็จเมื่อ"
+      description: ใช้ numbered checklist ที่ตรวจรับได้
+      placeholder: |
+        1. [ ] behavior ทำงานตามเป้าหมาย
+        2. [ ] test/verification ผ่าน
+        3. [ ] evidence ถูกแนบ
+    validations:
+      required: true
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: "ไม่รวม"
+      description: งานที่จงใจไม่ทำใน issue นี้
+      placeholder: |
+        1.
+    validations:
+      required: true
+  - type: dropdown
+    id: domain
+    attributes:
+      label: "domain"
+      description: กลุ่มงานเดียวสำหรับ label; ชื่อสั้นและไม่ใส่ scope/priority
+      options:
+        - dependency
+        - ci
+        - base-view
+        - renderer
+        - vault
+        - document-store
+        - persistence
+        - plugins
+        - views
+        - links
+        - assets
+        - platform
+        - deferred
+    validations:
+      required: true

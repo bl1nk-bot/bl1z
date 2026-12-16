@@ -26,3 +26,8 @@
 - [x] Record repository decision: commit-lint is not a merge gate; do not rewrite existing PR history for old commit messages
 - [ ] Human review and merge of the GitHub PR
 - [ ] Review public DocumentStore contract before branching `feat/mylist-property-system`
+
+## Next iteration
+
+- [ ] ลง asset ชุดใหญ่สำหรับระบบแสดงผล: emoji และ Fluent icons; ยังไม่เริ่มในงานนี้ ([issue #98](https://github.com/bl1nk-bot/bl1z/issues/98), [issue #99](https://github.com/bl1nk-bot/bl1z/issues/99))
+- [ ] ทำ code review รอบถัดไปของ automatic metadata และ link display policy ก่อนต่อ view renderer ([issue #101](https://github.com/bl1nk-bot/bl1z/issues/101))
