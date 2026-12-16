@@ -24,6 +24,7 @@ done
 TARGET="${TARGET:-${CARGO_TARGET_DIR:-$ROOT/target}}"
 [[ -d "$TARGET" ]] || { echo "ไม่พบ target dir: $TARGET" >&2; exit 1; }
 [[ "$KEEP" =~ ^[0-9]+$ ]] || { echo "--keep ต้องเป็นตัวเลข" >&2; exit 2; }
+KEEP=$((10#$KEEP))
 
 if ((DRY == 0 && FORCE == 0)) && pgrep -x cargo >/dev/null 2>&1; then
   echo "มี cargo รันอยู่ — หยุดก่อน (ใช้ --force ถ้าแน่ใจ)" >&2
