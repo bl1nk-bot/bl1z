@@ -1,7 +1,7 @@
-# Two independent gates. No `wait` and no `depends_on`: a desktop failure never
-# blocks the headless gate, and the headless gate never waits for desktop.
-#   headless -> scripts/verify.sh          (any agent; no GUI libraries)
-#   desktop  -> scripts/verify-desktop.sh  (agent needs GPUI deps: scripts/setup-gpui-env.sh --check)
+# เกตอิสระสองตัว ไม่มี `wait` และไม่มี `depends_on`: desktop ล้มเหลวจะไม่บล็อก headless
+# และ headless ไม่รอ desktop
+#   headless -> scripts/verify.sh          (agent ไหนก็ได้ ไม่ต้องมี GUI library)
+#   desktop  -> scripts/verify-desktop.sh  (agent ต้องมี dependency ของ GPUI: scripts/setup-gpui-env.sh --check)
 steps:
   - label: ":rust: headless gate"
     command: ./scripts/verify.sh

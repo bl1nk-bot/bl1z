@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Desktop gate: GPUI window code and the GPUI renderer. Needs GPUI system libraries
-# (scripts/setup-gpui-env.sh --check). Runs as its own job; it does not gate the headless gate.
+# เกต desktop: โค้ดหน้าต่าง GPUI และ GPUI renderer ต้องมี system library ของ GPUI
+# (scripts/setup-gpui-env.sh --check) รันเป็น job แยก และไม่บล็อกเกต headless
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -11,7 +11,7 @@ cargo check --tests -p bl1z-app --features desktop
 cargo clippy -p bl1z-app --features desktop --all-targets -- -D warnings
 cargo test -p base-gpui-thumbnail --features gpui-render
 
-# exit 2 = no graphics adapter on this agent: skip the probe, fail on anything else
+# exit 2 = ไม่มี graphics adapter บน agent นี้: ข้าม probe, ล้มเหลวกรณีอื่นทั้งหมด
 set +e
 cargo run -q -p base-gpui-thumbnail --features gpui-render --example render_probe
 code=$?

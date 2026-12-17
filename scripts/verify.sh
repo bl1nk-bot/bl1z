@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Headless gate: no GUI, no GPU, no windowing system libraries.
-# `just verify` and the Buildkite headless step call this script.
-# The desktop gate is scripts/verify-desktop.sh and does not block this one.
+# เกต headless: ไม่มี GUI, GPU หรือ windowing system library
+# `just verify` และ step headless ของ Buildkite เรียกสคริปต์นี้
+# เกต desktop คือ scripts/verify-desktop.sh และไม่บล็อกเกตนี้
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
