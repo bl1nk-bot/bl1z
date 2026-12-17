@@ -253,8 +253,8 @@ fn make_border(
     s
 }
 
-// ponytail: COLUMNS env → `stty size` (cached once per process) → 80.
-// No terminal-size crate; a piped/CI run just falls back to 80.
+// Width: COLUMNS env, then `stty size` (cached once), else 80. No terminal-size crate;
+// piped/CI runs fall back to 80.
 static STTY_WIDTH: OnceLock<usize> = OnceLock::new();
 
 fn terminal_width() -> usize {
@@ -296,9 +296,8 @@ fn shrink_to_available(widths: &mut [usize], available: usize, floor: usize) {
     }
 }
 
-// ponytail: parses only `max_line_length` for the root / `[*.md]` section of
-// the repo's .editorconfig — enough for table generation, not a full INI
-// parser. Missing or `off` means no line cap.
+// Reads only `max_line_length` from the root / `[*.md]` section of .editorconfig,
+// not a full INI parser. Missing or `off` means no line cap.
 fn editorconfig_md_max_line_length() -> Option<usize> {
     static CACHE: OnceLock<Option<usize>> = OnceLock::new();
     *CACHE.get_or_init(|| {

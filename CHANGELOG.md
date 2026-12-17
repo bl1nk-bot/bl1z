@@ -7,7 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+- Plan, session and checkpoint documents: `PLAN.md`, `tasks/`, `docs/checkpoints/`, `docs/superpowers/`, `docs/archive/`, `docs/architecture/`, `.agents/conductor/`, `.agents/rules/learned/`.
+- Stale docs: `docs/PRD.md`, `docs/PGO.md`, `docs/bl1z-integration.md`, `docs/function-ownership.md`, `docs/idea-extension-poe.md`, `docs/overview-extension-gemini.md`, `GEMINI.md`, `.learning-mode/`.
+- Translation mirror `docs/th/` and its sync tool `tools/sync_docs.py`.
+- Phase-based release tooling: `scripts/bump-versions.sh`, `scripts/release.sh`, `.bump-version.json`, `tools/resolve_version.py`, `tools/test_bump_versions.py`.
+
 ### Changed
+- **Code comments**: removed decorative separator banners, an orphan doc block above the `bl1z` test module, and AI-style `ponytail:` tags; kept the comment text.
+- **Docs**: kept only ADRs, specs, guides, agent docs, the desktop spec and checklist, benchmarks and PERF.md.
 - **Workspace tooling**: Updated CI, installation, contributor commands and documentation for the four-crate workspace (`bl1z`, `base-rs`, `base-view`, and `markdown-editor`).
 - **Publishing**: Release automation now reads the version from `crates/bl1z/Cargo.toml` and publishes only `bl1z` with `cargo publish -p bl1z`.
 - **Source archives**: `just package` now creates a tracked-only `git archive` tarball instead of archiving the working tree.

@@ -328,4 +328,4 @@ Contributors will be:
 - Acknowledged in release notes
 - Added to contributors list (if desired)
 
-Thank you for contributing to bl1z! 🎉
+Thank you for contributing to bl1z.

@@ -18,11 +18,9 @@ use gpui::{Hsla, Rgba};
 #[cfg(feature = "backend")]
 use gpui_component::{Theme, theme::ThemeMode};
 
-// ===========================================================================
 // Palette — Catppuccin Mocha (exact hex), grouped darkest → lightest.
 // `Rgba` fields are all `pub f32`, so a `const fn` constructor works (gpui's
 // own `rgb()`/`hsla()` are non-const runtime fns).
-// ===========================================================================
 
 /// Compose an opaque [`Rgba`] from exact 8-bit RGB.
 const fn rgb(r: u8, g: u8, b: u8) -> Rgba {

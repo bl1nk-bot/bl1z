@@ -85,7 +85,7 @@ pub fn store_dir() -> PathBuf {
     if let Ok(d) = std::env::var("BL1Z_PLUGINS_DIR") {
         return PathBuf::from(d);
     }
-    // ponytail: HOME-only, no XDG_DATA_HOME; add when Linux desktop matters
+    // Shortcut: HOME only, no XDG_DATA_HOME. Add XDG when Linux desktop needs it.
     let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
     PathBuf::from(home).join(".bl1z").join("plugins")
 }
@@ -235,8 +235,8 @@ fn sub_install(args: &[String]) -> std::process::ExitCode {
             return std::process::ExitCode::from(2);
         }
     };
-    // ponytail: shelling out to curl (present on Termux/most Unix); swap to
-    // ureq/reqwest when Windows support or sandboxing matters
+    // Shortcut: shells out to curl (present on Termux and most Unix). Swap to
+    // ureq/reqwest when Windows support or sandboxing matters.
     let tmp = store_dir().join(format!(".download.{}.json", std::process::id()));
     if let Err(e) = fs::create_dir_all(store_dir()) {
         return report(&io_err("สร้าง plugin store")(e));

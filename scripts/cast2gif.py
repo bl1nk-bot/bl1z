@@ -106,8 +106,8 @@ class Screen:
                 self.fg = PALETTE[n]
             elif 40 <= n <= 47 or 100 <= n <= 107:
                 self.bg = PALETTE[n - 10]  # 40-47 -> 30-37, 100-107 -> 90-97
-            # 39/49 default colors, 38;5;N 256-color: ignored (ponytail: demo
-            # output only uses the base palette)
+            # 39/49 default colors, 38;5;N 256-color: ignored (demo output
+            # only uses the base palette)
 
     def feed(self, data):
         i = 0
