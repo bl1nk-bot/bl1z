@@ -62,7 +62,7 @@ pub enum DisplayValue {
 /// the original backlink, wikilink, or full URL syntax. Images are rendered
 /// only in cards or when the linked file itself is open.
 pub fn display_value(value: &str, context: DisplayContext) -> DisplayValue {
-    let Some(target) = parse_link(value).filter(|target| !is_host_path(&target.href)) else {
+    let Some(target) = parse_link(value).filter(|target| !is_host_like(&target.href)) else {
         return DisplayValue::Text(value.to_owned());
     };
 
@@ -100,7 +100,7 @@ pub fn display_property_value(
         let items = split_link_list(value);
         if lowered == "file.embeds"
             && (context.card || context.open_file)
-            && matches!(items.as_slice(), [only] if is_image_path(only))
+            && matches!(items.as_slice(), [only] if is_image_path(only) && !is_host_like(only))
         {
             return DisplayValue::Image {
                 source: items[0].clone(),
@@ -116,7 +116,7 @@ pub fn display_property_value(
     // as links so that cover/icon values render as images in cards.
     let target = if is_link_like_property(&lowered) {
         parse_link(value)
-            .filter(|target| !is_host_path(&target.href))
+            .filter(|target| !is_host_like(&target.href))
             .or_else(|| parse_relative_link(value))
     } else {
         parse_image_path(value)
@@ -240,7 +240,7 @@ fn parse_relative_link(value: &str) -> Option<LinkTarget> {
     }
     // `/notes/a.md` = path จาก vault root ทุก OS (ยกเว้น `//host` ที่เป็น network path)
     let href = value.strip_prefix('/').unwrap_or(value);
-    if href.is_empty() || href.starts_with('/') {
+    if href.is_empty() || href.starts_with('/') || is_host_path(href) {
         return None;
     }
     match Path::new(href)
@@ -265,8 +265,24 @@ fn parse_relative_link(value: &str) -> Option<LinkTarget> {
 }
 
 fn parse_image_path(value: &str) -> Option<LinkTarget> {
-    let target = parse_link(value).or_else(|| parse_relative_link(value))?;
+    if is_host_like(value.trim()) {
+        return None;
+    }
+    let target = parse_link(value)
+        .filter(|target| !is_host_like(&target.href))
+        .or_else(|| parse_relative_link(value))?;
     target.is_image.then_some(target)
+}
+
+/// host path หรือ vault path ที่ซ่อน host path ไว้หลัง `/` (`/C:/...`, `/~/...`)
+fn is_host_like(value: &str) -> bool {
+    if is_host_path(value) {
+        return true;
+    }
+    match value.strip_prefix('/') {
+        Some(rest) => !rest.starts_with('/') && is_host_path(rest),
+        None => false,
+    }
 }
 
 /// host path (absolute) ไม่ใช่ link ใน vault; ปฏิเสธทุก OS ให้ผลเหมือนกัน
@@ -617,6 +633,49 @@ mod tests {
         assert_eq!(
             display_property_value("cover", "~\\cover.png", DisplayContext::preview_card()),
             DisplayValue::Text("~\\cover.png".into())
+        );
+    }
+
+    #[test]
+    fn host_paths_behind_a_leading_slash_are_not_vault_links() {
+        for value in [
+            "/C:/Users/me/x.png",
+            "/~/cover.png",
+            "[x](/C:/Users/me/x.md)",
+        ] {
+            assert_eq!(
+                display_property_value("related", value, DisplayContext::preview_card()),
+                DisplayValue::Text(value.into()),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn host_image_paths_do_not_become_card_images() {
+        for value in ["[x](C:/Users/me/x.png)", "![x](~/cover.png)"] {
+            assert_ne!(
+                display_value(value, DisplayContext::preview_card()),
+                DisplayValue::Image {
+                    source: "C:/Users/me/x.png".into()
+                },
+                "{value}"
+            );
+            assert_eq!(
+                display_property_value("cover", value, DisplayContext::preview_card()),
+                DisplayValue::Text(value.into()),
+                "{value}"
+            );
+        }
+        assert_eq!(
+            display_property_value(
+                "file.embeds",
+                "C:/Users/me/x.png",
+                DisplayContext::preview_card()
+            ),
+            DisplayValue::UnderlinedUrls {
+                urls: vec!["C:/Users/me/x.png".into()]
+            }
         );
     }
 }

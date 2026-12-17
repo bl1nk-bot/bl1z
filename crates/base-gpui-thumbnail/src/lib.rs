@@ -128,7 +128,7 @@ fn resolve_columns(base: &BaseFile, view: &View, table: &Table) -> Vec<RenderCol
 mod gpui_renderer;
 
 #[cfg(feature = "gpui-render")]
-pub use gpui_renderer::{render_thumbnail, ThumbnailSize, BACKGROUND};
+pub use gpui_renderer::{render_thumbnail, ThumbnailSize, BACKGROUND, NO_RENDERER};
 
 #[cfg(test)]
 mod tests {
@@ -255,11 +255,12 @@ mod tests {
     fn render_or_skip(plan: &RenderPlan) -> Option<image::RgbaImage> {
         match render_thumbnail(plan, ThumbnailSize::new(320, 180)) {
             Ok(image) => Some(image),
-            // host ไม่มี graphics adapter ที่ใช้ได้: บอกผู้เรียกแทนการคืนภาพปลอม
-            Err(error) => {
+            // ข้ามเฉพาะกรณี host ไม่มี graphics adapter; error อื่นต้อง fail
+            Err(error) if format!("{error:#}").contains(NO_RENDERER) => {
                 eprintln!("skipping: headless renderer unavailable: {error:#}");
                 None
             }
+            Err(error) => panic!("render_thumbnail failed: {error:#}"),
         }
     }
 

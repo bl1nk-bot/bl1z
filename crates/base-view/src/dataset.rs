@@ -72,7 +72,11 @@ impl Vault {
     /// โหลดไฟล์เดียวโดยใช้ vault root นี้ค้น backlink (`/path` และ `../` นับจาก root)
     pub fn load_single(&self, path: &Path) -> Result<Table> {
         let root = fs::canonicalize(&self.root)?;
-        load_single_with_root(&root, path)
+        let source = fs::canonicalize(path)?;
+        if !source.starts_with(&root) {
+            return Err(DatasetError::PathOutsideRoot(path.to_path_buf()));
+        }
+        load_single_with_root(&root, &source)
     }
 }
 
@@ -140,6 +144,12 @@ pub fn load(root: &Path, files: &[PathBuf], order: &[String]) -> Result<Table> {
 /// ไม่มี vault root ที่รู้ล่วงหน้า จึงใช้โฟลเดอร์แม่ของไฟล์เป็น root สำหรับ inlink;
 /// ใช้ [`Vault::load_single`] เมื่อรู้ root จริงเพื่อให้ `/path` และ `../` ถูกต้อง
 pub fn load_single(path: &Path) -> Result<Table> {
+    // ตรวจนามสกุลก่อน canonicalize เพื่อให้ path ที่ไม่มีอยู่คืน UnsupportedExtension
+    if Format::from_path(path).is_none() {
+        return Err(DatasetError::UnsupportedExtension(
+            path.to_string_lossy().into_owned(),
+        ));
+    }
     let source_path = resolve_single_within_parent(path)?;
     let parent = source_path.parent().unwrap_or(Path::new("."));
     load_single_with_root(parent, path)
@@ -581,13 +591,27 @@ fn scan_markdown_destination(after: &str) -> Option<(String, usize)> {
         return Some((angled[..end].to_owned(), end + 1 + close + 1));
     }
     let mut depth = 0usize;
+    let mut quote: Option<char> = None;
+    let mut previous = ' ';
     for (index, character) in after.char_indices() {
-        match character {
-            '(' => depth += 1,
-            ')' if depth == 0 => return Some((after[..index].to_owned(), index + 1)),
-            ')' => depth -= 1,
-            _ => {}
+        match quote {
+            // ใน title: ข้ามทุกวงเล็บจนกว่าจะปิด quote
+            Some(open) => {
+                if character == open {
+                    quote = None;
+                }
+            }
+            None if depth == 0 && matches!(character, '"' | '\'') && previous.is_whitespace() => {
+                quote = Some(character);
+            }
+            None => match character {
+                '(' => depth += 1,
+                ')' if depth == 0 => return Some((after[..index].to_owned(), index + 1)),
+                ')' => depth -= 1,
+                _ => {}
+            },
         }
+        previous = character;
     }
     None
 }

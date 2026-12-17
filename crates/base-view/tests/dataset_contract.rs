@@ -558,3 +558,38 @@ fn duplicate_frontmatter_tags_are_merged_once() {
     let table = load(dir.path(), &[PathBuf::from("a.md")], &[]).unwrap();
     assert_eq!(cell(&table, "file.tags"), "#project");
 }
+
+#[test]
+fn markdown_title_with_parenthesis_does_not_swallow_links() {
+    let dir = tempdir().unwrap();
+    write(
+        dir.path(),
+        "a.md",
+        "[b](notes/b.md \"Title (draft\") [c](notes/c.md)\n",
+    );
+    let table = load(dir.path(), &[PathBuf::from("a.md")], &[]).unwrap();
+    assert_eq!(cell(&table, "file.outlinks"), "notes/b.md, notes/c.md");
+}
+
+#[test]
+fn vault_load_single_rejects_paths_outside_the_root() {
+    let dir = tempdir().unwrap();
+    let outside = tempdir().unwrap();
+    write(dir.path(), "a.md", "x\n");
+    fs::write(outside.path().join("secret.md"), "x\n").unwrap();
+    let vault = Vault::new(dir.path());
+    let error = vault
+        .load_single(&outside.path().join("secret.md"))
+        .unwrap_err();
+    assert!(error.to_string().contains("escapes dataset root"));
+}
+
+#[test]
+fn load_single_rejects_unsupported_extension_before_touching_disk() {
+    let dir = tempdir().unwrap();
+    let error = load_single(&dir.path().join("missing.xyz")).unwrap_err();
+    assert!(matches!(
+        error,
+        base_view::dataset::DatasetError::UnsupportedExtension(_)
+    ));
+}

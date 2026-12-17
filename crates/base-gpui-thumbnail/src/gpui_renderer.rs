@@ -7,6 +7,9 @@ use gpui_wgpu::CosmicTextSystem;
 use image::RgbaImage;
 use std::sync::Arc;
 
+/// ข้อความ error เมื่อ host ไม่มี headless renderer (ใช้แยกกรณี skip)
+pub const NO_RENDERER: &str = "no HeadlessRenderer configured";
+
 /// สีพื้นหลังของภาพ; probe และ test ใช้ตรวจว่าภาพว่างหรือไม่
 pub const BACKGROUND: u32 = 0x20242b;
 

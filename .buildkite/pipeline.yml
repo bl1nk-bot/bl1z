@@ -7,8 +7,12 @@ steps:
 
   - wait
 
-  # ต้องมี graphics adapter (llvmpipe/GPU) จึง soft_fail
   - label: ":frame_with_selector_rulers: gpui render probe"
-    command: cargo run -p base-gpui-thumbnail --features gpui-render --example render_probe
-    soft_fail: true
+    # exit 2 = agent ไม่มี graphics adapter (ข้ามได้); ภาพว่างหรือ error อื่น = fail
+    command: |
+      set +e
+      cargo run -p base-gpui-thumbnail --features gpui-render --example render_probe
+      code=$?
+      if [ "$code" -eq 2 ]; then echo "headless renderer unavailable on this agent; skipping"; exit 0; fi
+      exit "$code"
     timeout_in_minutes: 30
