@@ -59,9 +59,11 @@ fn markdown_exposes_automatic_file_metadata_and_links() {
     );
     assert_eq!(row.cells.get("file.day").map(String::as_str), Some(""));
     assert!(row.cells["file.size"].parse::<u64>().unwrap() > 0);
-    assert!(!row.cells["file.ctime"].is_empty());
+    // `file.ctime` is empty where the filesystem has no creation time.
+    if !row.cells["file.ctime"].is_empty() {
+        assert!(row.cells["file.ctime"].contains('T'));
+    }
     assert!(!row.cells["file.mtime"].is_empty());
-    assert!(row.cells["file.ctime"].contains('T'));
     assert!(row.cells["file.mtime"].contains('T'));
     assert!(row.cells["file.tags"].contains("#project"));
     assert!(row.cells["file.tags"].contains("#rust"));
@@ -299,4 +301,152 @@ fn vault_rejects_windows_absolute_paths_even_on_unix() {
         .unwrap_err();
 
     assert!(error.to_string().contains("escapes dataset root"));
+}
+
+fn cell<'a>(table: &'a base_view::dataset::Table, key: &str) -> &'a str {
+    table.rows[0]
+        .cells
+        .get(key)
+        .map(String::as_str)
+        .unwrap_or("")
+}
+
+#[test]
+fn frontmatter_tags_merge_with_inline_tags() {
+    let dir = tempdir().unwrap();
+    write(
+        dir.path(),
+        "a.md",
+        "---\ntags: [project, rust]\n---\n#rust #note
+",
+    );
+    let table = load(dir.path(), &[PathBuf::from("a.md")], &[]).unwrap();
+    assert_eq!(cell(&table, "file.tags"), "#project, #rust, #note");
+    assert_eq!(cell(&table, "file.etags"), "project, rust, note");
+    assert!(cell(&table, "tags").contains("project"));
+    assert!(cell(&table, "tags").contains("rust"));
+}
+
+#[test]
+fn frontmatter_hashtags_are_not_inline_tags() {
+    let dir = tempdir().unwrap();
+    write(
+        dir.path(),
+        "a.md",
+        "---\ndescription: See #issue\n---\n#real\n",
+    );
+    let table = load(dir.path(), &[PathBuf::from("a.md")], &[]).unwrap();
+    assert_eq!(cell(&table, "file.tags"), "#real");
+}
+
+#[test]
+fn markdown_links_and_images_become_links_and_embeds() {
+    let dir = tempdir().unwrap();
+    write(
+        dir.path(),
+        "a.md",
+        "---\ntitle: A\n---\n[Text](notes/b.md) ![cover](assets/cover.png) [ext](https://example.com/x) [anchor](#top)\n",
+    );
+    let table = load(dir.path(), &[PathBuf::from("a.md")], &[]).unwrap();
+    assert_eq!(cell(&table, "file.outlinks"), "notes/b.md");
+    assert_eq!(cell(&table, "file.embeds"), "assets/cover.png");
+}
+
+#[test]
+fn frontmatter_links_are_not_content_links() {
+    let dir = tempdir().unwrap();
+    write(
+        dir.path(),
+        "a.md",
+        "---\nrelated: \"[[notes/b]]\"\n---\nBody\n",
+    );
+    let table = load(dir.path(), &[PathBuf::from("a.md")], &[]).unwrap();
+    assert_eq!(cell(&table, "file.outlinks"), "");
+}
+
+#[test]
+fn relative_links_resolve_against_the_source_folder() {
+    let dir = tempdir().unwrap();
+    write(
+        dir.path(),
+        "notes/a.md",
+        "[[./b]] [[../other/c.md]] [[/notes/b.md]]\n",
+    );
+    write(dir.path(), "notes/b.md", "[[../escape]] [[a]]\n");
+    write(dir.path(), "other/c.md", "x\n");
+    write(dir.path(), "escape.md", "x\n");
+
+    let files = vec![PathBuf::from("notes/a.md"), PathBuf::from("notes/b.md")];
+    let table = load(dir.path(), &files, &[]).unwrap();
+    assert_eq!(table.rows[0].cells["file.inlinks"], "notes/b.md");
+    assert_eq!(table.rows[1].cells["file.inlinks"], "notes/a.md");
+    // `../escape` from notes/ stays inside the vault.
+    let escape = load(dir.path(), &[PathBuf::from("escape.md")], &[]).unwrap();
+    assert_eq!(escape.rows[0].cells["file.inlinks"], "notes/b.md");
+}
+
+#[test]
+fn links_escaping_the_vault_are_ignored() {
+    let dir = tempdir().unwrap();
+    write(dir.path(), "a.md", "[[../../outside]]\n");
+    let table = load(dir.path(), &[PathBuf::from("a.md")], &[]).unwrap();
+    assert_eq!(cell(&table, "file.inlinks"), "");
+}
+
+#[test]
+fn duplicate_basenames_do_not_create_false_inlinks() {
+    let dir = tempdir().unwrap();
+    write(dir.path(), "a.md", "[[note]]\n");
+    write(dir.path(), "one/note.md", "x\n");
+    write(dir.path(), "two/note.md", "x\n");
+
+    let files = vec![
+        PathBuf::from("a.md"),
+        PathBuf::from("one/note.md"),
+        PathBuf::from("two/note.md"),
+    ];
+    let table = load(dir.path(), &files, &[]).unwrap();
+    assert_eq!(cell(&table, "file.inlinks"), "");
+    assert_eq!(table.rows[1].cells["file.inlinks"], "");
+    assert_eq!(table.rows[2].cells["file.inlinks"], "");
+}
+
+#[test]
+fn unique_basename_links_resolve_anywhere_in_the_vault() {
+    let dir = tempdir().unwrap();
+    write(dir.path(), "deep/note.md", "x\n");
+    write(dir.path(), "a.md", "[[note]]\n");
+    let table = load(dir.path(), &[PathBuf::from("deep/note.md")], &[]).unwrap();
+    assert_eq!(cell(&table, "file.inlinks"), "a.md");
+}
+
+#[test]
+fn extensionless_links_resolve_markdown_extension_too() {
+    let dir = tempdir().unwrap();
+    write(dir.path(), "long.md", "x\n");
+    write(dir.path(), "a.md", "[[long]]\n");
+    let table = load(dir.path(), &[PathBuf::from("long.md")], &[]).unwrap();
+    assert_eq!(cell(&table, "file.inlinks"), "a.md");
+}
+
+#[test]
+fn unreadable_notes_do_not_fail_the_whole_load() {
+    let dir = tempdir().unwrap();
+    write(dir.path(), "a.md", "[[b]]\n");
+    write(dir.path(), "b.md", "x\n");
+    // A directory named like a note is collected by name but cannot be read.
+    fs::create_dir_all(dir.path().join("broken.md")).unwrap();
+
+    let table = load(dir.path(), &[PathBuf::from("b.md")], &[]).unwrap();
+    assert_eq!(cell(&table, "file.inlinks"), "a.md");
+}
+
+#[test]
+fn load_single_reports_inlinks_from_the_parent_folder() {
+    let dir = tempdir().unwrap();
+    write(dir.path(), "b.md", "x\n");
+    write(dir.path(), "a.md", "[[b]]\n");
+
+    let table = load_single(&dir.path().join("b.md")).unwrap();
+    assert_eq!(table.rows[0].cells["file.inlinks"], "a.md");
 }

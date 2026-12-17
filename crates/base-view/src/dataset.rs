@@ -141,7 +141,10 @@ pub fn load_single(path: &Path) -> Result<Table> {
         Format::Csv => load_delimited(&source_path, &label, b',')?,
         Format::Tsv => load_delimited(&source_path, &label, b'\t')?,
     };
-    Ok(Table { columns, rows })
+    let mut table = Table { columns, rows };
+    let parent = source_path.parent().unwrap_or(Path::new("."));
+    enrich_inlinks(parent, &mut table)?;
+    Ok(table)
 }
 
 fn resolve_within_root(root: &Path, relative: &Path) -> Result<PathBuf> {
@@ -207,21 +210,27 @@ fn resolve_order(order: &[String], discovered: &[String]) -> Vec<String> {
 }
 
 /// Markdown: YAML frontmatter เป็น property, เติม `file.*` ให้ด้วย
+///
+/// Tags = frontmatter `tags` รวมกับ #tags ในเนื้อหา (ไม่ซ้ำ) และ links/embeds
+/// นับจากเนื้อหาเท่านั้น
 fn load_frontmatter(path: &Path, label: &str) -> Result<(Vec<String>, Vec<Row>)> {
     let source = fs::read_to_string(path)?;
-    let mut cells = file_properties(path, label, &source);
+    let (yaml, body) = split_frontmatter(&source);
+    let frontmatter = match yaml {
+        Some(yaml) => parse_frontmatter(yaml)?,
+        None => BTreeMap::new(),
+    };
+    let mut cells = file_properties(path, label, body);
 
-    if let Some(frontmatter) = extract_frontmatter(&source)? {
-        for (key, value) in frontmatter {
-            if !key.starts_with("file.") {
-                if key == "tags" {
-                    let (tags, etags) = tags_from_value(&value);
-                    cells.insert("file.tags".to_owned(), join_values(&tags));
-                    cells.insert("file.etags".to_owned(), join_values(&etags));
-                }
-                cells.insert(key, value_to_string(&value));
-            }
+    for (key, value) in &frontmatter {
+        if key.starts_with("file.") {
+            continue;
         }
+        if key == "tags" {
+            let (tags, _) = tags_from_value(value);
+            merge_tags(&mut cells, &tags);
+        }
+        cells.insert(key.clone(), value_to_string(value));
     }
 
     let mut columns: Vec<String> = cells.keys().cloned().collect();
@@ -235,35 +244,61 @@ fn load_frontmatter(path: &Path, label: &str) -> Result<(Vec<String>, Vec<Row>)>
     ))
 }
 
-/// frontmatter อยู่ระหว่างบรรทัด `---` คู่แรก; ไม่มี = ไม่มี property
-fn extract_frontmatter(source: &str) -> Result<Option<BTreeMap<String, Value>>> {
-    let mut lines = source.lines();
-    if !lines.next().is_some_and(|line| line.trim_end() == "---") {
-        return Ok(None);
+fn parse_frontmatter(yaml: &str) -> Result<BTreeMap<String, Value>> {
+    let parsed: Value = serde_yaml::from_str(yaml)?;
+    let Value::Mapping(mapping) = parsed else {
+        return Ok(BTreeMap::new());
+    };
+    let mut out = BTreeMap::new();
+    for (key, value) in mapping {
+        if let Value::String(key) = key {
+            out.insert(key, value);
+        }
     }
+    Ok(out)
+}
 
-    let mut yaml = String::new();
-    for line in lines {
-        if line.trim_end() == "---" {
-            if yaml.trim().is_empty() {
-                return Ok(None);
-            }
-            let parsed: Value = serde_yaml::from_str(&yaml)?;
-            let Value::Mapping(mapping) = parsed else {
-                return Ok(None);
-            };
-            let mut out = BTreeMap::new();
-            for (key, value) in mapping {
-                if let Value::String(key) = key {
-                    out.insert(key, value);
+/// Split a Markdown document into its YAML frontmatter (between the first two
+/// `---` lines) and the remaining body.
+fn split_frontmatter(source: &str) -> (Option<&str>, &str) {
+    let mut position = 0;
+    let mut yaml_start = None;
+    for line in source.split_inclusive('\n') {
+        if line.trim_end_matches(['\n', '\r']).trim_end() == "---" {
+            match yaml_start {
+                None => yaml_start = Some(position + line.len()),
+                Some(start) => {
+                    let body = &source[position + line.len()..];
+                    let yaml = &source[start..position];
+                    return match yaml.trim().is_empty() {
+                        true => (None, body),
+                        false => (Some(yaml), body),
+                    };
                 }
             }
-            return Ok(Some(out));
+        } else if yaml_start.is_none() {
+            return (None, source);
         }
-        yaml.push_str(line);
-        yaml.push('\n');
+        position += line.len();
     }
-    Ok(None)
+    (None, source)
+}
+
+/// Merge frontmatter tags with the inline #tags already in `cells`.
+fn merge_tags(cells: &mut BTreeMap<String, String>, frontmatter_tags: &[String]) {
+    let mut tags = frontmatter_tags.to_vec();
+    let inline = cells.get("file.tags").cloned().unwrap_or_default();
+    for tag in inline.split(", ").filter(|tag| !tag.is_empty()) {
+        if !tags.iter().any(|existing| existing == tag) {
+            tags.push(tag.to_owned());
+        }
+    }
+    let etags = tags
+        .iter()
+        .map(|tag| tag.trim_start_matches('#').to_owned())
+        .collect::<Vec<_>>();
+    cells.insert("file.tags".to_owned(), join_values(&tags));
+    cells.insert("file.etags".to_owned(), join_values(&etags));
 }
 
 /// CSV/TSV: header เป็นชื่อคอลัมน์, ทุกแถวเป็น string
@@ -493,35 +528,89 @@ fn extract_links(source: &str) -> (Vec<String>, Vec<String>) {
         }
         rest = &after[end + 2..];
     }
+
+    let mut rest = source;
+    while let Some(start) = rest.find("](") {
+        let after = &rest[start + 2..];
+        let Some(end) = after.find(')') else { break };
+        if let Some(opener) = rest[..start].rfind('[') {
+            let is_embed = opener > 0 && rest.as_bytes()[opener - 1] == b'!';
+            if let Some(dest) = markdown_destination(&after[..end]) {
+                if !is_external_target(&dest) {
+                    let list = if is_embed { &mut embeds } else { &mut links };
+                    if !list.contains(&dest) {
+                        list.push(dest);
+                    }
+                }
+            }
+        }
+        rest = &after[end + 1..];
+    }
     (links, embeds)
 }
 
+/// Destination of `[label](dest)`, `![alt](dest)`, `(<dest>)` and `(dest "title")`.
+fn markdown_destination(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    let dest = match raw.strip_prefix('<') {
+        Some(angled) => angled.split('>').next().unwrap_or_default(),
+        None => match raw.find(['"', '\'']) {
+            Some(index) => &raw[..index],
+            None => raw,
+        },
+    }
+    .trim();
+    (!dest.is_empty() && !dest.starts_with('#')).then(|| dest.to_owned())
+}
+
+fn is_external_target(target: &str) -> bool {
+    let lower = target.to_ascii_lowercase();
+    ["http://", "https://", "mailto:", "obsidian://", "www."]
+        .iter()
+        .any(|prefix| lower.starts_with(prefix))
+}
+
+/// Index vault links and fill `file.inlinks`.
+///
+/// Link targets resolve against the linking note's folder (`./`, `../`),
+/// accept vault-absolute `/` paths, resolve extensionless links to `.md` or
+/// `.markdown`, and fall back to a bare name only when exactly one note has
+/// it. Unreadable notes are skipped instead of failing the whole load.
 fn enrich_inlinks(root: &Path, table: &mut Table) -> Result<()> {
-    let mut index: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let sources = collect_markdown(root)?;
-    for source in sources {
-        let source_path = root.join(&source);
-        let contents = fs::read_to_string(&source_path)?;
+    let known: BTreeSet<String> = sources.iter().map(|source| normalize(source)).collect();
+    let mut by_name: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for source in &sources {
+        if let Some(name) = source.file_stem().and_then(|name| name.to_str()) {
+            by_name
+                .entry(name.to_owned())
+                .or_default()
+                .push(normalize(source));
+        }
+    }
+
+    let mut index: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for source in &sources {
+        let Ok(contents) = fs::read_to_string(root.join(source)) else {
+            continue;
+        };
         let (links, _) = extract_links(&contents);
+        let directory = source.parent().unwrap_or(Path::new(""));
         for target in links {
-            let target = normalize_link_target(&target);
+            let Some(target) = resolve_link_target(&target, directory, &known, &by_name) else {
+                continue;
+            };
             let entry = index.entry(target).or_default();
-            let source = normalize(&source);
+            let source = normalize(source);
             if !entry.contains(&source) {
                 entry.push(source);
             }
         }
     }
+
     for row in &mut table.rows {
-        let row_path = row.path.split('#').next().unwrap_or(&row.path);
-        let target = normalize_link_target(row_path);
-        let sources = index.get(&target).cloned().or_else(|| {
-            Path::new(row_path)
-                .file_stem()
-                .and_then(|stem| stem.to_str())
-                .and_then(|stem| index.get(&normalize_link_target(stem)).cloned())
-        });
-        if let Some(sources) = sources {
+        let key = row_key(root, &row.path);
+        if let Some(sources) = index.get(&key) {
             row.cells
                 .insert("file.inlinks".to_owned(), sources.join(", "));
         }
@@ -529,14 +618,85 @@ fn enrich_inlinks(root: &Path, table: &mut Table) -> Result<()> {
     Ok(())
 }
 
-fn normalize_link_target(target: &str) -> String {
-    let target = target.replace('\\', "/");
-    let path = Path::new(&target);
-    if path.extension().is_none() {
-        format!("{target}.md")
-    } else {
-        target
+/// Vault-relative path of a row, independent of how the row path was supplied.
+fn row_key(root: &Path, row_path: &str) -> String {
+    let file_part = row_path.split('#').next().unwrap_or(row_path);
+    let path = Path::new(file_part);
+    if let Ok(relative) = path.strip_prefix(root) {
+        if !relative.as_os_str().is_empty() {
+            return normalize(relative);
+        }
     }
+    // `Path::join` keeps an absolute `row_path`, so this covers both rows
+    // labeled relative to the root and rows labeled with a host path.
+    if let Ok(canonical) = fs::canonicalize(root.join(path)) {
+        if let Ok(relative) = canonical.strip_prefix(root) {
+            return normalize(relative);
+        }
+    }
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// Resolve a link the way Obsidian does: vault-root relative first, then
+/// relative to the linking note's folder.
+fn resolve_link_target(
+    target: &str,
+    directory: &Path,
+    known: &BTreeSet<String>,
+    by_name: &BTreeMap<String, Vec<String>>,
+) -> Option<String> {
+    let target = target.trim().replace('\\', "/");
+    let relative = target.trim_start_matches('/');
+    if relative.is_empty() {
+        return None;
+    }
+    resolve_from_root(relative, Path::new(""), known, by_name)
+        .or_else(|| resolve_from_root(relative, directory, known, by_name))
+}
+
+fn resolve_from_root(
+    relative: &str,
+    directory: &Path,
+    known: &BTreeSet<String>,
+    by_name: &BTreeMap<String, Vec<String>>,
+) -> Option<String> {
+    let mut resolved = PathBuf::new();
+    for component in directory
+        .components()
+        .chain(Path::new(relative).components())
+    {
+        match component {
+            std::path::Component::Normal(part) => resolved.push(part),
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                if !resolved.pop() {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+    }
+
+    let candidate = normalize(&resolved);
+    if known.contains(&candidate) {
+        return Some(candidate);
+    }
+    if Path::new(&candidate).extension().is_none() {
+        for extension in ["md", "markdown"] {
+            let with_extension = format!("{candidate}.{extension}");
+            if known.contains(&with_extension) {
+                return Some(with_extension);
+            }
+        }
+        if !relative.contains('/') {
+            if let Some([only]) = by_name.get(&candidate).map(Vec::as_slice) {
+                return Some(only.clone());
+            }
+        }
+    }
+    None
 }
 
 fn normalize(path: &Path) -> String {
