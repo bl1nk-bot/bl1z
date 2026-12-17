@@ -95,33 +95,53 @@ pub fn display_property_value(
         if !matches!(context.mode, DisplayMode::Preview) {
             return DisplayValue::Source(value.to_owned());
         }
-        let urls = value
-            .split(", ")
-            .filter(|item| !item.is_empty())
-            .map(str::to_owned)
-            .collect::<Vec<_>>();
-        if !urls.is_empty() {
-            return DisplayValue::UnderlinedUrls { urls };
+        let items = split_link_list(value);
+        if lowered == "file.embeds"
+            && (context.card || context.open_file)
+            && matches!(items.as_slice(), [only] if is_image_path(only))
+        {
+            return DisplayValue::Image {
+                source: items[0].clone(),
+            };
+        }
+        if !items.is_empty() {
+            return DisplayValue::UnderlinedUrls { urls: items };
         }
     }
 
-    if is_link_like_property(&lowered) {
-        if let Some(target) = parse_link(value).or_else(|| parse_relative_link(value)) {
-            if matches!(context.mode, DisplayMode::Edit | DisplayMode::ContentEdit) {
-                return DisplayValue::Source(value.to_owned());
-            }
-            if target.is_image && (context.card || context.open_file) {
-                return DisplayValue::Image {
-                    source: target.href,
-                };
-            }
-            return DisplayValue::UnderlinedUrl {
-                label: target.href.clone(),
-                href: target.href,
+    // Link-like properties accept backlinks, wikilinks, embeds, markdown links
+    // and bare vault-relative paths. Other properties treat only image paths
+    // as links so that cover/icon values render as images in cards.
+    let target = if is_link_like_property(&lowered) {
+        parse_link(value).or_else(|| parse_relative_link(value))
+    } else {
+        parse_image_path(value)
+    };
+    if let Some(target) = target {
+        if matches!(context.mode, DisplayMode::Edit | DisplayMode::ContentEdit) {
+            return DisplayValue::Source(value.to_owned());
+        }
+        if target.is_image && (context.card || context.open_file) {
+            return DisplayValue::Image {
+                source: target.href,
             };
         }
+        return DisplayValue::UnderlinedUrl {
+            label: target.href.clone(),
+            href: target.href,
+        };
     }
     display_value(value, context)
+}
+
+/// Split a comma-separated automatic-link value; tolerates missing spaces.
+fn split_link_list(value: &str) -> Vec<String> {
+    value
+        .split(',')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -132,19 +152,23 @@ struct LinkTarget {
 
 fn parse_link(value: &str) -> Option<LinkTarget> {
     let trimmed = value.trim();
-    if trimmed.starts_with("[[") && trimmed.ends_with("]]") {
-        let inner = &trimmed[2..trimmed.len() - 2];
+    let (body, embed) = match trimmed.strip_prefix('!') {
+        Some(rest) if rest.starts_with('[') => (rest, true),
+        _ => (trimmed, false),
+    };
+    if body.starts_with("[[") && body.ends_with("]]") {
+        let inner = &body[2..body.len() - 2];
         let href = inner.split('|').next()?.split('#').next()?.trim();
         return (!href.is_empty()).then(|| LinkTarget {
             href: href.to_owned(),
-            is_image: is_image_path(href),
+            is_image: embed || is_image_path(href),
         });
     }
-    if trimmed.starts_with("![") && trimmed.contains("](") && trimmed.ends_with(')') {
-        let href = trimmed.split("](").nth(1)?.trim_end_matches(')');
-        return (!href.is_empty()).then(|| LinkTarget {
-            href: href.to_owned(),
-            is_image: is_image_path(href),
+    if body.starts_with('[') {
+        let dest = markdown_destination(body)?;
+        return Some(LinkTarget {
+            href: dest.to_owned(),
+            is_image: embed || is_image_path(dest),
         });
     }
     if is_url(trimmed) {
@@ -156,20 +180,53 @@ fn parse_link(value: &str) -> Option<LinkTarget> {
     None
 }
 
+/// Destination of `[label](dest)`, `[label](<dest>)` or `[label](dest "title")`.
+fn markdown_destination(link: &str) -> Option<&str> {
+    if !link.starts_with('[') || !link.ends_with(')') {
+        return None;
+    }
+    let open = link.find("](")?;
+    let dest = link[open + 2..link.len() - 1].trim();
+    let dest = match dest.strip_prefix('<') {
+        Some(angled) => angled.split('>').next().unwrap_or_default(),
+        None => match dest.find(['"', '\'']) {
+            Some(index) => &dest[..index],
+            None => dest,
+        },
+    }
+    .trim();
+    (!dest.is_empty()).then_some(dest)
+}
+
 fn parse_relative_link(value: &str) -> Option<LinkTarget> {
     let value = value.trim();
+    if value.is_empty() || is_absolute_path(value) {
+        return None;
+    }
     let path = std::path::Path::new(value);
-    if value.is_empty()
-        || value.contains(char::is_whitespace)
-        || path.is_absolute()
-        || (!value.contains('/') && path.extension().is_none())
-    {
+    if !value.contains('/') && path.extension().is_none() {
         return None;
     }
     Some(LinkTarget {
         href: value.to_owned(),
         is_image: is_image_path(value),
     })
+}
+
+fn parse_image_path(value: &str) -> Option<LinkTarget> {
+    let target = parse_link(value).or_else(|| parse_relative_link(value))?;
+    target.is_image.then_some(target)
+}
+
+/// Host filesystem paths never come from vault-relative link values. Windows
+/// drive prefixes and UNC paths are rejected on every OS so a vault renders the
+/// same way on Linux, macOS and Windows.
+fn is_absolute_path(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    let drive = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+    let unc = value.starts_with("\\\\") || value.starts_with("//");
+    let home = value == "~" || value.starts_with("~/");
+    std::path::Path::new(value).is_absolute() || drive || unc || home
 }
 
 fn is_link_like_property(property: &str) -> bool {
@@ -288,6 +345,138 @@ mod tests {
                 label: "notes/a".into(),
                 href: "notes/a".into(),
             }
+        );
+    }
+
+    #[test]
+    fn paths_with_spaces_are_still_links() {
+        assert_eq!(
+            display_property_value("related", "notes/my note.md", DisplayContext::preview()),
+            DisplayValue::UnderlinedUrl {
+                label: "notes/my note.md".into(),
+                href: "notes/my note.md".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn host_absolute_paths_are_not_vault_links() {
+        for value in [
+            "C:/Users/me/x.png",
+            "C:\\Users\\me\\x.png",
+            "\\\\server\\share\\x.png",
+        ] {
+            assert_eq!(
+                display_property_value("related", value, DisplayContext::preview_card()),
+                DisplayValue::Text(value.into()),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn markdown_links_are_links_in_preview() {
+        for (value, href) in [
+            ("[Notes](/notes/a.md)", "/notes/a.md"),
+            ("[A](notes/a.md \"Title\")", "notes/a.md"),
+            ("[A](<notes/my note.md>)", "notes/my note.md"),
+        ] {
+            assert_eq!(
+                display_property_value("related", value, DisplayContext::preview()),
+                DisplayValue::UnderlinedUrl {
+                    label: href.into(),
+                    href: href.into(),
+                },
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn markdown_images_and_embeds_are_images_only_in_cards_or_open_file() {
+        for value in ["![cover](assets/cover.png)", "![[assets/cover.png]]"] {
+            assert_eq!(
+                display_value(value, DisplayContext::preview_card()),
+                DisplayValue::Image {
+                    source: "assets/cover.png".into()
+                },
+                "{value}"
+            );
+            assert_eq!(
+                display_value(value, DisplayContext::preview()),
+                DisplayValue::UnderlinedUrl {
+                    label: "assets/cover.png".into(),
+                    href: "assets/cover.png".into(),
+                },
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn bare_image_paths_render_as_images_in_cards_regardless_of_property_name() {
+        assert_eq!(
+            display_property_value("cover", "assets/cover.png", DisplayContext::preview_card()),
+            DisplayValue::Image {
+                source: "assets/cover.png".into()
+            }
+        );
+        assert_eq!(
+            display_property_value("cover", "assets/cover.png", DisplayContext::preview()),
+            DisplayValue::UnderlinedUrl {
+                label: "assets/cover.png".into(),
+                href: "assets/cover.png".into()
+            }
+        );
+        assert_eq!(
+            display_property_value("cover", "plain text", DisplayContext::preview_card()),
+            DisplayValue::Text("plain text".into())
+        );
+    }
+
+    #[test]
+    fn automatic_link_lists_split_on_commas_without_space() {
+        assert_eq!(
+            display_property_value(
+                "file.inlinks",
+                "notes/a,notes/b , notes/c",
+                DisplayContext::preview()
+            ),
+            DisplayValue::UnderlinedUrls {
+                urls: vec!["notes/a".into(), "notes/b".into(), "notes/c".into()]
+            }
+        );
+    }
+
+    #[test]
+    fn single_image_embed_in_a_card_is_an_image() {
+        assert_eq!(
+            display_property_value(
+                "file.embeds",
+                "assets/cover.png",
+                DisplayContext::preview_card()
+            ),
+            DisplayValue::Image {
+                source: "assets/cover.png".into()
+            }
+        );
+        assert_eq!(
+            display_property_value("file.embeds", "assets/cover.png", DisplayContext::preview()),
+            DisplayValue::UnderlinedUrls {
+                urls: vec!["assets/cover.png".into()]
+            }
+        );
+        assert_eq!(
+            display_property_value(
+                "file.embeds",
+                "assets/cover.png",
+                DisplayContext {
+                    mode: DisplayMode::Edit,
+                    card: true,
+                    open_file: false
+                }
+            ),
+            DisplayValue::Source("assets/cover.png".into())
         );
     }
 }
