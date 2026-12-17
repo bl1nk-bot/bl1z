@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Code comments**: removed decorative separator banners, an orphan doc block above the `bl1z` test module, and AI-style `ponytail:` tags; kept the comment text.
+- **CONTRIBUTING.md**: rewritten to match this repo. Removed generic boilerplate (code of conduct, IDE setup, 80% coverage target that nothing enforces, an example that is not in the code) and fixed the clone URL to `bl1nk-bot/bl1z`.
 - **Docs**: kept only ADRs, specs, guides, agent docs, the desktop spec and checklist, benchmarks and PERF.md.
 - **Workspace tooling**: Updated CI, installation, contributor commands and documentation for the four-crate workspace (`bl1z`, `base-rs`, `base-view`, and `markdown-editor`).
 - **Publishing**: Release automation now reads the version from `crates/bl1z/Cargo.toml` and publishes only `bl1z` with `cargo publish -p bl1z`.
