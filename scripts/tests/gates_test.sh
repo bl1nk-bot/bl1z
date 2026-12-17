@@ -36,10 +36,13 @@ else
 fi
 
 # 3. default dependency graph has no GUI / GPU / windowing crates
-gui_hits="$(cargo tree --workspace -e normal --prefix none 2>/dev/null \
-    | awk '{print $1}' | sort -u \
+tree_out="$(cargo tree --workspace -e normal --prefix none 2>/dev/null)" || tree_out=""
+if [ -z "$tree_out" ]; then
+    fail "cargo tree produced no dependency graph; cannot check for GUI crates"
+fi
+gui_hits="$(printf '%s\n' "$tree_out" | awk '{print $1}' | sort -u \
     | grep -E '^(gpui|gpui-|wgpu|naga|wayland|x11|xkbcommon|winit|cosmic-text|ashpd)' || true)"
-if [ -z "$gui_hits" ]; then
+if [ -n "$tree_out" ] && [ -z "$gui_hits" ]; then
     pass "default graph has no GUI crates"
 else
     fail "default graph pulls GUI crates: $(echo "$gui_hits" | tr '\n' ' ')"
@@ -47,7 +50,7 @@ fi
 
 # 4. CI runs the gates as independent steps
 if [ -f "$PIPELINE" ]; then
-    if grep -qE '^\s*-\s*wait\s*$|^\s*wait\s*:?\s*$' "$PIPELINE"; then
+    if grep -v '^\s*#' "$PIPELINE" | grep -qE '^\s*-\s*wait\s*:?\s*(~\s*)?$|^\s*wait\s*:?\s*(~\s*)?$'; then
         fail "$PIPELINE has a wait step (it would block later gates)"
     else
         pass "$PIPELINE has no wait step"
@@ -57,8 +60,9 @@ if [ -f "$PIPELINE" ]; then
     else
         pass "$PIPELINE declares no depends_on"
     fi
-    grep -q 'scripts/verify.sh' "$PIPELINE" && pass "$PIPELINE runs headless gate" || fail "$PIPELINE does not run $HEADLESS"
-    grep -q 'scripts/verify-desktop.sh' "$PIPELINE" && pass "$PIPELINE runs desktop gate" || fail "$PIPELINE does not run $DESKTOP"
+    commands="$(grep -v '^\s*#' "$PIPELINE")"
+    printf '%s\n' "$commands" | grep -q 'scripts/verify.sh' && pass "$PIPELINE runs headless gate" || fail "$PIPELINE does not run $HEADLESS"
+    printf '%s\n' "$commands" | grep -q 'scripts/verify-desktop.sh' && pass "$PIPELINE runs desktop gate" || fail "$PIPELINE does not run $DESKTOP"
 else
     fail "$PIPELINE missing"
 fi

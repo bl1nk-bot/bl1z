@@ -1,8 +1,8 @@
 # Thai UI strings for the bl1z app chrome.
 # Keys MUST mirror en.yaml so lookups stay in sync.
 app:
-  name: Mylist
-  window_title: Mylist
+  name: bl1z
+  window_title: bl1z
 menu:
   file: ไฟล์
   edit: แก้ไข

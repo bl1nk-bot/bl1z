@@ -42,8 +42,8 @@ gpui-pre-wgpu = { path = "crates/gpui-platform/vendor/gpui-wgpu" }
 gpui-pre-windows = { path = "crates/gpui-platform/vendor/gpui-windows" }
 xattr = { path = "vendor/xattr" }
 
-# Dev builds: full debuginfo for workspace crates only. Dependencies keep none, which
-# cuts target/ size substantially (measured on the headless gate, see docs/PERF.md).
+# Dev builds: line tables only for workspace crates (no locals or types), none for
+# dependencies. Cuts target/ size substantially (measured on the headless gate, see docs/PERF.md).
 [profile.dev]
 debug = "line-tables-only"
 
@@ -68,6 +68,7 @@ codegen-units = 1
 name = "bl1z-app"
 version = "0.1.0"
 edition.workspace = true
+rust-version.workspace = true
 publish = false
 description = "bl1z desktop application"
 
