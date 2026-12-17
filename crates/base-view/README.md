@@ -2,6 +2,11 @@
 
 `base-view` เป็นชั้นข้อมูลแบบไม่มี UI สำหรับอ่านและประมวลผล Obsidian Bases (`.base`) รวมถึงสร้างตารางจาก Markdown frontmatter, CSV และ TSV
 
+## ดูแลเรื่อง
+- parser ของ Obsidian `.base` และ loader frontmatter/CSV/TSV
+- filter, sort, limit และ property type
+- ไม่ดูแล: UI และ renderer (อยู่ใน `apps/bl1z-app`)
+
 ## ความสามารถ
 
 - parse `.base` YAML ด้วย `BaseFile`, `View`, `Sort`, `GroupBy` และ `PropertyConfig`

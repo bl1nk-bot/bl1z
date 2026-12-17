@@ -4,9 +4,9 @@ pub mod datetime;
 pub mod formula {
     pub use bl1z::builtins;
     pub use bl1z::{
+        Context, EngineConfig, Expr, FormulaError, FunctionRegistry, RecoveryResult, Value,
         evaluate, evaluate_mut, evaluate_optimized, evaluate_with_config, parse,
-        parse_formula_with_config, parse_with_config, parse_with_recovery, tokenize, Context,
-        EngineConfig, Expr, FormulaError, FunctionRegistry, RecoveryResult, Value,
+        parse_formula_with_config, parse_with_config, parse_with_recovery, tokenize,
     };
 }
 pub mod global;

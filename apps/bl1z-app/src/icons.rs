@@ -9,7 +9,7 @@
 //! [`crate::assets::AppAssets`] GPUI จะทาสี SVG ตามสีตัวอักษรของ element
 #![allow(dead_code)]
 
-use gpui::{svg, Svg};
+use gpui::{Svg, svg};
 
 /// ไอคอนเชิงความหมายที่ใช้ในแอป
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

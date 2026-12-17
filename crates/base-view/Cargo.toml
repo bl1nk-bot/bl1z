@@ -1,8 +1,12 @@
 [package]
 name = "base-view"
 version = "0.1.0"
-edition = "2021"
+edition.workspace = true
+publish = false
 description = "Obsidian Bases (.base) parser + dataset loaders (frontmatter, CSV/TSV) — UI-free"
+
+[lints]
+workspace = true
 
 [dependencies]
 bl1z = { path = "../bl1z" }

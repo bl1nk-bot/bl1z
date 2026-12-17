@@ -214,7 +214,6 @@ pub use value::Value;
 /// assert_eq!(result, Value::Number(95.0));
 /// ```
 #[cfg(test)]
-#[path = "lib_tests.rs"]
 mod tests;
 
 #[cfg(test)]

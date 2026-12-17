@@ -10,15 +10,15 @@ use crate::{autocomplete, icons, theme, themes};
 
 /// จำนวนแถวที่ popup แสดง — navigation ต้องวนไม่เกินนี้
 const POPUP_ROWS: usize = 8;
-use gpui::component::input::{Editor, EditorState, Input, InputEvent, InputState, Position};
 use gpui::component::ActiveTheme;
+use gpui::component::input::{Editor, EditorState, Input, InputEvent, InputState, Position};
 use gpui::prelude::*;
 use gpui::{
-    div, px, AnyElement, Context, Entity, FocusHandle, Hsla, InteractiveElement, Render,
-    SharedString, StatefulInteractiveElement, Subscription, Window,
+    AnyElement, Context, Entity, FocusHandle, Hsla, InteractiveElement, Render, SharedString,
+    StatefulInteractiveElement, Subscription, Window, div, px,
 };
 use mylist_core::complete::{
-    cycle_index, token_prefix, word_candidates, CompletionEngine, Symbol, SymbolKind,
+    CompletionEngine, Symbol, SymbolKind, cycle_index, token_prefix, word_candidates,
 };
 use mylist_core::{DocumentStore, MarkerKind, MarkerStore, Markers, SourceSpec};
 use std::path::PathBuf;
@@ -970,7 +970,7 @@ impl Render for EditorView {
                             .gap(px(theme::SPACE_SM))
                             .pb(px(theme::SPACE_MD))
                             .child(icons::app_mark().size(px(22.)).text_color(accent))
-                            .child(div().text_size(px(crate::theme::FONT_UI)).child("Mylist")),
+                            .child(div().text_size(px(crate::theme::FONT_UI)).child("bl1z")),
                     )
                     .child(nav_item(icons::AppIcon::Search, "Search", sidebar_fg))
                     .child(nav_item(icons::AppIcon::Agent, "Agent", sidebar_fg))

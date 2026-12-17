@@ -1,6 +1,5 @@
 # Rust build artifacts
 target/
-Cargo.lock
 
 # Node.js / npm
 node_modules/
@@ -55,10 +54,6 @@ criterion-*
 sbom.json
 nul
 context*.json
-
-# Snapshot files (insta)
-*.snap
-tests/snapshots/
 
 # Python
 __pycache__/

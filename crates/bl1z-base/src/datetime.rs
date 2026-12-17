@@ -278,12 +278,12 @@ pub fn format_moment(dt: &NaiveDateTime, pattern: &str) -> String {
     let mut i = 0;
     while i < pattern.len() {
         let rest = &pattern[i..];
-        if let Some(inner) = rest.strip_prefix('[') {
-            if let Some(len) = inner.find(']') {
-                out.push_str(&inner[..len]);
-                i += len + 2;
-                continue;
-            }
+        if let Some(inner) = rest.strip_prefix('[')
+            && let Some(len) = inner.find(']')
+        {
+            out.push_str(&inner[..len]);
+            i += len + 2;
+            continue;
         }
         match format_token(dt, rest) {
             Some((consumed, text)) => {

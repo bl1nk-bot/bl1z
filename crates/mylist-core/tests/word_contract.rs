@@ -1,6 +1,6 @@
 //! contract: word completion จาก buffer ปัจจุบัน (L2)
 
-use mylist_core::complete::{word_candidates, SymbolKind};
+use mylist_core::complete::{SymbolKind, word_candidates};
 
 #[test]
 fn suggests_word_from_buffer_by_prefix() {

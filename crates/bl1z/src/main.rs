@@ -10,15 +10,12 @@ use bl1z::value::Value;
 use bl1z::{evaluate, parse, tokenize};
 use std::io::{BufRead, IsTerminal};
 
-mod plugins_cmd;
-mod table;
-
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const MAIN_HELP: &str = concat!(
     "bl1z ",
     env!("CARGO_PKG_VERSION"),
-    "\nA high-performance, extensible formula evaluation engine for Rust\n\nUSAGE:\n    bl1z [OPTIONS] <COMMAND>\n\nCOMMANDS:\n    eval       Evaluate a formula and print the result\n    repl       Interactive calculator (open with: bl1z)\n    functions  List all available built-in functions\n    plugins    Install, link, list and manage plugins\n    help       Print this message\n\nOPTIONS:\n    -h, --help       Print help\n    -V, --version    Print version\n"
+    "\nA high-performance, extensible formula evaluation engine for Rust\n\nUSAGE:\n    bl1z [OPTIONS] <COMMAND>\n\nCOMMANDS:\n    eval       Evaluate a formula and print the result\n    repl       Interactive calculator (open with: bl1z)\n    functions  List all available built-in functions\n    help       Print this message\n\nOPTIONS:\n    -h, --help       Print help\n    -V, --version    Print version\n"
 );
 
 const EVAL_HELP: &str = "\
@@ -87,10 +84,9 @@ fn main() -> std::process::ExitCode {
         "eval" => cmd_eval(&args[1..]),
         "repl" => cmd_repl(&args[1..]),
         "functions" => cmd_functions(&args[1..]),
-        "plugins" => plugins_cmd::run_plugins(&args[1..]),
         other => {
             eprintln!("error: unknown command `{other}`");
-            if let Some(s) = suggest(other, &["eval", "repl", "functions", "plugins", "help"]) {
+            if let Some(s) = suggest(other, &["eval", "repl", "functions", "help"]) {
                 eprintln!("did you mean `{s}`?");
             }
             eprintln!();
@@ -169,15 +165,12 @@ fn parse_value(s: &str) -> Value {
     }
 }
 
-/// Build a registry with built-ins, enabled store plugins, plus `-p` extras.
+/// Build a registry with built-ins plus `-p` extras (ปลั๊กอินที่เก็บไว้จัดการโดย bl1z-plugins).
 fn build_registry(plugins: &[String]) -> Result<FunctionRegistry, bl1z::FormulaError> {
     let mut registry = FunctionRegistry::new();
     builtins::register_all(&mut registry);
-    for path in plugins_cmd::enabled_plugin_paths()?
-        .into_iter()
-        .chain(plugins.iter().cloned())
-    {
-        let plugin = bl1z::load_json_plugin(&path)?;
+    for path in plugins {
+        let plugin = bl1z::load_json_plugin(path)?;
         plugin.register_into(&mut registry)?;
     }
     Ok(registry)

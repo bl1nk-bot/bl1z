@@ -26,3 +26,6 @@ serde_yaml = "0.9"
 [[example]]
 name = "render_probe"
 required-features = ["gpui-render"]
+
+[lints]
+workspace = true

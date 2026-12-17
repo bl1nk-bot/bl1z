@@ -1,6 +1,6 @@
 //! contract ของ search capability: literal, fuzzy, vector
 
-use mylist_core::{hashing_embed, search, Dataset, Document, PropertyValue, VectorIndex};
+use mylist_core::{Dataset, Document, PropertyValue, VectorIndex, hashing_embed, search};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 

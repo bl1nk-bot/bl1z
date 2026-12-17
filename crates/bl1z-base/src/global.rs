@@ -75,7 +75,7 @@ pub fn number(v: &Value) -> Result<Value> {
             return Err(Error::Type {
                 expected: "value convertible to number",
                 got: other.type_name(),
-            })
+            });
         }
     };
     Ok(Value::Number(n))

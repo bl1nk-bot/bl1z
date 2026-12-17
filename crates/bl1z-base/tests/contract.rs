@@ -1,5 +1,5 @@
-use base_rs::{global, Value};
-use base_rs::{File, Link};
+use bl1z_base::{File, Link};
+use bl1z_base::{Value, global};
 use chrono::Duration as TimeDelta;
 use std::collections::BTreeMap;
 
@@ -52,10 +52,10 @@ fn vault_fields_and_global_helpers_work() {
 
 #[test]
 fn duration_operations_reject_overflow_and_calendar_fields() {
-    let huge = base_rs::datetime::parse_duration("9223372036854775807ms 1ms");
+    let huge = bl1z_base::datetime::parse_duration("9223372036854775807ms 1ms");
     assert!(huge.is_err());
 
-    let d = Value::Duration(base_rs::Duration {
+    let d = Value::Duration(bl1z_base::Duration {
         months: i32::MAX,
         span: TimeDelta::zero(),
     });

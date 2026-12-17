@@ -1,7 +1,7 @@
-use base_rs::formula::{builtins, evaluate, parse, tokenize, Context, FunctionRegistry, Value};
+use bl1z_base::formula::{Context, FunctionRegistry, Value, builtins, evaluate, parse, tokenize};
 
 #[test]
-fn base_rs_formula_facade_uses_bl1z_engine() {
+fn bl1z_base_formula_facade_uses_bl1z_engine() {
     let mut registry = FunctionRegistry::new();
     builtins::register_all(&mut registry);
 

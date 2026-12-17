@@ -24,6 +24,9 @@ test:
 clippy:
     cargo clippy --workspace --all-targets --all-features -- -D warnings
 
+# Alias for the clippy gate.
+lint: clippy
+
 # Run the Base/vault contract tests directly.
 base-contract:
     cargo test -p base-view --test dataset_contract

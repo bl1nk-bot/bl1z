@@ -1,0 +1,9 @@
+# ─── Clippy configuration for bl1z workspace ─────────────
+# Applied to every workspace member; run: cargo clippy --workspace --all-targets
+
+# Thresholds
+cognitive-complexity-threshold = 30
+type-complexity-threshold = 500
+too-many-arguments-threshold = 10
+
+# See: https://doc.rust-lang.org/clippy/configuration.html

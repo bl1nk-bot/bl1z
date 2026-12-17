@@ -94,12 +94,13 @@ where
     D: serde::Deserializer<'de>,
 {
     let direction = Option::<String>::deserialize(deserializer)?;
-    if let Some(value) = &direction {
-        if !value.eq_ignore_ascii_case("asc") && !value.eq_ignore_ascii_case("desc") {
-            return Err(serde::de::Error::custom(format!(
-                "invalid sort direction: {value}"
-            )));
-        }
+    if let Some(value) = &direction
+        && !value.eq_ignore_ascii_case("asc")
+        && !value.eq_ignore_ascii_case("desc")
+    {
+        return Err(serde::de::Error::custom(format!(
+            "invalid sort direction: {value}"
+        )));
     }
     Ok(direction)
 }

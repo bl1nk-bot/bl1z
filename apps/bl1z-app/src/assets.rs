@@ -11,7 +11,7 @@ use rust_embed::RustEmbed;
 use std::borrow::Cow;
 
 #[derive(RustEmbed)]
-#[folder = "assets/fluent"]
+#[folder = "apps/bl1z-app/assets/fluent"]
 struct FluentAssets;
 
 /// asset source ที่ส่งให้ `Application::with_assets`

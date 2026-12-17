@@ -2,6 +2,11 @@
 
 `a2ui-gpui` คือ renderer backend สำหรับแปลง component tree ของ A2UI เป็น element tree ของ GPUI และส่ง interaction กลับไปยัง `a2ui-base` เป็น fork ที่ vendored ไว้ใน workspace `bl1z` เพื่อควบคุม dependency และใช้ lockfile ร่วมกัน
 
+## ดูแลเรื่อง
+- renderer backend ของ A2UI บน GPUI: walker, components, images และ theme
+- ไม่ดูแล: protocol/model ของ A2UI (อยู่ใน `a2ui-base`)
+- ปัจจุบันยังไม่มี crate ใน workspace เรียกใช้
+
 ## ขอบเขต
 
 - `a2ui-base` เป็น protocol/model/catalog/processor ที่ไม่ผูกกับ UI

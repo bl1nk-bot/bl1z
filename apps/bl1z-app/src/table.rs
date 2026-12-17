@@ -3,10 +3,10 @@
 //! ทุกสีมาจากธีม: `tokens.table_head`, `tokens.table`, `table_row_border`,
 //! `foreground`, `muted_foreground` — ไม่มีสี hardcode
 
-use base_view::{infer_property_type, PropertyType, Table};
+use base_view::{PropertyType, Table, infer_property_type};
 use gpui::component::ActiveTheme;
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, SharedString};
+use gpui::{AnyElement, App, SharedString, div, px};
 
 /// ความสูงหัวตาราง/แถว และ padding ของ cell
 const HEAD_H: f32 = 34.0;

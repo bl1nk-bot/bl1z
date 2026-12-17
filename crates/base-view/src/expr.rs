@@ -9,7 +9,7 @@ use crate::dataset::Row;
 use bl1z::ast::SpannedExpr;
 use bl1z::lexer::{Token, TokenKind};
 use bl1z::span::Span;
-use bl1z::{builtins, evaluate, parse, tokenize, Context, FormulaError, FunctionRegistry, Value};
+use bl1z::{Context, FormulaError, FunctionRegistry, Value, builtins, evaluate, parse, tokenize};
 use std::collections::BTreeSet;
 
 #[derive(Debug, thiserror::Error)]

@@ -1,4 +1,4 @@
-# Thai UI strings for the mylist app chrome.
+# Thai UI strings for the bl1z app chrome.
 # Keys MUST mirror en.yaml so lookups stay in sync.
 app:
   name: Mylist

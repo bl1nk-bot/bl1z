@@ -1,8 +1,12 @@
 [package]
-name = "base-rs"
+name = "bl1z-base"
 version = "0.1.0"
-edition = "2021"
+edition.workspace = true
+publish = false
 description = "Rust implementation of the Base expression functions"
+
+[lints]
+workspace = true
 
 [dependencies]
 bl1z = { version = "0.2.16", path = "../bl1z" }

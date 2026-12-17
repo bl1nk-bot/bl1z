@@ -2,6 +2,11 @@
 
 `bl1z` คือเอนจินสำหรับ tokenize, parse และ evaluate สูตรคณิตศาสตร์/ตรรกะใน Rust พร้อม AST, span diagnostics, context, built-in functions, function registry, optimizer, cache และ CLI
 
+## ดูแลเรื่อง
+- lexer, parser, evaluator, builtins, plugins และ formula cache
+- CLI (`src/main.rs`)
+- ไม่ดูแล: ชนิดค่า Base/Dataview (อยู่ใน `bl1z-base`)
+
 ## ใช้เป็น library
 
 ```toml
@@ -45,4 +50,4 @@ cargo bench -p bl1z
 
 ## ขอบเขตความรับผิดชอบ
 
-`bl1z` เป็นเจ้าของ lexer, parser, evaluator, built-ins, diagnostics และ formula cache ส่วน `base-rs` เป็น facade/domain layer และ `base-view` เป็น parser/dataset layer ของ Obsidian Bases
+`bl1z` เป็นเจ้าของ lexer, parser, evaluator, built-ins, diagnostics และ formula cache ส่วน `bl1z-base` เป็น facade/domain layer และ `base-view` เป็น parser/dataset layer ของ Obsidian Bases

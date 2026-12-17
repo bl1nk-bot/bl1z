@@ -1,8 +1,8 @@
-//! จุดเริ่มต้นของแอป mylist
+//! จุดเริ่มต้นของแอป bl1z
 //!
 //! หน้าต่าง GPUI ถูกกันไว้หลังฟีเจอร์ `desktop` เพื่อให้ build ปกติ/workspace
 //! ไม่ต้องใช้ system library ของ GPUI รัน GUI ด้วย:
-//! รัน GUI: `cargo run -p mylist --features desktop`
+//! รัน GUI: `cargo run -p bl1z-app --features desktop`
 
 #[cfg(feature = "desktop")]
 mod actions;
@@ -44,7 +44,7 @@ mod gui {
     use crate::editor::EditorView;
     use gpui::component::Root;
     use gpui::prelude::*;
-    use gpui::{px, size, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions};
+    use gpui::{TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions, px, size};
 
     pub fn run() {
         let settings = crate::settings::Settings::load();
