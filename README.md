@@ -54,12 +54,11 @@ cargo run -p bl1z-app --features desktop
 ## ตรวจคุณภาพ
 
 ```bash
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo test --workspace --all-features
+just verify           # headless: fmt, check, test, clippy (ไม่มี GUI)
+just verify-desktop   # desktop: GPUI app และ renderer (ต้องมี system deps ของ GPUI)
 ```
 
-คำสั่ง CI หลักอยู่ใน [`.buildkite/pipeline.yml`](.buildkite/pipeline.yml): format, clippy แบบ all-features และ test แบบ all-features
+CI แยกเป็นสอง step ที่ไม่บล็อกกัน ดู [`.buildkite/pipeline.yml`](.buildkite/pipeline.yml) และเกณฑ์ที่ [`docs/PERF.md`](docs/PERF.md)
 
 ## ใบอนุญาต
 

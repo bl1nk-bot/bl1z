@@ -16,8 +16,11 @@
 
 ## งาน
 - commit local ก่อน; push หรือ trigger CI เมื่อได้รับอนุญาต (CI แพง)
-- ก่อนบอกว่าเสร็จ ให้รัน: `cargo check -p bl1z-app`, `cargo check -p bl1z-app --features desktop`,
-  `cargo check --tests -p bl1z-app --features desktop`, `cargo test -p mylist-core`
+- เกต 2 ตัว แยกกัน ไม่บล็อกกัน (เกณฑ์และการวัดอยู่ที่ `docs/PERF.md`):
+  - headless: `scripts/verify.sh` (`just verify`) — fmt, check, test, clippy ของ workspace ค่าเริ่มต้น ไม่มี feature `desktop` และไม่มี GPUI; ต้องผ่านก่อนบอกว่าเสร็จ
+  - desktop: `scripts/verify-desktop.sh` (`just verify-desktop`) — `bl1z-app --features desktop` และ GPUI renderer; ต้องมี system deps ของ GPUI และรันเป็นงานแยก
+  - UI tests ยังไม่มี; เมื่อมีจะเป็นเกตที่ 3 แยกต่างหาก ไม่รวมใน 2 ตัวนี้
+  - contract ของเกตอยู่ที่ `scripts/tests/gates_test.sh` (รันโดย headless)
 - ติดตั้ง/ตรวจ system deps ของ GPUI: `scripts/setup-gpui-env.sh --check` หรือ `--install`;
   ทาง Docker: `docker compose -f docker/compose.dev.yml run --rm dev`
 - host แบบ headless เปิดหน้าต่าง GUI ไม่ได้ — ให้บอกคำสั่ง `cargo run -p bl1z-app --features desktop` แทนการอ้างว่าตรวจด้วยตา

@@ -42,6 +42,14 @@ gpui-pre-wgpu = { path = "crates/gpui-platform/vendor/gpui-wgpu" }
 gpui-pre-windows = { path = "crates/gpui-platform/vendor/gpui-windows" }
 xattr = { path = "vendor/xattr" }
 
+# Dev builds: full debuginfo for workspace crates only. Dependencies keep none, which
+# cuts target/ size substantially (measured on the headless gate, see docs/PERF.md).
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 opt-level = 3
 lto = true

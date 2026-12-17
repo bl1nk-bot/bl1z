@@ -41,8 +41,8 @@ This project follows a code of conduct to ensure a welcoming environment for all
 
 2. **Set up development environment**:
    ```bash
-   cargo check --workspace --all-features  # Verify all workspace crates compile
-   cargo test --workspace --all-features   # Run all workspace tests
+   cargo check --workspace  # Headless workspace (default features, no GUI)
+   cargo test --workspace   # Headless tests
    ```
 
 ## Development Setup
@@ -108,14 +108,17 @@ git checkout -b fix/issue-number-description
 ### 4. Run Checks
 
 ```bash
-just verify   # runs scripts/verify.sh: fmt, check, test, clippy and the GPUI render probe
-./scripts/verify.sh --no-render   # same gate without the render probe (no graphics adapter)
+just verify           # headless gate: scripts/verify.sh (fmt, check, test, clippy, gate contracts)
+just verify-desktop   # desktop gate: scripts/verify-desktop.sh (needs GPUI deps; separate job)
 
-# Equivalent explicit workspace checks (vendored gpui-platform crates are excluded from the workspace and only built through `gpui-render`)
+# Equivalent headless checks
 cargo fmt --all -- --check
-cargo check --workspace --all-features
-cargo test --workspace --all-features
-cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo check --workspace
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+
+# Desktop only (needs GPUI system libraries; see scripts/setup-gpui-env.sh --check)
+cargo check -p bl1z-app --features desktop
 cargo run -p base-gpui-thumbnail --features gpui-render --example render_probe
 
 # bl1z-only examples and benchmarks
