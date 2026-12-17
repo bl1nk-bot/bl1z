@@ -27,8 +27,8 @@
 - build ด้วยชุดคำสั่งเดิมทุกครั้ง (`just check` / `just test` / `just clippy` หรือ 4 คำสั่งในหัวข้อ "งาน");
   ห้ามเพิ่ม `--features` / `--all-targets` / `RUSTFLAGS` ad-hoc เพราะ cargo สร้าง hash dir ใหม่ต่อ config
   แล้วไม่ลบของเก่า (1 config ≈ 4G; ของเดิมเคยค้าง 3,671 dir)
-- เหลือพื้นที่ < 5G ให้รัน `./scripts/clean-build-cache.sh` (เก็บ dir ล่าสุดของแต่ละ crate, เสียแค่ build script รอบหน้า);
-  ดูของที่จะลบก่อนด้วย `--dry-run`
+- เหลือพื้นที่ < 5G ให้รัน `./scripts/clean-build-cache.sh` (เก็บ build-script unit ล่าสุดของแต่ละ crate;
+  อาจทำให้ build script รันใหม่รอบหน้า); ดูของที่จะลบก่อนด้วย `--dry-run`
 - `cargo clean` เต็ม rebuild ทั้งหมด — ใช้เฉพาะตอนจำเป็นจริง
 
 ## กติกาแก้ไข

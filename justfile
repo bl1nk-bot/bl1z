@@ -54,6 +54,6 @@ package:
 clean:
     cargo clean
 
-# Drop stale cargo hash dirs, keep the newest per crate (disk guard).
+# ล้าง hash dir ของ cargo ที่เก่า เก็บ dir ล่าสุดของแต่ละ crate (ป้องกันดิสก์เต็ม)
 clean-cache *args:
     scripts/clean-build-cache.sh "$@"
