@@ -1,13 +1,14 @@
 # Buildkite = CI หลัก; GitHub Actions (ci.yml) เป็น fallback
+# ทุก step ใช้ scripts/verify.sh เป็นแหล่งเดียวของ gate
 steps:
-  - label: ":rust: fmt + clippy"
-    command:
-      - cargo fmt --all -- --check
-      - cargo clippy --workspace --all-targets --all-features -- -D warnings
-    timeout_in_minutes: 30
+  - label: ":rust: verify"
+    command: ./scripts/verify.sh --no-render
+    timeout_in_minutes: 45
 
   - wait
 
-  - label: ":test_tube: tests"
-    command: cargo test --workspace --all-features
+  # ต้องมี graphics adapter (llvmpipe/GPU) จึง soft_fail
+  - label: ":frame_with_selector_rulers: gpui render probe"
+    command: cargo run -p base-gpui-thumbnail --features gpui-render --example render_probe
+    soft_fail: true
     timeout_in_minutes: 30

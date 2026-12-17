@@ -1,22 +1,24 @@
 #!/usr/bin/env bash
+# Quality gate เดียว: `just verify` และ Buildkite เรียก script นี้
+# ใช้ `--no-render` เพื่อข้าม GPUI render probe (host ที่ไม่มี graphics adapter)
 set -euo pipefail
+run_render=1
+for arg in "$@"; do
+    case "$arg" in
+        --no-render) run_render=0 ;;
+        *) echo "unknown argument: $arg" >&2; exit 2 ;;
+    esac
+done
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 cargo fmt --all -- --check
-# Vendored GPUI benchmark/test targets belong to the upstream Zed workspace and
-# require assets and dev-dependencies that are intentionally not vendored here.
 cargo check --workspace --all-features
-cargo test --workspace \
-  --exclude gpui-pre-platform \
-  --exclude gpui-pre-linux \
-  --exclude gpui-pre-wgpu \
-  --exclude gpui-pre-windows
-cargo clippy --workspace --all-features \
-  --exclude gpui-pre-platform \
-  --exclude gpui-pre-linux \
-  --exclude gpui-pre-wgpu \
-  --exclude gpui-pre-windows \
-  -- -D warnings
-cargo run -p base-gpui-thumbnail --features gpui-render --example render_probe
+# vendored GPUI crates ไม่อยู่ใน workspace members (ดู root Cargo.toml)
+# จึงถูกตรวจผ่าน dependency path จริงเท่านั้น
+cargo test --workspace --all-features
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+if [ "$run_render" = 1 ]; then
+    cargo run -p base-gpui-thumbnail --features gpui-render --example render_probe
+fi

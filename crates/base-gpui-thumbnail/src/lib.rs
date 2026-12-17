@@ -35,6 +35,8 @@ pub struct RenderPlan {
 pub enum ThumbnailError {
     #[error("Base view not found: {0}")]
     ViewNotFound(String),
+    #[error("Base view `{view}` has type `{kind}`; thumbnails render only `table` views")]
+    UnsupportedView { view: String, kind: String },
     #[error("dataset resolution failed: {0}")]
     Dataset(#[from] DatasetError),
     #[error("Base filter evaluation failed: {0}")]
@@ -44,6 +46,8 @@ pub enum ThumbnailError {
 /// Resolve one existing Base view against linked files inside a `Vault`.
 ///
 /// The function applies Base/view filters, column order, sort, and limit.
+/// render เฉพาะ view ชนิด `table`; ชนิดอื่นคืน [`ThumbnailError::UnsupportedView`]
+/// แทนการ flattened เป็นตาราง
 pub fn resolve_view(
     base: &BaseFile,
     view_name: &str,
@@ -55,6 +59,12 @@ pub fn resolve_view(
         .iter()
         .find(|view| view.name == view_name)
         .ok_or_else(|| ThumbnailError::ViewNotFound(view_name.to_owned()))?;
+    if view.kind != "table" {
+        return Err(ThumbnailError::UnsupportedView {
+            view: view.name.clone(),
+            kind: view.kind.clone(),
+        });
+    }
 
     let table = resolve_table(vault, files, base, view)?;
     let columns = resolve_columns(base, view, &table);
@@ -100,7 +110,11 @@ fn resolve_columns(base: &BaseFile, view: &View, table: &Table) -> Vec<RenderCol
             .iter()
             .map(|key| RenderColumn {
                 key: key.clone(),
-                label: key.clone(),
+                label: base
+                    .properties
+                    .get(key)
+                    .and_then(|config| config.display_name.clone())
+                    .unwrap_or_else(|| key.clone()),
             })
             .collect();
     }
@@ -114,7 +128,7 @@ fn resolve_columns(base: &BaseFile, view: &View, table: &Table) -> Vec<RenderCol
 mod gpui_renderer;
 
 #[cfg(feature = "gpui-render")]
-pub use gpui_renderer::{render_thumbnail, ThumbnailSize};
+pub use gpui_renderer::{render_thumbnail, ThumbnailSize, BACKGROUND};
 
 #[cfg(test)]
 mod tests {
@@ -165,6 +179,114 @@ mod tests {
         assert_eq!(plan.rows[0].cells["priority"], "2");
 
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rejects_non_table_views() {
+        let base = base_view::BaseFile::parse(
+            "views:\n  - type: card\n    name: Cards\n    order: [title]\n",
+        )
+        .unwrap();
+        let root = unique_temp_dir();
+        fs::create_dir_all(&root).unwrap();
+        let error = resolve_view(&base, "Cards", &Vault::new(&root), &[]).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Base view `Cards` has type `card`; thumbnails render only `table` views"
+        );
+        assert!(matches!(
+            error,
+            ThumbnailError::UnsupportedView { ref view, ref kind }
+                if view == "Cards" && kind == "card"
+        ));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn unknown_view_is_reported_by_name() {
+        let base = base_view::BaseFile::parse(
+            "views:\n  - type: table\n    name: Table\n    order: [title]\n",
+        )
+        .unwrap();
+        let root = unique_temp_dir();
+        let error = resolve_view(&base, "Missing", &Vault::new(&root), &[]).unwrap_err();
+        assert!(matches!(error, ThumbnailError::ViewNotFound(ref name) if name == "Missing"));
+    }
+
+    #[test]
+    fn derived_columns_use_configured_display_name() {
+        let root = unique_temp_dir();
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("alpha.md"), "---\ntitle: Alpha\n---\n").unwrap();
+        let base = base_view::BaseFile::parse(
+            "properties:\n  title: {displayName: Title}\nviews:\n  - type: table\n    name: Auto\n",
+        )
+        .unwrap();
+
+        let plan = resolve_view(
+            &base,
+            "Auto",
+            &Vault::new(&root),
+            &[PathBuf::from("alpha.md")],
+        )
+        .unwrap();
+
+        let title = plan.columns.iter().find(|c| c.key == "title").unwrap();
+        assert_eq!(title.label, "Title");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(feature = "gpui-render")]
+    fn probe_plan(label: &str) -> RenderPlan {
+        RenderPlan {
+            view_name: "Thumbnail".into(),
+            columns: vec![RenderColumn {
+                key: "title".into(),
+                label: label.into(),
+            }],
+            rows: vec![RenderRow {
+                path: "probe.md".into(),
+                cells: BTreeMap::from([("title".to_owned(), "Embedded Base".to_owned())]),
+            }],
+        }
+    }
+
+    #[cfg(feature = "gpui-render")]
+    fn render_or_skip(plan: &RenderPlan) -> Option<image::RgbaImage> {
+        match render_thumbnail(plan, ThumbnailSize::new(320, 180)) {
+            Ok(image) => Some(image),
+            // host ไม่มี graphics adapter ที่ใช้ได้: บอกผู้เรียกแทนการคืนภาพปลอม
+            Err(error) => {
+                eprintln!("skipping: headless renderer unavailable: {error:#}");
+                None
+            }
+        }
+    }
+
+    #[cfg(feature = "gpui-render")]
+    #[test]
+    fn gpui_render_produces_non_blank_image() {
+        let Some(image) = render_or_skip(&probe_plan("Title")) else {
+            return;
+        };
+        assert_eq!((image.width(), image.height()), (320, 180));
+        let drawn = super::gpui_renderer::non_background_pixels(&image);
+        assert!(drawn > 50, "expected painted text pixels, got {drawn}");
+    }
+
+    #[cfg(feature = "gpui-render")]
+    #[test]
+    fn gpui_render_paints_the_column_label() {
+        let (Some(with_label), Some(other_label)) = (
+            render_or_skip(&probe_plan("Title")),
+            render_or_skip(&probe_plan("XXXXXXXXXXXX")),
+        ) else {
+            return;
+        };
+        assert!(
+            with_label.pixels().ne(other_label.pixels()),
+            "column label is not painted into the image"
+        );
     }
 
     fn unique_temp_dir() -> PathBuf {

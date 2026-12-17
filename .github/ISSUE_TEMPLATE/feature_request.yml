@@ -8,6 +8,7 @@ body:
       value: |
         > หลังสร้าง: ตั้ง Issue Type เป็น Feature, ตั้ง Milestone และ native `blocked by` จากหน้า issue
         > ใช้หัวข้อสั้น (ห้ามใส่เลขในหัวข้อ) และใช้ Markdown links เต็มสำหรับการอ้างอิง
+        > dropdown `domain` ไม่ติด label ให้อัตโนมัติ: หลังสร้างให้ apply label ชื่อเดียวกับค่า domain ที่เลือก
   - type: textarea
     id: goal
     attributes:

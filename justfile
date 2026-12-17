@@ -16,13 +16,13 @@ fmt-check:
 check:
     cargo check --workspace --all-features
 
-# Run all tests across the four workspace crates.
+# Run all workspace tests with every feature.
 test:
-    cargo test --workspace --exclude gpui-pre-platform --exclude gpui-pre-linux --exclude gpui-pre-wgpu --exclude gpui-pre-windows
+    cargo test --workspace --all-features
 
 # Run clippy as an error-enforcing quality gate.
 clippy:
-    cargo clippy --workspace --all-features --exclude gpui-pre-platform --exclude gpui-pre-linux --exclude gpui-pre-wgpu --exclude gpui-pre-windows -- -D warnings
+    cargo clippy --workspace --all-targets --all-features -- -D warnings
 
 # Run the Base/vault contract tests directly.
 base-contract:
@@ -34,10 +34,11 @@ embed-probe:
     cargo run -p base-gpui-thumbnail --features gpui-render --example render_probe
 
 # Full quality gate plus the Base/GPUI execution path.
-verify-embed: fmt-check check test clippy base-contract embed-probe
+verify-embed: verify
 
-# Run formatting, compilation, tests and linting.
-verify: fmt-check check test clippy
+# Single quality gate (format, check, test, clippy, GPUI render probe).
+verify:
+    ./scripts/verify.sh
 
 # Build every workspace production package and feature.
 build:

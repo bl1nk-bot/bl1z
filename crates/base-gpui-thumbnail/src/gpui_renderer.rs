@@ -1,13 +1,14 @@
 use crate::{RenderColumn, RenderPlan, RenderRow};
 use anyhow::Result;
 use base_view::{display_property_value, DisplayContext, DisplayValue};
-use gpui::{
-    div, prelude::*, px, rgb, size, App, AppContext, Context, HeadlessAppContext, Render, Window,
-};
+use gpui::{div, prelude::*, px, rgb, size, App, AppContext, HeadlessAppContext, Render, Window};
 use gpui_platform::current_headless_renderer;
 use gpui_wgpu::CosmicTextSystem;
 use image::RgbaImage;
 use std::sync::Arc;
+
+/// สีพื้นหลังของภาพ; probe และ test ใช้ตรวจว่าภาพว่างหรือไม่
+pub const BACKGROUND: u32 = 0x20242b;
 
 /// Fixed pixel dimensions for a thumbnail or cover image.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,7 +39,22 @@ pub fn render_thumbnail(plan: &RenderPlan, dimensions: ThumbnailSize) -> Result<
         move |_window, app: &mut App| app.new(|_| ThumbnailView { plan: view_plan }),
     )?;
     cx.run_until_parked();
-    cx.capture_screenshot(window.into())
+    // `Window::render_to_image` แปลง frame ที่วาดล่าสุด จึงต้องวาด frame ก่อน capture
+    let image = cx.update_window(window.into(), |_, window, cx| {
+        window.draw(cx).clear(cx);
+        window.render_to_image()
+    })??;
+    cx.run_until_parked();
+    // headless platform วาดตาม scale factor คงที่ (2x บน CI) จึงย่อกลับเป็นขนาดที่ขอ
+    if (image.width(), image.height()) == (dimensions.width, dimensions.height) {
+        return Ok(image);
+    }
+    Ok(image::imageops::resize(
+        &image,
+        dimensions.width,
+        dimensions.height,
+        image::imageops::FilterType::Lanczos3,
+    ))
 }
 
 struct ThumbnailView {
@@ -47,13 +63,14 @@ struct ThumbnailView {
 
 impl Render for ThumbnailView {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        let header = div()
+        let title = div()
             .flex()
             .gap_2()
             .text_sm()
             .text_color(rgb(0xffffff))
             .child(self.plan.view_name.clone());
 
+        let column_header = render_column_header(&self.plan.columns);
         let rows = self
             .plan
             .rows
@@ -65,10 +82,30 @@ impl Render for ThumbnailView {
             .gap_2()
             .size_full()
             .p_3()
-            .bg(rgb(0x20242b))
-            .child(header)
+            .bg(rgb(BACKGROUND))
+            .child(title)
+            .child(column_header)
             .children(rows)
     }
+}
+
+fn render_column_header(columns: &[RenderColumn]) -> impl IntoElement {
+    let cells = columns.iter().map(|column| {
+        div()
+            .flex_1()
+            .min_w(px(0.0))
+            .truncate()
+            .text_xs()
+            .text_color(rgb(0x8b93a1))
+            .child(column.label.clone())
+    });
+    div()
+        .flex()
+        .w_full()
+        .gap_2()
+        .border_b_1()
+        .border_color(rgb(0x3a414d))
+        .children(cells)
 }
 
 fn render_row(row: &RenderRow, columns: &[RenderColumn]) -> impl IntoElement {
@@ -81,8 +118,11 @@ fn render_row(row: &RenderRow, columns: &[RenderColumn]) -> impl IntoElement {
             DisplayValue::UnderlinedUrls { urls } => (urls.join(" · "), true),
             DisplayValue::Image { source } => (source, false),
         };
+        // `truncate()` ตั้งแค่ overflow/nowrap/ellipsis; flex child ยังคง min width
+        // ตามเนื้อหา จนกว่าจะรีเซ็ตเป็นศูนย์
         let cell = div()
             .flex_1()
+            .min_w(px(0.0))
             .truncate()
             .text_xs()
             .text_color(rgb(0xd7dce5))
@@ -101,4 +141,16 @@ fn render_row(row: &RenderRow, columns: &[RenderColumn]) -> impl IntoElement {
         .border_b_1()
         .border_color(rgb(0x3a414d))
         .children(cells)
+}
+
+/// จำนวน pixel ที่ต่างจากสีพื้นหลัง
+#[cfg(test)]
+pub(crate) fn non_background_pixels(image: &RgbaImage) -> usize {
+    let background = [
+        (BACKGROUND >> 16) as u8,
+        ((BACKGROUND >> 8) & 0xff) as u8,
+        (BACKGROUND & 0xff) as u8,
+        0xff,
+    ];
+    image.pixels().filter(|pixel| pixel.0 != background).count()
 }

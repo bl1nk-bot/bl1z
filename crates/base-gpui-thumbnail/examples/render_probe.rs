@@ -1,9 +1,11 @@
-use base_gpui_thumbnail::{render_thumbnail, RenderColumn, RenderPlan, RenderRow, ThumbnailSize};
-use std::collections::BTreeMap;
+//! Execution probe ของเส้นทาง GPUI แบบ offscreen: render plan คงที่หนึ่งอัน
+//! แล้ว exit 1 ถ้าภาพว่างหรือเป็นสีเดียว (รวมภาพดำล้วน)
+use base_gpui_thumbnail::{
+    render_thumbnail, RenderColumn, RenderPlan, RenderRow, ThumbnailSize, BACKGROUND,
+};
+use std::collections::{BTreeMap, BTreeSet};
 
 fn main() {
-    let mut cells = BTreeMap::new();
-    cells.insert("title".to_owned(), "Embedded Base".to_owned());
     let plan = RenderPlan {
         view_name: "Thumbnail".to_owned(),
         columns: vec![RenderColumn {
@@ -12,18 +14,34 @@ fn main() {
         }],
         rows: vec![RenderRow {
             path: "probe.md".to_owned(),
-            cells,
+            cells: BTreeMap::from([("title".to_owned(), "Embedded Base".to_owned())]),
         }],
     };
 
-    match render_thumbnail(&plan, ThumbnailSize::new(320, 180)) {
-        Ok(image) => {
-            println!("rendered {}x{}", image.width(), image.height());
-            image.save("target/base-gpui-thumbnail-probe.png").unwrap();
-        }
+    let image = match render_thumbnail(&plan, ThumbnailSize::new(320, 180)) {
+        Ok(image) => image,
         Err(error) => {
             eprintln!("headless render unavailable: {error:#}");
             std::process::exit(2);
         }
+    };
+    let background = [
+        (BACKGROUND >> 16) as u8,
+        ((BACKGROUND >> 8) & 0xff) as u8,
+        (BACKGROUND & 0xff) as u8,
+        0xff,
+    ];
+    let drawn = image.pixels().filter(|pixel| pixel.0 != background).count();
+    let colors: BTreeSet<[u8; 4]> = image.pixels().map(|pixel| pixel.0).collect();
+    println!(
+        "rendered {}x{}, {drawn} painted pixels, {} colors",
+        image.width(),
+        image.height(),
+        colors.len()
+    );
+    image.save("target/base-gpui-thumbnail-probe.png").unwrap();
+    if drawn < 50 || colors.len() < 2 {
+        eprintln!("render produced a blank image");
+        std::process::exit(1);
     }
 }
