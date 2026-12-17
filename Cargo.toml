@@ -19,10 +19,11 @@ exclude = [
     "crates/gpui-platform/vendor/gpui-windows",
 ]
 
-# Vendored GPUI platform/backend crates are pulled in through [patch.crates-io]
-# only, not as workspace members. This keeps plain `cargo check/test --workspace`
-# free of X11/Wayland system libraries and upstream test targets that need assets
-# we do not vendor. They are still built from this source by gpui-render.
+# Vendored GPUI platform/backend crates are not workspace members. Features that
+# use GPUI (base-gpui-thumbnail `gpui-render`, mylist `desktop`) depend on them
+# through path dependencies and [patch.crates-io]. Keeping them out of the
+# workspace keeps plain `cargo check/test --workspace` free of X11/Wayland system
+# libraries and upstream test targets that need assets we do not vendor.
 #
 # Linux fix: xattr 0.2.3 uses libc::ENOATTR on linux/android, which newer libc
 # (0.2.191) no longer defines (Linux uses ENODATA). Patch a vendored copy so

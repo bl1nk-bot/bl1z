@@ -1,5 +1,7 @@
 //! Display policy for links and images inside Base properties and note content.
 
+use std::path::Path;
+
 /// The surface on which a property value is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DisplayMode {
@@ -60,7 +62,7 @@ pub enum DisplayValue {
 /// the original backlink, wikilink, or full URL syntax. Images are rendered
 /// only in cards or when the linked file itself is open.
 pub fn display_value(value: &str, context: DisplayContext) -> DisplayValue {
-    let Some(target) = parse_link(value) else {
+    let Some(target) = parse_link(value).filter(|target| !is_host_path(&target.href)) else {
         return DisplayValue::Text(value.to_owned());
     };
 
@@ -113,7 +115,9 @@ pub fn display_property_value(
     // and bare vault-relative paths. Other properties treat only image paths
     // as links so that cover/icon values render as images in cards.
     let target = if is_link_like_property(&lowered) {
-        parse_link(value).or_else(|| parse_relative_link(value))
+        parse_link(value)
+            .filter(|target| !is_host_path(&target.href))
+            .or_else(|| parse_relative_link(value))
     } else {
         parse_image_path(value)
     };
@@ -134,14 +138,33 @@ pub fn display_property_value(
     display_value(value, context)
 }
 
-/// Split a comma-separated automatic-link value; tolerates missing spaces.
+/// แยกค่า automatic link ด้วย "," (เว้นวรรคหรือไม่ก็ได้) โดยไม่ตัดชื่อที่ไม่มี "/" หรือนามสกุล
 fn split_link_list(value: &str) -> Vec<String> {
-    value
-        .split(',')
-        .map(str::trim)
-        .filter(|item| !item.is_empty())
-        .map(str::to_owned)
-        .collect()
+    let mut out: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for part in value.split(',') {
+        let part = part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        if current.is_empty() {
+            current = part.to_owned();
+        } else if looks_like_link(part) {
+            out.push(current);
+            current = part.to_owned();
+        } else {
+            current.push_str(", ");
+            current.push_str(part);
+        }
+    }
+    if !current.is_empty() {
+        out.push(current);
+    }
+    out
+}
+
+fn looks_like_link(part: &str) -> bool {
+    part.contains('/') || Path::new(part).extension().is_some()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -152,23 +175,24 @@ struct LinkTarget {
 
 fn parse_link(value: &str) -> Option<LinkTarget> {
     let trimmed = value.trim();
-    let (body, embed) = match trimmed.strip_prefix('!') {
-        Some(rest) if rest.starts_with('[') => (rest, true),
-        _ => (trimmed, false),
+    let body = match trimmed.strip_prefix('!') {
+        Some(rest) if rest.starts_with('[') => rest,
+        _ => trimmed,
     };
     if body.starts_with("[[") && body.ends_with("]]") {
         let inner = &body[2..body.len() - 2];
         let href = inner.split('|').next()?.split('#').next()?.trim();
+        // `![[note]]` เป็น embed ของ note ไม่ใช่รูป: นับรูปตามนามสกุลเท่านั้น
         return (!href.is_empty()).then(|| LinkTarget {
             href: href.to_owned(),
-            is_image: embed || is_image_path(href),
+            is_image: is_image_path(href),
         });
     }
     if body.starts_with('[') {
         let dest = markdown_destination(body)?;
         return Some(LinkTarget {
             href: dest.to_owned(),
-            is_image: embed || is_image_path(dest),
+            is_image: is_image_path(dest),
         });
     }
     if is_url(trimmed) {
@@ -189,7 +213,7 @@ fn markdown_destination(link: &str) -> Option<&str> {
     let dest = link[open + 2..link.len() - 1].trim();
     let dest = match dest.strip_prefix('<') {
         Some(angled) => angled.split('>').next().unwrap_or_default(),
-        None => match dest.find(['"', '\'']) {
+        None => match title_start(dest) {
             Some(index) => &dest[..index],
             None => dest,
         },
@@ -198,18 +222,45 @@ fn markdown_destination(link: &str) -> Option<&str> {
     (!dest.is_empty()).then_some(dest)
 }
 
+/// ตำแหน่งเครื่องหมายคำพูดแรกที่ตามหลังช่องว่าง (จุดเริ่ม title) เช่น `notes/a.md "Title"`
+fn title_start(raw: &str) -> Option<usize> {
+    raw.char_indices()
+        .find(|(index, character)| {
+            matches!(character, '"' | '\'')
+                && *index > 0
+                && raw[..*index].ends_with(char::is_whitespace)
+        })
+        .map(|(index, _)| index)
+}
+
 fn parse_relative_link(value: &str) -> Option<LinkTarget> {
     let value = value.trim();
-    if value.is_empty() || is_absolute_path(value) {
+    if value.is_empty() || is_host_path(value) {
         return None;
     }
-    let path = std::path::Path::new(value);
-    if !value.contains('/') && path.extension().is_none() {
+    // `/notes/a.md` = path จาก vault root ทุก OS (ยกเว้น `//host` ที่เป็น network path)
+    let href = value.strip_prefix('/').unwrap_or(value);
+    if href.is_empty() || href.starts_with('/') {
         return None;
+    }
+    match Path::new(href)
+        .extension()
+        .and_then(|extension| extension.to_str())
+    {
+        Some(extension) => {
+            let valid =
+                extension.len() <= 8 && extension.chars().all(|c| c.is_ascii_alphanumeric());
+            if !valid {
+                return None;
+            }
+        }
+        // ไม่มีนามสกุล: ต้องมี "/" เพื่อไม่ให้ข้อความธรรมดากลายเป็น link
+        None if !href.contains('/') => return None,
+        None => {}
     }
     Some(LinkTarget {
-        href: value.to_owned(),
-        is_image: is_image_path(value),
+        href: href.to_owned(),
+        is_image: is_image_path(href),
     })
 }
 
@@ -218,15 +269,13 @@ fn parse_image_path(value: &str) -> Option<LinkTarget> {
     target.is_image.then_some(target)
 }
 
-/// Host filesystem paths never come from vault-relative link values. Windows
-/// drive prefixes and UNC paths are rejected on every OS so a vault renders the
-/// same way on Linux, macOS and Windows.
-fn is_absolute_path(value: &str) -> bool {
+/// host path (absolute) ไม่ใช่ link ใน vault; ปฏิเสธทุก OS ให้ผลเหมือนกัน
+fn is_host_path(value: &str) -> bool {
     let bytes = value.as_bytes();
     let drive = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
     let unc = value.starts_with("\\\\") || value.starts_with("//");
-    let home = value == "~" || value.starts_with("~/");
-    std::path::Path::new(value).is_absolute() || drive || unc || home
+    let home = value == "~" || value.starts_with("~/") || value.starts_with("~\\");
+    drive || unc || home
 }
 
 fn is_link_like_property(property: &str) -> bool {
@@ -477,6 +526,97 @@ mod tests {
                 }
             ),
             DisplayValue::Source("assets/cover.png".into())
+        );
+    }
+
+    #[test]
+    fn note_embeds_are_not_images() {
+        assert_eq!(
+            display_value("![[notes/a]]", DisplayContext::preview_card()),
+            DisplayValue::UnderlinedUrl {
+                label: "notes/a".into(),
+                href: "notes/a".into()
+            }
+        );
+        assert_eq!(
+            display_value("![clip](media/clip.mp4)", DisplayContext::preview_card()),
+            DisplayValue::UnderlinedUrl {
+                label: "media/clip.mp4".into(),
+                href: "media/clip.mp4".into()
+            }
+        );
+    }
+
+    #[test]
+    fn prose_with_a_dot_is_not_a_link() {
+        assert_eq!(
+            display_property_value("related", "Dr. Smith", DisplayContext::preview()),
+            DisplayValue::Text("Dr. Smith".into())
+        );
+    }
+
+    #[test]
+    fn markdown_and_wikilink_destinations_reject_host_paths() {
+        for value in [
+            "[x](C:/Users/me/x.md)",
+            "[[C:/Users/me/x.md]]",
+            "[x](\\\\server\\share\\x.md)",
+        ] {
+            assert_eq!(
+                display_property_value("related", value, DisplayContext::preview()),
+                DisplayValue::Text(value.into()),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn vault_absolute_paths_are_links_on_every_os() {
+        assert_eq!(
+            display_property_value("related", "/notes/a.md", DisplayContext::preview()),
+            DisplayValue::UnderlinedUrl {
+                label: "notes/a.md".into(),
+                href: "notes/a.md".into()
+            }
+        );
+    }
+
+    #[test]
+    fn apostrophes_in_filenames_are_preserved() {
+        assert_eq!(
+            display_property_value("related", "notes/John's.md", DisplayContext::preview()),
+            DisplayValue::UnderlinedUrl {
+                label: "notes/John's.md".into(),
+                href: "notes/John's.md".into()
+            }
+        );
+    }
+
+    #[test]
+    fn parentheses_in_image_names_are_preserved() {
+        assert_eq!(
+            display_value("![x](assets/file (1).png)", DisplayContext::preview_card()),
+            DisplayValue::Image {
+                source: "assets/file (1).png".into()
+            }
+        );
+    }
+
+    #[test]
+    fn comma_in_note_names_is_kept_in_automatic_link_lists() {
+        assert_eq!(
+            display_property_value("file.inlinks", "notes/a, b", DisplayContext::preview()),
+            DisplayValue::UnderlinedUrls {
+                urls: vec!["notes/a, b".into()]
+            }
+        );
+    }
+
+    #[test]
+    fn backslash_home_paths_are_rejected() {
+        assert_eq!(
+            display_property_value("cover", "~\\cover.png", DisplayContext::preview_card()),
+            DisplayValue::Text("~\\cover.png".into())
         );
     }
 }

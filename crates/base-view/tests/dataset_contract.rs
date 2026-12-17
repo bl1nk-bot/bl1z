@@ -434,8 +434,8 @@ fn unreadable_notes_do_not_fail_the_whole_load() {
     let dir = tempdir().unwrap();
     write(dir.path(), "a.md", "[[b]]\n");
     write(dir.path(), "b.md", "x\n");
-    // A directory named like a note is collected by name but cannot be read.
-    fs::create_dir_all(dir.path().join("broken.md")).unwrap();
+    // ไฟล์ note ที่ไม่ใช่ UTF-8 อ่านเป็น string ไม่ได้
+    fs::write(dir.path().join("broken.md"), [0xff, 0xfe, 0x00]).unwrap();
 
     let table = load(dir.path(), &[PathBuf::from("b.md")], &[]).unwrap();
     assert_eq!(cell(&table, "file.inlinks"), "a.md");
@@ -449,4 +449,112 @@ fn load_single_reports_inlinks_from_the_parent_folder() {
 
     let table = load_single(&dir.path().join("b.md")).unwrap();
     assert_eq!(table.rows[0].cells["file.inlinks"], "a.md");
+}
+
+#[test]
+fn vault_load_single_uses_the_vault_root_for_absolute_links() {
+    let dir = tempdir().unwrap();
+    write(dir.path(), "notes/b.md", "x\n");
+    write(dir.path(), "root.md", "x\n");
+    write(dir.path(), "notes/a.md", "[[/root.md]] [[./b.md]]\n");
+
+    let vault = Vault::new(dir.path());
+    let table = vault.load_single(&dir.path().join("notes/b.md")).unwrap();
+    assert_eq!(table.rows[0].cells["file.inlinks"], "notes/a.md");
+    let root = vault.load_single(&dir.path().join("root.md")).unwrap();
+    assert_eq!(root.rows[0].cells["file.inlinks"], "notes/a.md");
+}
+
+#[test]
+fn markdown_heading_fragments_resolve_to_the_note() {
+    let dir = tempdir().unwrap();
+    write(dir.path(), "b.md", "x\n");
+    write(dir.path(), "a.md", "[b](b.md#heading)\n");
+    let files = vec![PathBuf::from("a.md"), PathBuf::from("b.md")];
+    let table = load(dir.path(), &files, &[]).unwrap();
+    assert_eq!(table.rows[0].cells["file.outlinks"], "b.md");
+    assert_eq!(table.rows[1].cells["file.inlinks"], "a.md");
+}
+
+#[test]
+fn markdown_names_with_apostrophes_and_parentheses_are_kept() {
+    let dir = tempdir().unwrap();
+    write(dir.path(), "assets/file (1).png", "png");
+    write(
+        dir.path(),
+        "a.md",
+        "[b](Bob's note.md) ![x](assets/file (1).png)\n",
+    );
+    let table = load(dir.path(), &[PathBuf::from("a.md")], &[]).unwrap();
+    assert_eq!(cell(&table, "file.outlinks"), "Bob's note.md");
+    assert_eq!(cell(&table, "file.embeds"), "assets/file (1).png");
+}
+
+#[test]
+fn uri_schemes_and_protocol_relative_urls_are_not_vault_links() {
+    let dir = tempdir().unwrap();
+    write(
+        dir.path(),
+        "a.md",
+        "[x](ftp://host/file) [y](//host/file) [z](mailto:me@example.com) [w](notes/b.md)\n",
+    );
+    let table = load(dir.path(), &[PathBuf::from("a.md")], &[]).unwrap();
+    assert_eq!(cell(&table, "file.outlinks"), "notes/b.md");
+}
+
+#[test]
+fn frontmatter_links_do_not_create_inlinks() {
+    let dir = tempdir().unwrap();
+    write(dir.path(), "b.md", "x\n");
+    write(dir.path(), "a.md", "---\nrelated: \"[[b]]\"\n---\nBody\n");
+    let table = load(dir.path(), &[PathBuf::from("b.md")], &[]).unwrap();
+    assert_eq!(cell(&table, "file.inlinks"), "");
+}
+
+#[test]
+fn explicit_relative_links_prefer_the_source_folder() {
+    let dir = tempdir().unwrap();
+    write(dir.path(), "b.md", "x\n");
+    write(dir.path(), "notes/b.md", "x\n");
+    write(dir.path(), "notes/a.md", "[[./b]] [[b]]\n");
+    let files = vec![PathBuf::from("b.md"), PathBuf::from("notes/b.md")];
+    let table = load(dir.path(), &files, &[]).unwrap();
+    // root-first `[[b]]` ชี้ b.md ส่วน `[[./b]]` ชี้ notes/b.md
+    assert_eq!(table.rows[0].cells["file.inlinks"], "notes/a.md");
+    assert_eq!(table.rows[1].cells["file.inlinks"], "notes/a.md");
+}
+
+#[test]
+fn dotted_note_names_resolve_without_an_extension() {
+    let dir = tempdir().unwrap();
+    write(dir.path(), "meetings/Meeting 2024.01.15.md", "x\n");
+    write(dir.path(), "a.md", "[[meetings/Meeting 2024.01.15]]\n");
+    let table = load(
+        dir.path(),
+        &[PathBuf::from("meetings/Meeting 2024.01.15.md")],
+        &[],
+    )
+    .unwrap();
+    assert_eq!(cell(&table, "file.inlinks"), "a.md");
+}
+
+#[test]
+fn csv_files_are_link_targets() {
+    let dir = tempdir().unwrap();
+    write(dir.path(), "data.csv", "a\n1\n");
+    write(dir.path(), "a.md", "[[data.csv]]\n");
+    let table = load(dir.path(), &[PathBuf::from("data.csv")], &[]).unwrap();
+    assert_eq!(table.rows[0].cells["file.inlinks"], "a.md");
+}
+
+#[test]
+fn duplicate_frontmatter_tags_are_merged_once() {
+    let dir = tempdir().unwrap();
+    write(
+        dir.path(),
+        "a.md",
+        "---\ntags: [project, project]\n---\n#project\n",
+    );
+    let table = load(dir.path(), &[PathBuf::from("a.md")], &[]).unwrap();
+    assert_eq!(cell(&table, "file.tags"), "#project");
 }

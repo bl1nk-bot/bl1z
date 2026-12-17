@@ -109,6 +109,7 @@ git checkout -b fix/issue-number-description
 
 ```bash
 just verify   # runs scripts/verify.sh: fmt, check, test, clippy and the GPUI render probe
+./scripts/verify.sh --no-render   # same gate without the render probe (no graphics adapter)
 
 # Equivalent explicit workspace checks (vendored gpui-platform crates are excluded from the workspace and only built through `gpui-render`)
 cargo fmt --all -- --check

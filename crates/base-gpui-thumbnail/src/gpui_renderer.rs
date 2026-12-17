@@ -7,8 +7,8 @@ use gpui_wgpu::CosmicTextSystem;
 use image::RgbaImage;
 use std::sync::Arc;
 
-/// Background color of the rendered surface. Tests use it to detect blank output.
-pub(crate) const BACKGROUND: u32 = 0x20242b;
+/// สีพื้นหลังของภาพ; probe และ test ใช้ตรวจว่าภาพว่างหรือไม่
+pub const BACKGROUND: u32 = 0x20242b;
 
 /// Fixed pixel dimensions for a thumbnail or cover image.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,15 +39,13 @@ pub fn render_thumbnail(plan: &RenderPlan, dimensions: ThumbnailSize) -> Result<
         move |_window, app: &mut App| app.new(|_| ThumbnailView { plan: view_plan }),
     )?;
     cx.run_until_parked();
-    // `Window::render_to_image` rasterizes the most recently rendered frame,
-    // so one frame has to be drawn explicitly before capturing.
+    // `Window::render_to_image` แปลง frame ที่วาดล่าสุด จึงต้องวาด frame ก่อน capture
     let image = cx.update_window(window.into(), |_, window, cx| {
         window.draw(cx).clear(cx);
         window.render_to_image()
     })??;
     cx.run_until_parked();
-    // The headless platform renders at a fixed scale factor (2x on the CI
-    // host), so scale back to the exact pixel size the caller asked for.
+    // headless platform วาดตาม scale factor คงที่ (2x บน CI) จึงย่อกลับเป็นขนาดที่ขอ
     if (image.width(), image.height()) == (dimensions.width, dimensions.height) {
         return Ok(image);
     }
@@ -120,8 +118,8 @@ fn render_row(row: &RenderRow, columns: &[RenderColumn]) -> impl IntoElement {
             DisplayValue::UnderlinedUrls { urls } => (urls.join(" · "), true),
             DisplayValue::Image { source } => (source, false),
         };
-        // `truncate()` only sets overflow/nowrap/ellipsis; a flex child keeps
-        // its content-based min width unless that minimum is reset to zero.
+        // `truncate()` ตั้งแค่ overflow/nowrap/ellipsis; flex child ยังคง min width
+        // ตามเนื้อหา จนกว่าจะรีเซ็ตเป็นศูนย์
         let cell = div()
             .flex_1()
             .min_w(px(0.0))
@@ -145,7 +143,7 @@ fn render_row(row: &RenderRow, columns: &[RenderColumn]) -> impl IntoElement {
         .children(cells)
 }
 
-/// Number of pixels that differ from the background color.
+/// จำนวน pixel ที่ต่างจากสีพื้นหลัง
 #[cfg(test)]
 pub(crate) fn non_background_pixels(image: &RgbaImage) -> usize {
     let background = [

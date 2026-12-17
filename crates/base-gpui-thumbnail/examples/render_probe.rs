@@ -1,9 +1,9 @@
-//! Execution probe for the offscreen GPUI path: renders one fixed plan and
-//! fails (exit 1) if the resulting image is blank.
-use base_gpui_thumbnail::{render_thumbnail, RenderColumn, RenderPlan, RenderRow, ThumbnailSize};
-use std::collections::BTreeMap;
-
-const BACKGROUND: [u8; 4] = [0x20, 0x24, 0x2b, 0xff];
+//! Execution probe ของเส้นทาง GPUI แบบ offscreen: render plan คงที่หนึ่งอัน
+//! แล้ว exit 1 ถ้าภาพว่างหรือเป็นสีเดียว (รวมภาพดำล้วน)
+use base_gpui_thumbnail::{
+    render_thumbnail, RenderColumn, RenderPlan, RenderRow, ThumbnailSize, BACKGROUND,
+};
+use std::collections::{BTreeMap, BTreeSet};
 
 fn main() {
     let plan = RenderPlan {
@@ -25,14 +25,22 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let drawn = image.pixels().filter(|pixel| pixel.0 != BACKGROUND).count();
+    let background = [
+        (BACKGROUND >> 16) as u8,
+        ((BACKGROUND >> 8) & 0xff) as u8,
+        (BACKGROUND & 0xff) as u8,
+        0xff,
+    ];
+    let drawn = image.pixels().filter(|pixel| pixel.0 != background).count();
+    let colors: BTreeSet<[u8; 4]> = image.pixels().map(|pixel| pixel.0).collect();
     println!(
-        "rendered {}x{}, {drawn} painted pixels",
+        "rendered {}x{}, {drawn} painted pixels, {} colors",
         image.width(),
-        image.height()
+        image.height(),
+        colors.len()
     );
     image.save("target/base-gpui-thumbnail-probe.png").unwrap();
-    if drawn < 50 {
+    if drawn < 50 || colors.len() < 2 {
         eprintln!("render produced a blank image");
         std::process::exit(1);
     }

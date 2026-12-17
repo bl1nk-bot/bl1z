@@ -68,6 +68,12 @@ impl Vault {
             .collect::<Result<Vec<_>>>()?;
         load(&self.root, &files, order)
     }
+
+    /// โหลดไฟล์เดียวโดยใช้ vault root นี้ค้น backlink (`/path` และ `../` นับจาก root)
+    pub fn load_single(&self, path: &Path) -> Result<Table> {
+        let root = fs::canonicalize(&self.root)?;
+        load_single_with_root(&root, path)
+    }
 }
 
 /// รูปแบบข้อมูลที่ loader รองรับตอนนี้
@@ -130,7 +136,16 @@ pub fn load(root: &Path, files: &[PathBuf], order: &[String]) -> Result<Table> {
 }
 
 /// อ่านไฟล์เดียวเป็นตาราง (เปิด `.csv`/`.tsv` ตรง ๆ)
+///
+/// ไม่มี vault root ที่รู้ล่วงหน้า จึงใช้โฟลเดอร์แม่ของไฟล์เป็น root สำหรับ inlink;
+/// ใช้ [`Vault::load_single`] เมื่อรู้ root จริงเพื่อให้ `/path` และ `../` ถูกต้อง
 pub fn load_single(path: &Path) -> Result<Table> {
+    let source_path = resolve_single_within_parent(path)?;
+    let parent = source_path.parent().unwrap_or(Path::new("."));
+    load_single_with_root(parent, path)
+}
+
+fn load_single_with_root(root: &Path, path: &Path) -> Result<Table> {
     let label = path.to_string_lossy().replace('\\', "/");
     let Some(format) = Format::from_path(path) else {
         return Err(DatasetError::UnsupportedExtension(label));
@@ -142,8 +157,7 @@ pub fn load_single(path: &Path) -> Result<Table> {
         Format::Tsv => load_delimited(&source_path, &label, b'\t')?,
     };
     let mut table = Table { columns, rows };
-    let parent = source_path.parent().unwrap_or(Path::new("."));
-    enrich_inlinks(parent, &mut table)?;
+    enrich_inlinks(root, &mut table)?;
     Ok(table)
 }
 
@@ -286,7 +300,12 @@ fn split_frontmatter(source: &str) -> (Option<&str>, &str) {
 
 /// Merge frontmatter tags with the inline #tags already in `cells`.
 fn merge_tags(cells: &mut BTreeMap<String, String>, frontmatter_tags: &[String]) {
-    let mut tags = frontmatter_tags.to_vec();
+    let mut tags: Vec<String> = Vec::new();
+    for tag in frontmatter_tags {
+        if !tags.contains(tag) {
+            tags.push(tag.clone());
+        }
+    }
     let inline = cells.get("file.tags").cloned().unwrap_or_default();
     for tag in inline.split(", ").filter(|tag| !tag.is_empty()) {
         if !tags.iter().any(|existing| existing == tag) {
@@ -532,29 +551,58 @@ fn extract_links(source: &str) -> (Vec<String>, Vec<String>) {
     let mut rest = source;
     while let Some(start) = rest.find("](") {
         let after = &rest[start + 2..];
-        let Some(end) = after.find(')') else { break };
+        let Some((raw, consumed)) = scan_markdown_destination(after) else {
+            break;
+        };
         if let Some(opener) = rest[..start].rfind('[') {
             let is_embed = opener > 0 && rest.as_bytes()[opener - 1] == b'!';
-            if let Some(dest) = markdown_destination(&after[..end]) {
-                if !is_external_target(&dest) {
+            if let Some(dest) = markdown_destination(&raw) {
+                let dest = strip_fragment(&dest);
+                if !dest.is_empty() && !is_external_target(dest) {
                     let list = if is_embed { &mut embeds } else { &mut links };
+                    let dest = dest.to_owned();
                     if !list.contains(&dest) {
                         list.push(dest);
                     }
                 }
             }
         }
-        rest = &after[end + 1..];
+        rest = &after[consumed..];
     }
     (links, embeds)
 }
 
-/// Destination of `[label](dest)`, `![alt](dest)`, `(<dest>)` and `(dest "title")`.
+/// อ่านปลายทางหลัง `](` พร้อมวงเล็บสมดุล (`file (1).png`) หรือ `<...>`
+/// คืน (ข้อความปลายทาง, จำนวนไบต์ที่กินรวม `)`) หรือ None ถ้าไม่ปิดวงเล็บ
+fn scan_markdown_destination(after: &str) -> Option<(String, usize)> {
+    if let Some(angled) = after.strip_prefix('<') {
+        let end = angled.find('>')?;
+        let close = after[end + 1..].find(')')?;
+        return Some((angled[..end].to_owned(), end + 1 + close + 1));
+    }
+    let mut depth = 0usize;
+    for (index, character) in after.char_indices() {
+        match character {
+            '(' => depth += 1,
+            ')' if depth == 0 => return Some((after[..index].to_owned(), index + 1)),
+            ')' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// ตัด `#heading` ท้ายปลายทางแบบ wikilink ทำ
+fn strip_fragment(dest: &str) -> &str {
+    dest.split('#').next().unwrap_or_default().trim()
+}
+
+/// ปลายทางของ `[label](dest)` / `![alt](dest)`; title นับเฉพาะเมื่อนำหน้าด้วยช่องว่าง
 fn markdown_destination(raw: &str) -> Option<String> {
     let raw = raw.trim();
     let dest = match raw.strip_prefix('<') {
         Some(angled) => angled.split('>').next().unwrap_or_default(),
-        None => match raw.find(['"', '\'']) {
+        None => match title_start(raw) {
             Some(index) => &raw[..index],
             None => raw,
         },
@@ -563,11 +611,33 @@ fn markdown_destination(raw: &str) -> Option<String> {
     (!dest.is_empty() && !dest.starts_with('#')).then(|| dest.to_owned())
 }
 
+/// ตำแหน่งเครื่องหมายคำพูดแรกที่ตามหลังช่องว่าง (จุดเริ่ม title) เช่น `notes/a.md "Title"`
+fn title_start(raw: &str) -> Option<usize> {
+    raw.char_indices()
+        .find(|(index, character)| {
+            matches!(character, '"' | '\'')
+                && *index > 0
+                && raw[..*index].ends_with(char::is_whitespace)
+        })
+        .map(|(index, _)| index)
+}
+
 fn is_external_target(target: &str) -> bool {
+    // scheme URI ใด ๆ (`https:`, `ftp:`, `mailto:`, `obsidian:`), `//host` และ `www.`
     let lower = target.to_ascii_lowercase();
-    ["http://", "https://", "mailto:", "obsidian://", "www."]
-        .iter()
-        .any(|prefix| lower.starts_with(prefix))
+    if lower.starts_with("//") || lower.starts_with("www.") {
+        return true;
+    }
+    match target.find(':') {
+        Some(colon) if colon > 1 => {
+            let scheme = &target[..colon];
+            scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+                && scheme
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+        }
+        _ => false,
+    }
 }
 
 /// Index vault links and fill `file.inlinks`.
@@ -577,7 +647,7 @@ fn is_external_target(target: &str) -> bool {
 /// `.markdown`, and fall back to a bare name only when exactly one note has
 /// it. Unreadable notes are skipped instead of failing the whole load.
 fn enrich_inlinks(root: &Path, table: &mut Table) -> Result<()> {
-    let sources = collect_markdown(root)?;
+    let sources = collect_files(root, |path| Format::from_path(path).is_some())?;
     let known: BTreeSet<String> = sources.iter().map(|source| normalize(source)).collect();
     let mut by_name: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for source in &sources {
@@ -591,10 +661,15 @@ fn enrich_inlinks(root: &Path, table: &mut Table) -> Result<()> {
 
     let mut index: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for source in &sources {
+        if Format::from_path(source) != Some(Format::Frontmatter) {
+            continue;
+        }
         let Ok(contents) = fs::read_to_string(root.join(source)) else {
             continue;
         };
-        let (links, _) = extract_links(&contents);
+        // link ใน frontmatter ไม่ใช่ link ในเนื้อหา จึงไม่สร้าง backlink
+        let (_, body) = split_frontmatter(&contents);
+        let (links, _) = extract_links(body);
         let directory = source.parent().unwrap_or(Path::new(""));
         for target in links {
             let Some(target) = resolve_link_target(&target, directory, &known, &by_name) else {
@@ -652,6 +727,14 @@ fn resolve_link_target(
     if relative.is_empty() {
         return None;
     }
+    // `./x` และ `../x` ชี้จากโฟลเดอร์ต้นทางเสมอ; link อื่นลองจาก root ก่อน
+    if relative.starts_with("./")
+        || relative.starts_with("../")
+        || relative == "."
+        || relative == ".."
+    {
+        return resolve_from_root(relative, directory, known, by_name);
+    }
     resolve_from_root(relative, Path::new(""), known, by_name)
         .or_else(|| resolve_from_root(relative, directory, known, by_name))
 }
@@ -683,7 +766,7 @@ fn resolve_from_root(
     if known.contains(&candidate) {
         return Some(candidate);
     }
-    if Path::new(&candidate).extension().is_none() {
+    if !has_known_extension(&candidate) {
         for extension in ["md", "markdown"] {
             let with_extension = format!("{candidate}.{extension}");
             if known.contains(&with_extension) {
@@ -697,6 +780,22 @@ fn resolve_from_root(
         }
     }
     None
+}
+
+/// นามสกุลไฟล์ที่ไม่ใช่นาม .md ของ note; link ที่ไม่มีนามสกุลเหล่านี้ยังค้น note ได้
+const KNOWN_EXTENSIONS: &[&str] = &[
+    "md", "markdown", "csv", "tsv", "png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif",
+    "heic", "pdf", "mp4", "webm", "mov", "mp3", "wav", "ogg", "m4a", "flac", "json", "yaml", "yml",
+    "txt", "canvas", "base",
+];
+
+fn has_known_extension(path: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            KNOWN_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
+        })
 }
 
 fn normalize(path: &Path) -> String {
@@ -718,29 +817,37 @@ fn value_to_string(value: &Value) -> String {
 
 /// เก็บไฟล์ Markdown ทั้งหมดใต้ `root` (ข้ามโฟลเดอร์ที่ขึ้นต้นด้วย `.`)
 pub fn collect_markdown(root: &Path) -> Result<Vec<PathBuf>> {
-    fn walk(dir: &Path, base: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
-        for entry in fs::read_dir(dir)? {
-            let entry = entry?;
+    collect_files(root, |path| {
+        Format::from_path(path) == Some(Format::Frontmatter)
+    })
+}
+
+/// เก็บไฟล์ที่ `accept` ยอมรับ; โฟลเดอร์หรือ entry ที่อ่านไม่ได้จะถูกข้าม
+fn collect_files(root: &Path, accept: impl Fn(&Path) -> bool) -> Result<Vec<PathBuf>> {
+    fn walk(dir: &Path, base: &Path, out: &mut Vec<PathBuf>, accept: &impl Fn(&Path) -> bool) {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
             let path = entry.path();
             let name = entry.file_name().to_string_lossy().to_string();
-            let file_type = entry.file_type()?;
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
             if file_type.is_dir() {
                 if !name.starts_with('.') {
-                    walk(&path, base, out)?;
+                    walk(&path, base, out, accept);
                 }
-            } else if !file_type.is_symlink()
-                && Format::from_path(&path) == Some(Format::Frontmatter)
-            {
+            } else if !file_type.is_symlink() && accept(&path) {
                 if let Ok(relative) = path.strip_prefix(base) {
                     out.push(relative.to_path_buf());
                 }
             }
         }
-        Ok(())
     }
 
     let mut out = Vec::new();
-    walk(root, root, &mut out)?;
+    walk(root, root, &mut out, &accept);
     out.sort();
     Ok(out)
 }

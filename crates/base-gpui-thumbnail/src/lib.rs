@@ -46,8 +46,8 @@ pub enum ThumbnailError {
 /// Resolve one existing Base view against linked files inside a `Vault`.
 ///
 /// The function applies Base/view filters, column order, sort, and limit.
-/// Only `table` views are rendered; other view kinds return
-/// [`ThumbnailError::UnsupportedView`] instead of being flattened into a table.
+/// render เฉพาะ view ชนิด `table`; ชนิดอื่นคืน [`ThumbnailError::UnsupportedView`]
+/// แทนการ flattened เป็นตาราง
 pub fn resolve_view(
     base: &BaseFile,
     view_name: &str,
@@ -128,7 +128,7 @@ fn resolve_columns(base: &BaseFile, view: &View, table: &Table) -> Vec<RenderCol
 mod gpui_renderer;
 
 #[cfg(feature = "gpui-render")]
-pub use gpui_renderer::{render_thumbnail, ThumbnailSize};
+pub use gpui_renderer::{render_thumbnail, ThumbnailSize, BACKGROUND};
 
 #[cfg(test)]
 mod tests {
@@ -237,30 +237,56 @@ mod tests {
     }
 
     #[cfg(feature = "gpui-render")]
-    #[test]
-    fn gpui_render_produces_non_blank_image_with_labels() {
-        let plan = RenderPlan {
+    fn probe_plan(label: &str) -> RenderPlan {
+        RenderPlan {
             view_name: "Thumbnail".into(),
             columns: vec![RenderColumn {
                 key: "title".into(),
-                label: "Title".into(),
+                label: label.into(),
             }],
             rows: vec![RenderRow {
                 path: "probe.md".into(),
                 cells: BTreeMap::from([("title".to_owned(), "Embedded Base".to_owned())]),
             }],
-        };
-        let image = match render_thumbnail(&plan, ThumbnailSize::new(320, 180)) {
-            Ok(image) => image,
-            // No usable graphics adapter on this host: the caller is told so.
+        }
+    }
+
+    #[cfg(feature = "gpui-render")]
+    fn render_or_skip(plan: &RenderPlan) -> Option<image::RgbaImage> {
+        match render_thumbnail(plan, ThumbnailSize::new(320, 180)) {
+            Ok(image) => Some(image),
+            // host ไม่มี graphics adapter ที่ใช้ได้: บอกผู้เรียกแทนการคืนภาพปลอม
             Err(error) => {
                 eprintln!("skipping: headless renderer unavailable: {error:#}");
-                return;
+                None
             }
+        }
+    }
+
+    #[cfg(feature = "gpui-render")]
+    #[test]
+    fn gpui_render_produces_non_blank_image() {
+        let Some(image) = render_or_skip(&probe_plan("Title")) else {
+            return;
         };
         assert_eq!((image.width(), image.height()), (320, 180));
         let drawn = super::gpui_renderer::non_background_pixels(&image);
         assert!(drawn > 50, "expected painted text pixels, got {drawn}");
+    }
+
+    #[cfg(feature = "gpui-render")]
+    #[test]
+    fn gpui_render_paints_the_column_label() {
+        let (Some(with_label), Some(other_label)) = (
+            render_or_skip(&probe_plan("Title")),
+            render_or_skip(&probe_plan("XXXXXXXXXXXX")),
+        ) else {
+            return;
+        };
+        assert!(
+            with_label.pixels().ne(other_label.pixels()),
+            "column label is not painted into the image"
+        );
     }
 
     fn unique_temp_dir() -> PathBuf {
