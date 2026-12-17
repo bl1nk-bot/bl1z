@@ -558,3 +558,78 @@ fn duplicate_frontmatter_tags_are_merged_once() {
     let table = load(dir.path(), &[PathBuf::from("a.md")], &[]).unwrap();
     assert_eq!(cell(&table, "file.tags"), "#project");
 }
+
+#[test]
+fn markdown_title_with_parenthesis_does_not_swallow_links() {
+    let dir = tempdir().unwrap();
+    write(
+        dir.path(),
+        "a.md",
+        "[b](notes/b.md \"Title (draft\") [c](notes/c.md)\n",
+    );
+    let table = load(dir.path(), &[PathBuf::from("a.md")], &[]).unwrap();
+    assert_eq!(cell(&table, "file.outlinks"), "notes/b.md, notes/c.md");
+}
+
+#[test]
+fn markdown_title_escaped_quote_and_unclosed_title_keep_later_links() {
+    let dir = tempdir().unwrap();
+    write(dir.path(), "b.md", "x\n");
+    write(dir.path(), "c.md", "x\n");
+    write(dir.path(), "d.md", "x\n");
+    write(dir.path(), "a.md", "x\n");
+    write(dir.path(), "e.md", "x\n");
+    write(
+        dir.path(),
+        "a.md",
+        "[b](b.md \"Title \\\"(draft\") [c](c.md \"oops\n[d](d.md) [a]('a.md) [e](e.md 'Title')\n",
+    );
+    let table = load(dir.path(), &[PathBuf::from("a.md")], &[]).unwrap();
+    // c.md มี title ที่ไม่ปิด quote จึงไม่ใช่ link; d.md ต้องไม่หาย
+    // `'a.md` ไม่ใช่ title (ไม่มีปลายทางก่อน quote) และ `[e](e.md 'Title')` เป็น link ปกติ
+    assert_eq!(cell(&table, "file.outlinks"), "b.md, d.md, a.md, e.md");
+}
+
+#[test]
+fn vault_load_single_keeps_the_caller_path_as_label() {
+    let dir = tempdir().unwrap();
+    write(dir.path(), "notes/b.md", "x\n");
+    let vault = Vault::new(dir.path());
+    // label คือ path ของผู้เรียกตามที่ส่งมา ไม่ใช่ path ที่ canonicalize แล้ว
+    let caller = dir.path().join("notes/../notes/b.md");
+    let table = vault.load_single(&caller).unwrap();
+    assert_eq!(
+        table.rows[0].path,
+        caller.to_string_lossy().replace('\\', "/")
+    );
+    let error = vault
+        .load_single(&dir.path().join("missing.xyz"))
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        base_view::dataset::DatasetError::UnsupportedExtension(_)
+    ));
+}
+
+#[test]
+fn vault_load_single_rejects_paths_outside_the_root() {
+    let dir = tempdir().unwrap();
+    let outside = tempdir().unwrap();
+    write(dir.path(), "a.md", "x\n");
+    fs::write(outside.path().join("secret.md"), "x\n").unwrap();
+    let vault = Vault::new(dir.path());
+    let error = vault
+        .load_single(&outside.path().join("secret.md"))
+        .unwrap_err();
+    assert!(error.to_string().contains("escapes dataset root"));
+}
+
+#[test]
+fn load_single_rejects_unsupported_extension_before_touching_disk() {
+    let dir = tempdir().unwrap();
+    let error = load_single(&dir.path().join("missing.xyz")).unwrap_err();
+    assert!(matches!(
+        error,
+        base_view::dataset::DatasetError::UnsupportedExtension(_)
+    ));
+}

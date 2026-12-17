@@ -1,7 +1,8 @@
 //! Execution probe ของเส้นทาง GPUI แบบ offscreen: render plan คงที่หนึ่งอัน
 //! แล้ว exit 1 ถ้าภาพว่างหรือเป็นสีเดียว (รวมภาพดำล้วน)
 use base_gpui_thumbnail::{
-    render_thumbnail, RenderColumn, RenderPlan, RenderRow, ThumbnailSize, BACKGROUND,
+    is_renderer_unavailable, render_thumbnail, RenderColumn, RenderPlan, RenderRow, ThumbnailSize,
+    BACKGROUND,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -20,9 +21,14 @@ fn main() {
 
     let image = match render_thumbnail(&plan, ThumbnailSize::new(320, 180)) {
         Ok(image) => image,
-        Err(error) => {
+        // exit 2 = agent ไม่มี headless renderer หรือ GPU adapter (ข้ามได้); error อื่น = fail
+        Err(error) if is_renderer_unavailable(&error) => {
             eprintln!("headless render unavailable: {error:#}");
             std::process::exit(2);
+        }
+        Err(error) => {
+            eprintln!("render failed: {error:#}");
+            std::process::exit(1);
         }
     };
     let background = [

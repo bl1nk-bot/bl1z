@@ -71,7 +71,18 @@ impl Vault {
 
     /// โหลดไฟล์เดียวโดยใช้ vault root นี้ค้น backlink (`/path` และ `../` นับจาก root)
     pub fn load_single(&self, path: &Path) -> Result<Table> {
+        // ตรวจนามสกุลก่อน canonicalize เพื่อให้ path ที่ไม่มีอยู่คืน UnsupportedExtension
+        if Format::from_path(path).is_none() {
+            return Err(DatasetError::UnsupportedExtension(
+                path.to_string_lossy().into_owned(),
+            ));
+        }
         let root = fs::canonicalize(&self.root)?;
+        let source = fs::canonicalize(path)?;
+        if !source.starts_with(&root) {
+            return Err(DatasetError::PathOutsideRoot(path.to_path_buf()));
+        }
+        // ใช้ path ของผู้เรียกเป็น label ของแถว; canonical ใช้เฉพาะตรวจขอบเขต root
         load_single_with_root(&root, path)
     }
 }
@@ -140,6 +151,12 @@ pub fn load(root: &Path, files: &[PathBuf], order: &[String]) -> Result<Table> {
 /// ไม่มี vault root ที่รู้ล่วงหน้า จึงใช้โฟลเดอร์แม่ของไฟล์เป็น root สำหรับ inlink;
 /// ใช้ [`Vault::load_single`] เมื่อรู้ root จริงเพื่อให้ `/path` และ `../` ถูกต้อง
 pub fn load_single(path: &Path) -> Result<Table> {
+    // ตรวจนามสกุลก่อน canonicalize เพื่อให้ path ที่ไม่มีอยู่คืน UnsupportedExtension
+    if Format::from_path(path).is_none() {
+        return Err(DatasetError::UnsupportedExtension(
+            path.to_string_lossy().into_owned(),
+        ));
+    }
     let source_path = resolve_single_within_parent(path)?;
     let parent = source_path.parent().unwrap_or(Path::new("."));
     load_single_with_root(parent, path)
@@ -552,7 +569,14 @@ fn extract_links(source: &str) -> (Vec<String>, Vec<String>) {
     while let Some(start) = rest.find("](") {
         let after = &rest[start + 2..];
         let Some((raw, consumed)) = scan_markdown_destination(after) else {
-            break;
+            // ปลายทางไม่ปิด: ข้ามทั้งบรรทัด (สแกนแบบเส้นตรง ไม่ทิ้ง link บรรทัดถัดไป)
+            match after.find('\n') {
+                Some(newline) => {
+                    rest = &after[newline + 1..];
+                    continue;
+                }
+                None => break,
+            }
         };
         if let Some(opener) = rest[..start].rfind('[') {
             let is_embed = opener > 0 && rest.as_bytes()[opener - 1] == b'!';
@@ -580,14 +604,45 @@ fn scan_markdown_destination(after: &str) -> Option<(String, usize)> {
         let close = after[end + 1..].find(')')?;
         return Some((angled[..end].to_owned(), end + 1 + close + 1));
     }
+    scan_destination(after)
+}
+
+/// สแกนปลายทางแบบวงเล็บสมดุล; `(...)` ใน `"title"` ถูกข้าม
+fn scan_destination(after: &str) -> Option<(String, usize)> {
     let mut depth = 0usize;
+    let mut quote: Option<char> = None;
+    let mut previous = ' ';
+    let mut escaped = false;
     for (index, character) in after.char_indices() {
-        match character {
-            '(' => depth += 1,
-            ')' if depth == 0 => return Some((after[..index].to_owned(), index + 1)),
-            ')' => depth -= 1,
-            _ => {}
+        if escaped {
+            escaped = false;
+            previous = character;
+            continue;
         }
+        match quote {
+            // ใน title: `\\"` ไม่ปิด quote; วงเล็บทั้งหมดถูกข้าม
+            Some(open) => {
+                if character == '\\' {
+                    escaped = true;
+                } else if character == open {
+                    quote = None;
+                }
+            }
+            None if index > 0
+                && depth == 0
+                && matches!(character, '"' | '\'')
+                && previous.is_whitespace() =>
+            {
+                quote = Some(character);
+            }
+            None => match character {
+                '(' => depth += 1,
+                ')' if depth == 0 => return Some((after[..index].to_owned(), index + 1)),
+                ')' => depth -= 1,
+                _ => {}
+            },
+        }
+        previous = character;
     }
     None
 }
@@ -607,6 +662,8 @@ fn markdown_destination(raw: &str) -> Option<String> {
             None => raw,
         },
     }
+    // quote ที่ไม่ได้เปิด title (เช่น `[a]('a.md)`) ไม่ใช่ส่วนของปลายทาง
+    .trim_start_matches(['\'', '"'])
     .trim();
     (!dest.is_empty() && !dest.starts_with('#')).then(|| dest.to_owned())
 }

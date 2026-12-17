@@ -128,7 +128,9 @@ fn resolve_columns(base: &BaseFile, view: &View, table: &Table) -> Vec<RenderCol
 mod gpui_renderer;
 
 #[cfg(feature = "gpui-render")]
-pub use gpui_renderer::{render_thumbnail, ThumbnailSize, BACKGROUND};
+pub use gpui_renderer::{
+    is_renderer_unavailable, render_thumbnail, ThumbnailSize, BACKGROUND, NO_ADAPTER, NO_RENDERER,
+};
 
 #[cfg(test)]
 mod tests {
@@ -255,11 +257,12 @@ mod tests {
     fn render_or_skip(plan: &RenderPlan) -> Option<image::RgbaImage> {
         match render_thumbnail(plan, ThumbnailSize::new(320, 180)) {
             Ok(image) => Some(image),
-            // host ไม่มี graphics adapter ที่ใช้ได้: บอกผู้เรียกแทนการคืนภาพปลอม
-            Err(error) => {
+            // ข้ามเฉพาะกรณี host ไม่มี headless renderer หรือ GPU adapter; error อื่นต้อง fail
+            Err(error) if super::is_renderer_unavailable(&error) => {
                 eprintln!("skipping: headless renderer unavailable: {error:#}");
                 None
             }
+            Err(error) => panic!("render_thumbnail failed: {error:#}"),
         }
     }
 
@@ -295,5 +298,20 @@ mod tests {
             .unwrap()
             .as_nanos();
         std::env::temp_dir().join(format!("base-gpui-thumbnail-{nanos}"))
+    }
+
+    #[cfg(feature = "gpui-render")]
+    #[test]
+    fn only_missing_renderer_or_adapter_counts_as_unavailable() {
+        assert!(super::is_renderer_unavailable(&anyhow::anyhow!(
+            "{}",
+            NO_RENDERER
+        )));
+        assert!(super::is_renderer_unavailable(&anyhow::anyhow!(
+            "{}", NO_ADAPTER
+        )));
+        assert!(!super::is_renderer_unavailable(&anyhow::anyhow!(
+            "surface not configured"
+        )));
     }
 }
