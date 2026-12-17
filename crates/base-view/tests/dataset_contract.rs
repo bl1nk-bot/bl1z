@@ -577,14 +577,17 @@ fn markdown_title_escaped_quote_and_unclosed_title_keep_later_links() {
     write(dir.path(), "b.md", "x\n");
     write(dir.path(), "c.md", "x\n");
     write(dir.path(), "d.md", "x\n");
+    write(dir.path(), "a.md", "x\n");
+    write(dir.path(), "e.md", "x\n");
     write(
         dir.path(),
         "a.md",
-        "[b](b.md \"Title \\\"(draft\") [c](c.md \"oops [d](d.md)\n",
+        "[b](b.md \"Title \\\"(draft\") [c](c.md \"oops\n[d](d.md) [a]('a.md) [e](e.md 'Title')\n",
     );
     let table = load(dir.path(), &[PathBuf::from("a.md")], &[]).unwrap();
     // c.md มี title ที่ไม่ปิด quote จึงไม่ใช่ link; d.md ต้องไม่หาย
-    assert_eq!(cell(&table, "file.outlinks"), "b.md, d.md");
+    // `'a.md` ไม่ใช่ title (ไม่มีปลายทางก่อน quote) และ `[e](e.md 'Title')` เป็น link ปกติ
+    assert_eq!(cell(&table, "file.outlinks"), "b.md, d.md, a.md, e.md");
 }
 
 #[test]

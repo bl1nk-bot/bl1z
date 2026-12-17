@@ -8,12 +8,41 @@ use image::RgbaImage;
 use std::sync::Arc;
 
 /// ข้อความ error เมื่อ host ไม่มี headless renderer (ใช้แยกกรณี skip)
+///
+/// # Examples
+///
+/// ```
+/// assert!(base_gpui_thumbnail::NO_RENDERER.contains("HeadlessRenderer"));
+/// ```
 pub const NO_RENDERER: &str = "no HeadlessRenderer configured";
 
 /// ข้อความ error ของ wgpu เมื่อ host ไม่มี GPU adapter ที่ทำ headless render ได้
+///
+/// # Examples
+///
+/// ```
+/// assert!(base_gpui_thumbnail::NO_ADAPTER.contains("adapter"));
+/// ```
 pub const NO_ADAPTER: &str = "No usable headless GPU adapter found";
 
 /// true เมื่อ host ไม่มี headless renderer หรือ GPU adapter (กรณีที่ข้ามได้)
+///
+/// # Arguments
+///
+/// * `error` - error จาก [`render_thumbnail`]; ตรวจ substring ทั้ง error chain
+///
+/// # Returns
+///
+/// `true` ถ้า chain มี [`NO_RENDERER`] หรือ [`NO_ADAPTER`], ไม่ใช่กรณีอื่น
+///
+/// # Examples
+///
+/// ```
+/// use base_gpui_thumbnail::{is_renderer_unavailable, NO_ADAPTER};
+///
+/// assert!(is_renderer_unavailable(&anyhow::anyhow!("{}", NO_ADAPTER)));
+/// assert!(!is_renderer_unavailable(&anyhow::anyhow!("surface not configured")));
+/// ```
 pub fn is_renderer_unavailable(error: &anyhow::Error) -> bool {
     let message = format!("{error:#}");
     message.contains(NO_RENDERER) || message.contains(NO_ADAPTER)

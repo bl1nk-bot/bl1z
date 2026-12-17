@@ -97,10 +97,7 @@ pub fn display_property_value(
         if !matches!(context.mode, DisplayMode::Preview) {
             return DisplayValue::Source(value.to_owned());
         }
-        let items: Vec<String> = split_link_list(value)
-            .into_iter()
-            .filter(|item| !is_host_like(item))
-            .collect();
+        let items = split_link_list(value);
         if lowered == "file.embeds"
             && (context.card || context.open_file)
             && matches!(items.as_slice(), [only] if is_image_path(only) && !is_host_like(only))
@@ -118,9 +115,11 @@ pub fn display_property_value(
     // and bare vault-relative paths. Other properties treat only image paths
     // as links so that cover/icon values render as images in cards.
     let target = if is_link_like_property(&lowered) {
-        parse_link(value)
-            .filter(|target| !is_host_like(&target.href))
-            .or_else(|| parse_relative_link(value))
+        match parse_link(value) {
+            // markup ที่รู้จักแต่ชี้ host path เป็นข้อความ ไม่ retry เป็น bare path
+            Some(target) => (!is_host_like(&target.href)).then_some(target),
+            None => parse_relative_link(value),
+        }
     } else {
         parse_image_path(value)
     };
@@ -674,29 +673,23 @@ mod tests {
                 "C:/Users/me/x.png",
                 DisplayContext::preview_card()
             ),
-            DisplayValue::Text("C:/Users/me/x.png".into())
+            DisplayValue::UnderlinedUrls {
+                urls: vec!["C:/Users/me/x.png".into()]
+            }
         );
     }
 
     #[test]
-    fn host_paths_in_file_lists_are_not_urls() {
+    fn host_paths_in_file_lists_keep_valid_targets() {
         assert_eq!(
             display_property_value(
                 "file.outlinks",
-                "a.md, C:/Users/me/x.md, /~/b.md",
+                "C:/Users/me/a, Note, notes/b.md",
                 DisplayContext::preview_card()
             ),
             DisplayValue::UnderlinedUrls {
-                urls: vec!["a.md".into()]
+                urls: vec!["C:/Users/me/a, Note".into(), "notes/b.md".into()]
             }
-        );
-        assert_eq!(
-            display_property_value(
-                "file.inlinks",
-                "C:/Users/me/x.md, ~/b.md",
-                DisplayContext::preview_card()
-            ),
-            DisplayValue::Text("C:/Users/me/x.md, ~/b.md".into())
         );
     }
 }

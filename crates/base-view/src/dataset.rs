@@ -569,9 +569,14 @@ fn extract_links(source: &str) -> (Vec<String>, Vec<String>) {
     while let Some(start) = rest.find("](") {
         let after = &rest[start + 2..];
         let Some((raw, consumed)) = scan_markdown_destination(after) else {
-            // ปลายทางไม่ปิด: ข้าม `](` นี้ ไม่ทิ้ง link ที่อยู่ถัดไป
-            rest = &rest[start + 1..];
-            continue;
+            // ปลายทางไม่ปิด: ข้ามทั้งบรรทัด (สแกนแบบเส้นตรง ไม่ทิ้ง link บรรทัดถัดไป)
+            match after.find('\n') {
+                Some(newline) => {
+                    rest = &after[newline + 1..];
+                    continue;
+                }
+                None => break,
+            }
         };
         if let Some(opener) = rest[..start].rfind('[') {
             let is_embed = opener > 0 && rest.as_bytes()[opener - 1] == b'!';
@@ -599,16 +604,11 @@ fn scan_markdown_destination(after: &str) -> Option<(String, usize)> {
         let close = after[end + 1..].find(')')?;
         return Some((angled[..end].to_owned(), end + 1 + close + 1));
     }
-    match scan_destination(after, true) {
-        Some(found) => Some(found),
-        // title ไม่ปิด quote: สแกนใหม่โดยไม่ถือ title เพื่อไม่ทิ้ง link ที่ตามมา
-        None if after.contains(['"', '\'']) => scan_destination(after, false),
-        None => None,
-    }
+    scan_destination(after)
 }
 
-/// สแกนปลายทางแบบวงเล็บสมดุล; `respect_titles` เปิดให้ข้าม `(...)` ใน `"title"`
-fn scan_destination(after: &str, respect_titles: bool) -> Option<(String, usize)> {
+/// สแกนปลายทางแบบวงเล็บสมดุล; `(...)` ใน `"title"` ถูกข้าม
+fn scan_destination(after: &str) -> Option<(String, usize)> {
     let mut depth = 0usize;
     let mut quote: Option<char> = None;
     let mut previous = ' ';
@@ -628,7 +628,7 @@ fn scan_destination(after: &str, respect_titles: bool) -> Option<(String, usize)
                     quote = None;
                 }
             }
-            None if respect_titles
+            None if index > 0
                 && depth == 0
                 && matches!(character, '"' | '\'')
                 && previous.is_whitespace() =>
@@ -662,6 +662,8 @@ fn markdown_destination(raw: &str) -> Option<String> {
             None => raw,
         },
     }
+    // quote ที่ไม่ได้เปิด title (เช่น `[a]('a.md)`) ไม่ใช่ส่วนของปลายทาง
+    .trim_start_matches(['\'', '"'])
     .trim();
     (!dest.is_empty() && !dest.starts_with('#')).then(|| dest.to_owned())
 }
