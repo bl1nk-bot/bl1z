@@ -316,10 +316,10 @@ fn normalize_dashboard(value: Value) -> Result<Value, String> {
             query.insert(key("sort"), order);
         }
     }
-    if let Some(query) = root.get(key("query")) {
-        if !matches!(query, Value::Mapping(_)) {
-            return Err("query must be a mapping".into());
-        }
+    if let Some(query) = root.get(key("query"))
+        && !matches!(query, Value::Mapping(_))
+    {
+        return Err("query must be a mapping".into());
     }
     if let Some(views) = root.remove(key("views")) {
         root.insert(key("views"), normalize_views(views)?);
@@ -384,10 +384,10 @@ fn normalize_view(value: Value) -> Result<Value, String> {
             query.insert(key("limit"), limit);
         }
     }
-    if let Some(query) = view.get(key("query")) {
-        if !matches!(query, Value::Mapping(_)) {
-            return Err("view query must be a mapping".into());
-        }
+    if let Some(query) = view.get(key("query"))
+        && !matches!(query, Value::Mapping(_))
+    {
+        return Err("view query must be a mapping".into());
     }
     Ok(Value::Mapping(view))
 }

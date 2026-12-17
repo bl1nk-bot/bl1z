@@ -1,12 +1,11 @@
 [workspace]
 resolver = "2"
 members = [
-    "apps/mylist",
     "crates/a2ui-gpui",
     "crates/base-gpui-thumbnail",
-    "crates/base-rs",
     "crates/base-view",
     "crates/bl1z",
+    "crates/bl1z-base",
     "crates/mylist-core",
 ]
 # Path dependencies inside the workspace folder are implicit members; keep the
@@ -25,6 +24,14 @@ exclude = [
 # workspace keeps plain `cargo check/test --workspace` free of X11/Wayland system
 # libraries and upstream test targets that need assets we do not vendor.
 #
+# Shared metadata and lint levels; members opt in with `*.workspace = true`.
+[workspace.package]
+edition = "2024"
+rust-version = "1.90.0"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
 # Linux fix: xattr 0.2.3 uses libc::ENOATTR on linux/android, which newer libc
 # (0.2.191) no longer defines (Linux uses ENODATA). Patch a vendored copy so
 # gpui's zed-async-tar -> xattr dependency compiles on Linux.
@@ -34,6 +41,14 @@ gpui-pre-linux = { path = "crates/gpui-platform/vendor/gpui-linux" }
 gpui-pre-wgpu = { path = "crates/gpui-platform/vendor/gpui-wgpu" }
 gpui-pre-windows = { path = "crates/gpui-platform/vendor/gpui-windows" }
 xattr = { path = "vendor/xattr" }
+
+# Dev builds: line tables only for workspace crates (no locals or types), none for
+# dependencies. Cuts target/ size substantially (measured on the headless gate, see docs/PERF.md).
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 [profile.release]
 opt-level = 3
@@ -46,3 +61,41 @@ strip = true
 opt-level = 3
 lto = true
 codegen-units = 1
+
+# The app's sources live in apps/bl1z-app/ (no manifest of its own); the root
+# manifest compiles them as a binary target.
+[package]
+name = "bl1z-app"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "bl1z desktop application"
+
+[lints]
+workspace = true
+
+[features]
+default = []
+# Enables the native GPUI window. OFF by default so default / workspace builds do
+# not require GPUI's system libraries (xkbcommon, xkbcommon-x11, x11, wayland,
+# GL). Build/run the GUI with `--features desktop`.
+desktop = ["dep:base-view", "dep:gpui", "dep:gpui-platform", "dep:rust-embed", "dep:serde", "dep:serde_json"]
+
+[dependencies]
+# GPUI Kit 0.12 (re-export gpui + component + assets); มี LineDecoration/GutterMarker
+gpui = { package = "gpui-kit", version = "0.12.0", optional = true }
+gpui-platform = { package = "gpui-pre-platform", path = "crates/gpui-platform/vendor/gpui-platform", features = ["x11", "wayland"], optional = true }
+base-view = { path = "crates/base-view", optional = true }
+mylist-core = { path = "crates/mylist-core" }
+rust-embed = { version = "8", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
+
+[[bin]]
+name = "bl1z-app"
+path = "apps/bl1z-app/src/main.rs"
+
+[[test]]
+name = "smoke"
+path = "apps/bl1z-app/tests/smoke.rs"

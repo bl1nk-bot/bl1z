@@ -43,7 +43,7 @@ pub fn filter() -> BuiltinFunction {
 }
 
 /// reduce(array, lambda, initial) -> Value
-/// หมายเหตุ: อ้างอิงลำดับตามเทสใน lib_tests.rs
+/// หมายเหตุ: อ้างอิงลำดับตามเทสใน tests.rs
 pub fn reduce() -> BuiltinFunction {
     BuiltinFunction {
         name: "reduce".to_string(),

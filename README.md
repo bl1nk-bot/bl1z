@@ -14,8 +14,8 @@ flowchart TD
     lexer --> parser["Parser + AST"]
     parser --> evaluator["Evaluator + Context"]
     evaluator --> value["Value"]
-    base_layer["base-rs / base-view"] --> evaluator
-    value --> mylist["apps/mylist"]
+    base_layer["bl1z-base / base-view"] --> evaluator
+    value --> app["apps/bl1z-app"]
 ```
 
 ## โครงสร้าง workspace
@@ -23,17 +23,17 @@ flowchart TD
 | Package | หน้าที่ |
 | --- | --- |
 | [`crates/bl1z`](crates/bl1z) | เอนจินสูตรและ CLI: lexer, parser, evaluator, built-ins, diagnostics, serialization และ cache |
-| [`crates/base-rs`](crates/base-rs) | ค่าและฟังก์ชันโดเมน Base/Dataview พร้อม facade `base_rs::formula` ที่ re-export API จาก `bl1z` |
+| [`crates/bl1z-base`](crates/bl1z-base) | ค่าและฟังก์ชันโดเมน Base/Dataview พร้อม facade `bl1z_base::formula` ที่ re-export API จาก `bl1z` |
 | [`crates/base-view`](crates/base-view) | parser ของ Obsidian `.base`, loader ของ Markdown frontmatter/CSV/TSV, filter, sort, limit และชนิด property โดยไม่มี UI |
 | [`crates/mylist-core`](crates/mylist-core) | domain ที่ใช้ร่วมกันของแอป: document store, completion, search, markers, migration และ i18n |
-| [`apps/mylist`](apps/mylist) | แอปเดสก์ท็อป GPUI; build ปกติเป็น smoke binary และ GUI เปิดด้วย feature `desktop` |
+| [`apps/bl1z-app`](apps/bl1z-app) | แอปเดสก์ท็อป GPUI; build ปกติเป็น smoke binary และ GUI เปิดด้วย feature `desktop` |
 | [`crates/a2ui-gpui`](crates/a2ui-gpui) | backend renderer ของ A2UI บน GPUI; เปิดใช้ด้วย feature `backend` |
 
-การ parse/evaluate สูตรเป็น ownership ของ `bl1z` เท่านั้น ส่วน `base-rs` ใช้ API เดียวกันผ่าน `base_rs::formula` ไม่คัดลอก evaluator หรือ built-in registry
+การ parse/evaluate สูตรเป็น ownership ของ `bl1z` เท่านั้น ส่วน `bl1z-base` ใช้ API เดียวกันผ่าน `bl1z_base::formula` ไม่คัดลอก evaluator หรือ built-in registry
 
 ## ติดตั้งและใช้งาน
 
-ต้องใช้ Rust ตาม `rust-toolchain.toml` (ปัจจุบันระบุ Rust 1.90 ขึ้นไปสำหรับ package ที่กำหนด `rust-version`)
+ใช้ Rust stable ตาม `rust-toolchain.toml` และ MSRV คือ 1.90.0 (`rust-version` ใน `Cargo.toml`)
 
 ```bash
 # ตรวจสอบ workspace แบบไม่เปิด GUI หนัก
@@ -46,7 +46,7 @@ cargo run -p bl1z -- eval '1 + 2 * 3'
 cargo run -p bl1z -- repl
 
 # เปิดแอป GUI (ต้องมี system libraries ของ GPUI)
-cargo run -p mylist --features desktop
+cargo run -p bl1z-app --features desktop
 ```
 
 บน Debian/Ubuntu สำหรับ GUI ให้ติดตั้ง `libxkbcommon-dev`, `libxkbcommon-x11-dev`, `libwayland-dev`, `libx11-dev`, `libxcb1-dev`, `libfontconfig1-dev`, `libfreetype-dev`, `pkg-config`, `clang` และ `cmake`
@@ -54,12 +54,11 @@ cargo run -p mylist --features desktop
 ## ตรวจคุณภาพ
 
 ```bash
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo test --workspace --all-features
+just verify           # headless: fmt, check, test, clippy (ไม่มี GUI)
+just verify-desktop   # desktop: GPUI app และ renderer (ต้องมี system deps ของ GPUI)
 ```
 
-คำสั่ง CI หลักอยู่ใน [`.buildkite/pipeline.yml`](.buildkite/pipeline.yml): format, clippy แบบ all-features และ test แบบ all-features
+CI แยกเป็นสอง step ที่ไม่บล็อกกัน ดู [`.buildkite/pipeline.yml`](.buildkite/pipeline.yml) และเกณฑ์ที่ [`docs/PERF.md`](docs/PERF.md)
 
 ## ใบอนุญาต
 

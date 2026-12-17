@@ -14,10 +14,10 @@ pub mod property_type;
 pub use project::{apply_limit, apply_sort};
 
 pub use dataset::{Format, Row, Table, Vault};
-pub use filter::{matches, FilterError};
+pub use filter::{FilterError, matches};
 pub use property_display::{
-    display_property_value, display_value, DisplayContext, DisplayMode, DisplayValue,
+    DisplayContext, DisplayMode, DisplayValue, display_property_value, display_value,
 };
-pub use property_type::{infer_property_type, PropertyType};
+pub use property_type::{PropertyType, infer_property_type};
 
 pub use obsidian::{BaseFile, GroupBy, PropertyConfig, Sort, View};

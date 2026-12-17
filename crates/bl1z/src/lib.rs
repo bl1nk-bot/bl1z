@@ -142,79 +142,7 @@ pub use plugins::{JsonPlugin, load_json_plugin};
 pub use plugins::{Plugin, PluginManager};
 pub use value::Value;
 
-/// Tokenizes a formula string into a sequence of tokens with span information.
-///
-/// This is the first step in formula processing. The lexer handles:
-/// - Numbers, strings, booleans, null literals
-/// - Identifiers for variables and functions
-/// - Operators (+, -, *, /, etc.)
-/// - Brackets and braces for arrays and maps
-/// - Proper error reporting for invalid characters
-///
-/// # Arguments
-/// * `source` - The formula string to tokenize
-///
-/// # Returns
-/// * `Ok(Vec<Token>)` - Successfully tokenized sequence
-/// * `Err(FormulaError)` - Lexical error with span information
-///
-/// # Example
-/// ```
-/// use bl1z::tokenize;
-/// let tokens = tokenize("1 + 2 * 3").unwrap();
-/// assert_eq!(tokens.len(), 5); // 3 numbers, 2 operators, 1 EOF
-/// ```
-///
-/// Parses a sequence of tokens into an Abstract Syntax Tree (AST).
-///
-/// The parser builds a tree structure representing the formula's syntax,
-/// handling operator precedence and associativity correctly.
-///
-/// # Arguments
-/// * `tokens` - Token sequence from the lexer
-///
-/// # Returns
-/// * `Ok(SpannedExpr)` - Successfully parsed AST with span information
-/// * `Err(FormulaError)` - Parse error with location details
-///
-/// # Example
-/// ```
-/// use bl1z::{tokenize, parse};
-/// let tokens = tokenize("1 + 2 * 3").unwrap();
-/// let ast = parse(&tokens).unwrap();
-/// // AST represents (1 + (2 * 3))
-///
-/// Evaluates an AST using the provided context and function registry.
-/// This executes the formula, resolving variables and calling functions
-/// as needed. Type checking occurs during evaluation.
-///
-/// # Arguments
-/// * `expr` - The AST to evaluate
-/// * `ctx` - Variable context for name resolution
-/// * `registry` - Function registry for built-in and custom functions
-///
-/// # Returns
-/// * `Ok(Value)` - Successfully computed result
-/// * `Err(FormulaError)` - Evaluation error with context
-///
-/// # Example
-/// ```
-/// use bl1z::{tokenize, parse, evaluate, Context, FunctionRegistry, Value};
-/// use bl1z::builtins;
-///
-/// let mut registry = FunctionRegistry::new();
-/// builtins::register_all(&mut registry);
-///
-/// let tokens = tokenize("score + 10").unwrap();
-/// let ast = parse(&tokens).unwrap();
-/// let mut ctx = Context::new();
-/// ctx.set("score", Value::Number(85.0));
-///
-/// let result = evaluate(&ast, &ctx, &registry).unwrap();
-/// assert_eq!(result, Value::Number(95.0));
-/// ```
 #[cfg(test)]
-#[path = "lib_tests.rs"]
 mod tests;
 
 #[cfg(test)]

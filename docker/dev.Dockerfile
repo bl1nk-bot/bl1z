@@ -17,4 +17,4 @@ WORKDIR /work
 ENV CARGO_TARGET_DIR=/work/target
 
 # ตรวจว่า dependency ฝั่ง GUI คอมไพล์ได้ (ไม่ต้องมี display)
-CMD ["cargo", "check", "-p", "mylist", "--features", "desktop"]
+CMD ["cargo", "check", "-p", "bl1z-app", "--features", "desktop"]

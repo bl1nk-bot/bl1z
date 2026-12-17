@@ -8,7 +8,7 @@
 
 รีโพมี `crates/bl1z/proto/bl1z_plugin.proto` อยู่จริง แต่ไฟล์นี้กำหนดเฉพาะสัญญาของ plugin ecosystem ได้แก่ `Plugin`, `PluginStoreState`, `PluginEntry` และ `ScriptCall` เท่านั้น ตัว proto ระบุเองว่า engine ใช้ JSON wire format โดยตรง และไม่ได้กำหนด Document, Frontmatter, Property, Dataset, Query, Base หรือ ViewDefinition
 
-`PLAN.md` ที่ระบุว่า schema JSON สามชุด (`manifest`, `store`, `protocol`) generate จาก proto จึงหมายถึง schema ของ plugin ใน Phase 16 ไม่ใช่ schema ของ Mylist workspace ปัจจุบันไม่พบ generated schema JSON เหล่านั้นใน working tree และไม่ควรตีความข้อความนี้ว่า proto เดิมเป็น domain schema ของ desktop app
+แผนงานเดิม (ลบแล้ว) ที่ระบุว่า schema JSON สามชุด (`manifest`, `store`, `protocol`) generate จาก proto จึงหมายถึง schema ของ plugin ใน Phase 16 ไม่ใช่ schema ของ Mylist workspace ปัจจุบันไม่พบ generated schema JSON เหล่านั้นใน working tree และไม่ควรตีความข้อความนี้ว่า proto เดิมเป็น domain schema ของ desktop app
 
 Mylist ต้องมี schema กลางสำหรับ Base/ViewDefinition, Property และ Query เพื่อให้ YAML ใน vault validate ได้ และเพื่อให้เพิ่ม property type/view kind ได้โดยไม่เปลี่ยน Document storage
 

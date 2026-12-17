@@ -4,7 +4,7 @@
 //! adapter so the Base schema and dataset pipeline remain reusable and testable.
 
 use base_view::dataset::DatasetError;
-use base_view::{apply_limit, apply_sort, BaseFile, FilterError, Table, Vault, View};
+use base_view::{BaseFile, FilterError, Table, Vault, View, apply_limit, apply_sort};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -129,7 +129,7 @@ mod gpui_renderer;
 
 #[cfg(feature = "gpui-render")]
 pub use gpui_renderer::{
-    is_renderer_unavailable, render_thumbnail, ThumbnailSize, BACKGROUND, NO_ADAPTER, NO_RENDERER,
+    BACKGROUND, NO_ADAPTER, NO_RENDERER, ThumbnailSize, is_renderer_unavailable, render_thumbnail,
 };
 
 #[cfg(test)]

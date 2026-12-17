@@ -1,18 +1,12 @@
-# Buildkite = CI หลัก; GitHub Actions (ci.yml) เป็น fallback
-# ทุก step ใช้ scripts/verify.sh เป็นแหล่งเดียวของ gate
+# เกตอิสระสองตัว ไม่มี `wait` และไม่มี `depends_on`: desktop ล้มเหลวจะไม่บล็อก headless
+# และ headless ไม่รอ desktop
+#   headless -> scripts/verify.sh          (agent ไหนก็ได้ ไม่ต้องมี GUI library)
+#   desktop  -> scripts/verify-desktop.sh  (agent ต้องมี dependency ของ GPUI: scripts/setup-gpui-env.sh --check)
 steps:
-  - label: ":rust: verify"
-    command: ./scripts/verify.sh --no-render
+  - label: ":rust: headless gate"
+    command: ./scripts/verify.sh
     timeout_in_minutes: 45
 
-  - wait
-
-  - label: ":frame_with_selector_rulers: gpui render probe"
-    # exit 2 = agent ไม่มี graphics adapter (ข้ามได้); ภาพว่างหรือ error อื่น = fail
-    command: |
-      set +e
-      cargo run -p base-gpui-thumbnail --features gpui-render --example render_probe
-      code=$$?
-      if [ "$$code" -eq 2 ]; then echo "headless renderer unavailable on this agent; skipping"; exit 0; fi
-      exit "$$code"
-    timeout_in_minutes: 30
+  - label: ":desktop_computer: desktop gate"
+    command: ./scripts/verify-desktop.sh
+    timeout_in_minutes: 60

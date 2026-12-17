@@ -2,6 +2,10 @@
 
 `mylist-core` คือ domain library ที่ใช้ร่วมกันในแอป `mylist` โดยตั้งใจไม่ถือครอง UI, windowing, renderer หรือ asset
 
+## ดูแลเรื่อง
+- document store, completion, search, markers, migration และ i18n
+- ไม่ดูแล: UI, window, renderer
+
 ## โมดูลและ API
 
 - `DocumentStore` และชนิดเอกสาร/แหล่งข้อมูลสำหรับอ่าน workspace

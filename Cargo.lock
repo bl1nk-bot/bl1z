@@ -711,20 +711,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "base-rs"
-version = "0.1.0"
-dependencies = [
- "bl1z",
- "chrono",
- "regex",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "base-view"
 version = "0.1.0"
 dependencies = [
- "bl1z",
+ "bl1z-base",
  "chrono",
  "csv",
  "serde",
@@ -823,7 +813,29 @@ dependencies = [
  "rand 0.10.4",
  "serde",
  "serde_json",
- "unicode-width",
+]
+
+[[package]]
+name = "bl1z-app"
+version = "0.1.0"
+dependencies = [
+ "base-view",
+ "gpui-kit",
+ "gpui-pre-platform",
+ "mylist-core",
+ "rust-embed",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "bl1z-base"
+version = "0.1.0"
+dependencies = [
+ "bl1z",
+ "chrono",
+ "regex",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -4573,19 +4585,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
-name = "mylist"
-version = "0.1.0"
-dependencies = [
- "base-view",
- "gpui-kit",
- "gpui-pre-platform",
- "mylist-core",
- "rust-embed",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "mylist-core"
 version = "0.1.0"
 dependencies = [
@@ -4594,6 +4593,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml",
+ "unicode-width",
 ]
 
 [[package]]

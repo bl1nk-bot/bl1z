@@ -152,9 +152,7 @@ impl GpuiApp {
         }
     }
 
-    // -----------------------------------------------------------------------
     // Render
-    // -----------------------------------------------------------------------
 
     /// Build the current UI: a branded sidebar + the breadcrumb-topped preview
     /// pane, with any open Modals layered on top as absolute overlays (each
@@ -474,9 +472,7 @@ impl GpuiApp {
         )
     }
 
-    // -----------------------------------------------------------------------
     // Activation (Button press → action / Modal open-close)
-    // -----------------------------------------------------------------------
 
     /// A node was activated (button press): dispatch `Enter` via the shared core
     /// logic, apply the result, then resolve any local Modal state change.

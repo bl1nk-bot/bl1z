@@ -1,7 +1,7 @@
 use crate::{RenderColumn, RenderPlan, RenderRow};
 use anyhow::Result;
-use base_view::{display_property_value, DisplayContext, DisplayValue};
-use gpui::{div, prelude::*, px, rgb, size, App, AppContext, HeadlessAppContext, Render, Window};
+use base_view::{DisplayContext, DisplayValue, display_property_value};
+use gpui::{App, AppContext, HeadlessAppContext, Render, Window, div, prelude::*, px, rgb, size};
 use gpui_platform::current_headless_renderer;
 use gpui_wgpu::CosmicTextSystem;
 use image::RgbaImage;
@@ -168,11 +168,7 @@ fn render_row(row: &RenderRow, columns: &[RenderColumn]) -> impl IntoElement {
             .text_xs()
             .text_color(rgb(0xd7dce5))
             .child(text);
-        if underlined {
-            cell.underline()
-        } else {
-            cell
-        }
+        if underlined { cell.underline() } else { cell }
     });
 
     div()

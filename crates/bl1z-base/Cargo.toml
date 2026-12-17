@@ -1,0 +1,15 @@
+[package]
+name = "bl1z-base"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Rust implementation of the Base expression functions"
+
+[lints]
+workspace = true
+
+[dependencies]
+bl1z = { version = "0.2.16", path = "../bl1z" }
+chrono = "0.4.31"
+regex = "1"
+thiserror = "2"

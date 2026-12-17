@@ -228,10 +228,10 @@ impl DocumentStore {
         })?;
         self.checked_parent_for_create(to)?;
         if fs::symlink_metadata(&destination).is_ok() {
-            if let Ok(canonical) = destination.canonicalize() {
-                if !canonical.starts_with(self.canonical_root()?) {
-                    return Err(self.unsafe_path(to, "path escapes workspace root"));
-                }
+            if let Ok(canonical) = destination.canonicalize()
+                && !canonical.starts_with(self.canonical_root()?)
+            {
+                return Err(self.unsafe_path(to, "path escapes workspace root"));
             }
             return Err(DocumentStoreError::DestinationExists {
                 path: to.to_path_buf(),
@@ -626,10 +626,12 @@ fn collect_markdown_paths(
             source,
         })?;
         if m.file_type().is_symlink() {
-            if let Ok(c) = p.canonicalize() {
-                if c.starts_with(root) && c.is_file() && p.extension().is_some_and(|e| e == "md") {
-                    paths.push(r);
-                }
+            if let Ok(c) = p.canonicalize()
+                && c.starts_with(root)
+                && c.is_file()
+                && p.extension().is_some_and(|e| e == "md")
+            {
+                paths.push(r);
             }
         } else if m.is_dir() {
             collect_markdown_paths(&p, &r, root, paths)?;
@@ -822,32 +824,32 @@ fn scan_tokens(line: &str, mut visit: impl FnMut(&str, Option<&str>, bool)) {
             continue;
         }
         let embed = i > 0 && bytes[i - 1] == b'!';
-        if line[i..].starts_with("[[") {
-            if let Some(end) = line[i + 2..].find("]]") {
-                let c = &line[i + 2..i + 2 + end];
-                let (t, a) = c.split_once('|').map_or((c, None), |(x, y)| (x, Some(y)));
-                if !t.is_empty() {
-                    visit(t, a, embed);
-                }
-                i += end + 4;
-                continue;
+        if line[i..].starts_with("[[")
+            && let Some(end) = line[i + 2..].find("]]")
+        {
+            let c = &line[i + 2..i + 2 + end];
+            let (t, a) = c.split_once('|').map_or((c, None), |(x, y)| (x, Some(y)));
+            if !t.is_empty() {
+                visit(t, a, embed);
             }
+            i += end + 4;
+            continue;
         }
-        if line[i..].starts_with("](") {
-            if let Some(end) = line[i + 2..].find(')') {
-                let c = &line[i + 2..i + 2 + end];
-                let t = c
-                    .split_whitespace()
-                    .next()
-                    .unwrap_or_default()
-                    .trim_matches('<');
-                if is_internal_link(t) {
-                    let label = previous_markdown_label(line, i);
-                    visit(t, label, false);
-                }
-                i += end + 3;
-                continue;
+        if line[i..].starts_with("](")
+            && let Some(end) = line[i + 2..].find(')')
+        {
+            let c = &line[i + 2..i + 2 + end];
+            let t = c
+                .split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .trim_matches('<');
+            if is_internal_link(t) {
+                let label = previous_markdown_label(line, i);
+                visit(t, label, false);
             }
+            i += end + 3;
+            continue;
         }
         i += line[i..].chars().next().unwrap().len_utf8();
     }
@@ -963,40 +965,40 @@ fn rewrite_line(line: &str, document: &Path, from: &Path, to: &Path, root: &Path
             i += ch.len_utf8();
             continue;
         }
-        if line[i..].starts_with("[[") {
-            if let Some(e) = line[i + 2..].find("]]") {
-                let c = &line[i + 2..i + 2 + e];
-                let (target, tail) = c.split_once('|').map_or((c, ""), |(a, b)| (a, b));
-                let nt = rewritten_target(target, document, from, to, root, true);
-                out.push_str("[[");
-                out.push_str(&nt);
-                if !tail.is_empty() {
-                    out.push('|');
-                    out.push_str(tail);
-                }
-                out.push_str("]]");
-                i += e + 4;
-                continue;
+        if line[i..].starts_with("[[")
+            && let Some(e) = line[i + 2..].find("]]")
+        {
+            let c = &line[i + 2..i + 2 + e];
+            let (target, tail) = c.split_once('|').map_or((c, ""), |(a, b)| (a, b));
+            let nt = rewritten_target(target, document, from, to, root, true);
+            out.push_str("[[");
+            out.push_str(&nt);
+            if !tail.is_empty() {
+                out.push('|');
+                out.push_str(tail);
             }
+            out.push_str("]]");
+            i += e + 4;
+            continue;
         }
-        if line[i..].starts_with("](") {
-            if let Some(e) = line[i + 2..].find(')') {
-                let c = &line[i + 2..i + 2 + e];
-                let (dest, rest) = split_destination(c);
-                let nd = rewritten_target(dest, document, from, to, root, false);
-                out.push_str("](");
-                if dest.starts_with('<') {
-                    out.push('<');
-                    out.push_str(&nd);
-                    out.push('>');
-                } else {
-                    out.push_str(&nd);
-                }
-                out.push_str(rest);
-                out.push(')');
-                i += e + 3;
-                continue;
+        if line[i..].starts_with("](")
+            && let Some(e) = line[i + 2..].find(')')
+        {
+            let c = &line[i + 2..i + 2 + e];
+            let (dest, rest) = split_destination(c);
+            let nd = rewritten_target(dest, document, from, to, root, false);
+            out.push_str("](");
+            if dest.starts_with('<') {
+                out.push('<');
+                out.push_str(&nd);
+                out.push('>');
+            } else {
+                out.push_str(&nd);
             }
+            out.push_str(rest);
+            out.push(')');
+            i += e + 3;
+            continue;
         }
         out.push(line.as_bytes()[i] as char);
         i += 1;
@@ -1005,10 +1007,10 @@ fn rewrite_line(line: &str, document: &Path, from: &Path, to: &Path, root: &Path
 }
 fn split_destination(c: &str) -> (&str, &str) {
     let trimmed = c.trim_start();
-    if let Some(stripped) = trimmed.strip_prefix('<') {
-        if let Some(e) = stripped.find('>') {
-            return (&trimmed[..e + 2], &trimmed[e + 2..]);
-        }
+    if let Some(stripped) = trimmed.strip_prefix('<')
+        && let Some(e) = stripped.find('>')
+    {
+        return (&trimmed[..e + 2], &trimmed[e + 2..]);
     }
     let end = trimmed.find(char::is_whitespace).unwrap_or(trimmed.len());
     (&trimmed[..end], &trimmed[end..])

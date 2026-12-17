@@ -12,17 +12,20 @@ fmt:
 fmt-check:
     cargo fmt --all -- --check
 
-# Type-check every workspace production package and feature.
+# Type-check the headless workspace (default features; no GUI).
 check:
-    cargo check --workspace --all-features
+    cargo check --workspace
 
-# Run all workspace tests with every feature.
+# Run the headless workspace tests (default features).
 test:
-    cargo test --workspace --all-features
+    cargo test --workspace
 
-# Run clippy as an error-enforcing quality gate.
+# Run clippy on the headless workspace as an error-enforcing gate.
 clippy:
-    cargo clippy --workspace --all-targets --all-features -- -D warnings
+    cargo clippy --workspace --all-targets -- -D warnings
+
+# Alias for the clippy gate.
+lint: clippy
 
 # Run the Base/vault contract tests directly.
 base-contract:
@@ -33,16 +36,21 @@ base-contract:
 embed-probe:
     cargo run -p base-gpui-thumbnail --features gpui-render --example render_probe
 
-# Full quality gate plus the Base/GPUI execution path.
-verify-embed: verify
-
-# Single quality gate (format, check, test, clippy, GPUI render probe).
+# Headless gate: fmt, check, test, clippy and gate contracts. No GUI.
 verify:
     ./scripts/verify.sh
 
-# Build every workspace production package and feature.
+# Desktop gate: GPUI app and renderer. Separate job; does not gate verify.
+verify-desktop:
+    ./scripts/verify-desktop.sh
+
+# Contract tests for the gates themselves.
+gates-test:
+    bash scripts/tests/gates_test.sh
+
+# Build the headless workspace.
 build:
-    cargo build --workspace --all-features
+    cargo build --workspace
 
 # Run the bl1z CLI.
 run-bl1z *args:

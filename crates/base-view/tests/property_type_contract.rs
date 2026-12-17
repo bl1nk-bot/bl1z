@@ -1,4 +1,4 @@
-use base_view::{infer_property_type, PropertyType};
+use base_view::{PropertyType, infer_property_type};
 
 fn kind(column: &str, values: &[&str]) -> PropertyType {
     infer_property_type(column, values.iter().copied())

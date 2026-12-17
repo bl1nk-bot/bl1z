@@ -2,8 +2,8 @@
 //!
 //! ค่าว่าง/ไม่มี property อยู่ท้ายเสมอ ไม่ว่า direction จะเป็นอะไร
 
-use crate::obsidian::Sort;
 use crate::Table;
+use crate::obsidian::Sort;
 use std::cmp::Ordering;
 
 /// เรียงแถวตาม `sort` หลายคีย์ (คีย์แรกเป็นหลัก) โดยค่าว่างอยู่ท้ายเสมอ

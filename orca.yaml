@@ -1,0 +1,5 @@
+# Orca workspace config. Read from the primary checkout.
+# scripts.setup runs in each new workspace checkout to install dependencies.
+scripts:
+  # Install GPUI system libraries when missing (sudo for apt/dnf/pacman), then fetch crates.
+  setup: "(scripts/setup-gpui-env.sh --check || scripts/setup-gpui-env.sh --install) && cargo fetch"

@@ -162,9 +162,7 @@ fn build_children(
     out
 }
 
-// ===========================================================================
 // Containers
-// ===========================================================================
 
 /// Column / List — vertical stack of children.
 pub(super) fn render_column(
@@ -301,9 +299,7 @@ pub(super) fn render_tabs(
         .into_any_element()
 }
 
-// ===========================================================================
 // Content / leaf
-// ===========================================================================
 
 /// Text — styled label; `variant` h1/h2/h3 select heading sizes.
 pub(super) fn render_text(ctx: &ComponentContext, model: &ComponentModel) -> AnyElement {
@@ -458,9 +454,7 @@ pub(super) fn render_media_placeholder(
     chip(glyph, &format!("{kind} · {url}"))
 }
 
-// ===========================================================================
 // Interactive (native gpui-component widgets)
-// ===========================================================================
 
 /// Button — labeled press target. A press dispatches `Enter` to its component
 /// via the core pipeline (reuses `GpuiApp::handle_activate`), like the other
@@ -933,9 +927,7 @@ pub(super) fn render_unknown(
     col.into_any_element()
 }
 
-// ===========================================================================
 // Field helpers
-// ===========================================================================
 
 /// A small rounded "chip" badge — used to render placeholder components
 /// (Icon / Image / Video / AudioPlayer / unknown kinds) so they read as
