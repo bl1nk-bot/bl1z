@@ -97,7 +97,10 @@ pub fn display_property_value(
         if !matches!(context.mode, DisplayMode::Preview) {
             return DisplayValue::Source(value.to_owned());
         }
-        let items = split_link_list(value);
+        let items: Vec<String> = split_link_list(value)
+            .into_iter()
+            .filter(|item| !is_host_like(item))
+            .collect();
         if lowered == "file.embeds"
             && (context.card || context.open_file)
             && matches!(items.as_slice(), [only] if is_image_path(only) && !is_host_like(only))
@@ -654,11 +657,9 @@ mod tests {
     #[test]
     fn host_image_paths_do_not_become_card_images() {
         for value in ["[x](C:/Users/me/x.png)", "![x](~/cover.png)"] {
-            assert_ne!(
+            assert_eq!(
                 display_value(value, DisplayContext::preview_card()),
-                DisplayValue::Image {
-                    source: "C:/Users/me/x.png".into()
-                },
+                DisplayValue::Text(value.into()),
                 "{value}"
             );
             assert_eq!(
@@ -673,9 +674,29 @@ mod tests {
                 "C:/Users/me/x.png",
                 DisplayContext::preview_card()
             ),
+            DisplayValue::Text("C:/Users/me/x.png".into())
+        );
+    }
+
+    #[test]
+    fn host_paths_in_file_lists_are_not_urls() {
+        assert_eq!(
+            display_property_value(
+                "file.outlinks",
+                "a.md, C:/Users/me/x.md, /~/b.md",
+                DisplayContext::preview_card()
+            ),
             DisplayValue::UnderlinedUrls {
-                urls: vec!["C:/Users/me/x.png".into()]
+                urls: vec!["a.md".into()]
             }
+        );
+        assert_eq!(
+            display_property_value(
+                "file.inlinks",
+                "C:/Users/me/x.md, ~/b.md",
+                DisplayContext::preview_card()
+            ),
+            DisplayValue::Text("C:/Users/me/x.md, ~/b.md".into())
         );
     }
 }

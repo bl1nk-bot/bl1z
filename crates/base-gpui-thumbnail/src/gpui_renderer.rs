@@ -10,6 +10,15 @@ use std::sync::Arc;
 /// ข้อความ error เมื่อ host ไม่มี headless renderer (ใช้แยกกรณี skip)
 pub const NO_RENDERER: &str = "no HeadlessRenderer configured";
 
+/// ข้อความ error ของ wgpu เมื่อ host ไม่มี GPU adapter ที่ทำ headless render ได้
+pub const NO_ADAPTER: &str = "No usable headless GPU adapter found";
+
+/// true เมื่อ host ไม่มี headless renderer หรือ GPU adapter (กรณีที่ข้ามได้)
+pub fn is_renderer_unavailable(error: &anyhow::Error) -> bool {
+    let message = format!("{error:#}");
+    message.contains(NO_RENDERER) || message.contains(NO_ADAPTER)
+}
+
 /// สีพื้นหลังของภาพ; probe และ test ใช้ตรวจว่าภาพว่างหรือไม่
 pub const BACKGROUND: u32 = 0x20242b;
 

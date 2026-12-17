@@ -71,12 +71,19 @@ impl Vault {
 
     /// โหลดไฟล์เดียวโดยใช้ vault root นี้ค้น backlink (`/path` และ `../` นับจาก root)
     pub fn load_single(&self, path: &Path) -> Result<Table> {
+        // ตรวจนามสกุลก่อน canonicalize เพื่อให้ path ที่ไม่มีอยู่คืน UnsupportedExtension
+        if Format::from_path(path).is_none() {
+            return Err(DatasetError::UnsupportedExtension(
+                path.to_string_lossy().into_owned(),
+            ));
+        }
         let root = fs::canonicalize(&self.root)?;
         let source = fs::canonicalize(path)?;
         if !source.starts_with(&root) {
             return Err(DatasetError::PathOutsideRoot(path.to_path_buf()));
         }
-        load_single_with_root(&root, &source)
+        // ใช้ path ของผู้เรียกเป็น label ของแถว; canonical ใช้เฉพาะตรวจขอบเขต root
+        load_single_with_root(&root, path)
     }
 }
 
@@ -562,7 +569,9 @@ fn extract_links(source: &str) -> (Vec<String>, Vec<String>) {
     while let Some(start) = rest.find("](") {
         let after = &rest[start + 2..];
         let Some((raw, consumed)) = scan_markdown_destination(after) else {
-            break;
+            // ปลายทางไม่ปิด: ข้าม `](` นี้ ไม่ทิ้ง link ที่อยู่ถัดไป
+            rest = &rest[start + 1..];
+            continue;
         };
         if let Some(opener) = rest[..start].rfind('[') {
             let is_embed = opener > 0 && rest.as_bytes()[opener - 1] == b'!';
@@ -590,18 +599,40 @@ fn scan_markdown_destination(after: &str) -> Option<(String, usize)> {
         let close = after[end + 1..].find(')')?;
         return Some((angled[..end].to_owned(), end + 1 + close + 1));
     }
+    match scan_destination(after, true) {
+        Some(found) => Some(found),
+        // title ไม่ปิด quote: สแกนใหม่โดยไม่ถือ title เพื่อไม่ทิ้ง link ที่ตามมา
+        None if after.contains(['"', '\'']) => scan_destination(after, false),
+        None => None,
+    }
+}
+
+/// สแกนปลายทางแบบวงเล็บสมดุล; `respect_titles` เปิดให้ข้าม `(...)` ใน `"title"`
+fn scan_destination(after: &str, respect_titles: bool) -> Option<(String, usize)> {
     let mut depth = 0usize;
     let mut quote: Option<char> = None;
     let mut previous = ' ';
+    let mut escaped = false;
     for (index, character) in after.char_indices() {
+        if escaped {
+            escaped = false;
+            previous = character;
+            continue;
+        }
         match quote {
-            // ใน title: ข้ามทุกวงเล็บจนกว่าจะปิด quote
+            // ใน title: `\\"` ไม่ปิด quote; วงเล็บทั้งหมดถูกข้าม
             Some(open) => {
-                if character == open {
+                if character == '\\' {
+                    escaped = true;
+                } else if character == open {
                     quote = None;
                 }
             }
-            None if depth == 0 && matches!(character, '"' | '\'') && previous.is_whitespace() => {
+            None if respect_titles
+                && depth == 0
+                && matches!(character, '"' | '\'')
+                && previous.is_whitespace() =>
+            {
                 quote = Some(character);
             }
             None => match character {

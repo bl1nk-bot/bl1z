@@ -572,6 +572,43 @@ fn markdown_title_with_parenthesis_does_not_swallow_links() {
 }
 
 #[test]
+fn markdown_title_escaped_quote_and_unclosed_title_keep_later_links() {
+    let dir = tempdir().unwrap();
+    write(dir.path(), "b.md", "x\n");
+    write(dir.path(), "c.md", "x\n");
+    write(dir.path(), "d.md", "x\n");
+    write(
+        dir.path(),
+        "a.md",
+        "[b](b.md \"Title \\\"(draft\") [c](c.md \"oops [d](d.md)\n",
+    );
+    let table = load(dir.path(), &[PathBuf::from("a.md")], &[]).unwrap();
+    // c.md มี title ที่ไม่ปิด quote จึงไม่ใช่ link; d.md ต้องไม่หาย
+    assert_eq!(cell(&table, "file.outlinks"), "b.md, d.md");
+}
+
+#[test]
+fn vault_load_single_keeps_the_caller_path_as_label() {
+    let dir = tempdir().unwrap();
+    write(dir.path(), "notes/b.md", "x\n");
+    let vault = Vault::new(dir.path());
+    // label คือ path ของผู้เรียกตามที่ส่งมา ไม่ใช่ path ที่ canonicalize แล้ว
+    let caller = dir.path().join("notes/../notes/b.md");
+    let table = vault.load_single(&caller).unwrap();
+    assert_eq!(
+        table.rows[0].path,
+        caller.to_string_lossy().replace('\\', "/")
+    );
+    let error = vault
+        .load_single(&dir.path().join("missing.xyz"))
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        base_view::dataset::DatasetError::UnsupportedExtension(_)
+    ));
+}
+
+#[test]
 fn vault_load_single_rejects_paths_outside_the_root() {
     let dir = tempdir().unwrap();
     let outside = tempdir().unwrap();
