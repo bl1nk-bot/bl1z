@@ -8,6 +8,7 @@ pub mod formula {
         evaluate, evaluate_mut, evaluate_optimized, evaluate_with_config, parse,
         parse_formula_with_config, parse_with_config, parse_with_recovery, tokenize,
     };
+    pub use bl1z::{ast, lexer, span};
 }
 pub mod global;
 pub mod number;

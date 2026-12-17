@@ -9,7 +9,7 @@ description = "Obsidian Bases (.base) parser + dataset loaders (frontmatter, CSV
 workspace = true
 
 [dependencies]
-bl1z = { path = "../bl1z" }
+bl1z-base = { path = "../bl1z-base" }
 csv = "1"
 chrono = "0.4"
 serde = { version = "1", features = ["derive"] }

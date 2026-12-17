@@ -714,7 +714,7 @@ dependencies = [
 name = "base-view"
 version = "0.1.0"
 dependencies = [
- "bl1z",
+ "bl1z-base",
  "chrono",
  "csv",
  "serde",

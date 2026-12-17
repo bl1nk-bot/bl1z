@@ -6,10 +6,12 @@
 //! - `note.` prefix ถูกถอดออก (Obsidian shorthand)
 
 use crate::dataset::Row;
-use bl1z::ast::SpannedExpr;
-use bl1z::lexer::{Token, TokenKind};
-use bl1z::span::Span;
-use bl1z::{Context, FormulaError, FunctionRegistry, Value, builtins, evaluate, parse, tokenize};
+use bl1z_base::formula::ast::SpannedExpr;
+use bl1z_base::formula::lexer::{Token, TokenKind};
+use bl1z_base::formula::span::Span;
+use bl1z_base::formula::{
+    Context, FormulaError, FunctionRegistry, Value, builtins, evaluate, parse, tokenize,
+};
 use std::collections::BTreeSet;
 
 #[derive(Debug, thiserror::Error)]
