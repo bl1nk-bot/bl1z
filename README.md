@@ -15,7 +15,7 @@ flowchart TD
     parser --> evaluator["Evaluator + Context"]
     evaluator --> value["Value"]
     base_layer["bl1z-base / base-view"] --> evaluator
-    value --> mylist["apps/bl1z-app"]
+    value --> app["apps/bl1z-app"]
 ```
 
 ## โครงสร้าง workspace
@@ -33,7 +33,7 @@ flowchart TD
 
 ## ติดตั้งและใช้งาน
 
-ต้องใช้ Rust ตาม `rust-toolchain.toml` (ปัจจุบันระบุ Rust 1.90 ขึ้นไปสำหรับ package ที่กำหนด `rust-version`)
+ใช้ Rust stable ตาม `rust-toolchain.toml` และ MSRV คือ 1.90.0 (`rust-version` ใน `Cargo.toml`)
 
 ```bash
 # ตรวจสอบ workspace แบบไม่เปิด GUI หนัก
