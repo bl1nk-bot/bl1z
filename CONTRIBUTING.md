@@ -19,7 +19,7 @@ The desktop app needs GPUI system libraries. Check or install them with `scripts
 | headless | `scripts/verify.sh` | yes |
 | desktop | `scripts/verify-desktop.sh` | separate job, does not block headless |
 
-Criteria and measurements are in [docs/PERF.md](docs/PERF.md). Rules for agents and contributors are in [AGENTS.md](AGENTS.md).
+Criteria and measurements are in [docs/PERF.md](docs/PERF.md).
 
 ## Changes
 

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 - Plan, session and checkpoint documents: `PLAN.md`, `tasks/`, `docs/checkpoints/`, `docs/superpowers/`, `docs/archive/`, `docs/architecture/`, `.agents/conductor/`, `.agents/rules/learned/`.
 - Stale docs: `docs/PRD.md`, `docs/PGO.md`, `docs/bl1z-integration.md`, `docs/function-ownership.md`, `docs/idea-extension-poe.md`, `docs/overview-extension-gemini.md`, `GEMINI.md`, `.learning-mode/`.
+- Agent rule files: `AGENTS.md` and `CLAUDE.md` (to be rewritten).
 - Translation mirror `docs/th/` and its sync tool `tools/sync_docs.py`.
 - Phase-based release tooling: `scripts/bump-versions.sh`, `scripts/release.sh`, `.bump-version.json`, `tools/resolve_version.py`, `tools/test_bump_versions.py`.
 - AI automation and demo files: `.github/agents/`, `.github/workflows/repo-assist.md`, `.github/workflows/repo-assist.lock.yml`, `.github/mcp.json`, `.github/aw/actions-lock.json`, `scripts/init.sh`, `scripts/init.ps1`, `scripts/repo_health_check.py`, `scripts/demo.sh`, `scripts/cast2gif.py`, `assets/demo.gif`, `docs/design/`.
