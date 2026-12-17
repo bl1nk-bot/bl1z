@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Stale docs: `docs/PRD.md`, `docs/PGO.md`, `docs/bl1z-integration.md`, `docs/function-ownership.md`, `docs/idea-extension-poe.md`, `docs/overview-extension-gemini.md`, `GEMINI.md`, `.learning-mode/`.
 - Translation mirror `docs/th/` and its sync tool `tools/sync_docs.py`.
 - Phase-based release tooling: `scripts/bump-versions.sh`, `scripts/release.sh`, `.bump-version.json`, `tools/resolve_version.py`, `tools/test_bump_versions.py`.
+- AI automation and demo files: `.github/agents/`, `.github/workflows/repo-assist.md`, `.github/workflows/repo-assist.lock.yml`, `.github/mcp.json`, `.github/aw/actions-lock.json`, `scripts/init.sh`, `scripts/init.ps1`, `scripts/repo_health_check.py`, `scripts/demo.sh`, `scripts/cast2gif.py`, `assets/demo.gif`, `docs/design/`.
 
 ### Changed
 - **Code comments**: removed decorative separator banners, an orphan doc block above the `bl1z` test module, and AI-style `ponytail:` tags; kept the comment text.
