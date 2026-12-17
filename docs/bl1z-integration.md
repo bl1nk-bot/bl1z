@@ -4,7 +4,7 @@
 - Imported source revision: `f82231d`
 - Imported package version: `0.2.16`
 - Workspace location: `crates/bl1z`
-- Workspace packages: `bl1z`, `base-rs`, `base-view`
+- Workspace packages: `bl1z`, `bl1z-base`, `base-view`
 
 ## ความสามารถที่รวมอยู่
 
@@ -12,9 +12,9 @@ workspace นี้รวม lexer, parser, AST, evaluator, formula value model,
 
 ## ขอบเขต ownership
 
-`bl1z` เป็นเจ้าของการ parse และ evaluate formula ส่วน `base-rs` เป็นเจ้าของ typed Base/Dataview value layer และเปิด `base_rs::formula` เป็น facade ที่ re-export engine API ของ `bl1z` ขณะที่ `base-view` เป็นเจ้าของ parser ของ Obsidian `.base` และ dataset layer สำหรับ frontmatter/CSV/TSV รวม filter, sort, limit และ property inference
+`bl1z` เป็นเจ้าของการ parse และ evaluate formula ส่วน `bl1z-base` เป็นเจ้าของ typed Base/Dataview value layer และเปิด `bl1z_base::formula` เป็น facade ที่ re-export engine API ของ `bl1z` ขณะที่ `base-view` เป็นเจ้าของ parser ของ Obsidian `.base` และ dataset layer สำหรับ frontmatter/CSV/TSV รวม filter, sort, limit และ property inference
 
-โค้ด formula runtime ต้องเพิ่มใน `bl1z` หรือเรียกผ่าน `base_rs::formula`; crate อื่นห้ามสร้าง parser, evaluator, built-in registry หรือ formula cache ชุดที่สอง
+โค้ด formula runtime ต้องเพิ่มใน `bl1z` หรือเรียกผ่าน `bl1z_base::formula`; crate อื่นห้ามสร้าง parser, evaluator, built-in registry หรือ formula cache ชุดที่สอง
 
 ## Verification
 

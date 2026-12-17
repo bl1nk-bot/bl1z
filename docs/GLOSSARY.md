@@ -59,7 +59,7 @@ View composition ที่ประกอบด้วย query และ widget/
 ผลลัพธ์ typed จาก Query ที่พอให้ renderer แสดงผล เช่น rows, fields, groups, aggregates และ widget values
 
 ## Renderer
-โค้ดใน `apps/mylist` ที่แปลง Projection เป็น UI/GPUI. Renderer ไม่อ่าน vault และไม่ประเมินสูตรเอง
+โค้ดใน `apps/bl1z-app` ที่แปลง Projection เป็น UI/GPUI. Renderer ไม่อ่าน vault และไม่ประเมินสูตรเอง
 
 ## Link
 ความสัมพันธ์จาก Document หนึ่งไปยังอีก Document หรือ path. Link เดิมของ mylist ต้องรักษา semantics และนำไปใช้เป็น property/query ได้

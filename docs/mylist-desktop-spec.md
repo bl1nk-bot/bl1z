@@ -2,7 +2,7 @@
 
 ## เป้าหมาย
 
-จัดรีโพ `bl1z` เป็น monorepo เดียวที่มี executable `apps/mylist` และ reusable libraries ใต้ `crates` เพื่อสร้าง document/data workspace แบบ Notion + Obsidian ซึ่งเอกสาร ตาราง สูตร ลิงก์ และ widget ใช้ข้อมูลชุดเดียวกันได้
+จัดรีโพ `bl1z` เป็น monorepo เดียวที่มี executable `apps/bl1z-app` และ reusable libraries ใต้ `crates` เพื่อสร้าง document/data workspace แบบ Notion + Obsidian ซึ่งเอกสาร ตาราง สูตร ลิงก์ และ widget ใช้ข้อมูลชุดเดียวกันได้
 
 ## แกนโดเมน
 
@@ -30,7 +30,7 @@ Vault adapter
 
 ```text
 bl1z/
-├── apps/mylist/
+├── apps/bl1z-app/
 │   ├── Cargo.toml
 │   ├── src/main.rs app.rs input.rs icons.rs theme.rs
 │   ├── assets/                 # dashboard/view YAML, icons, themes, plugins
@@ -38,12 +38,12 @@ bl1z/
 └── crates/
     ├── mylist-core/            # domain, document, property, query, projection, persistence
     ├── bl1z/                    # formula runtime owner
-    ├── base-rs/                 # typed Base/Dataview value layer + formula facade
+    ├── bl1z-base/                 # typed Base/Dataview value layer + formula facade
     ├── base-view/               # Obsidian .base parser + dataset/filter/sort adapter; ไม่ใช่ renderer/core
     └── mylist-core/
 ```
 
-`apps/mylist` เรียก public interface ของ `crates/mylist-core`; core ไม่มี GPUI/window/input/rendering/asset path ของ app. `base-view` เป็นชั้นข้อมูลที่ไม่มี UI สำหรับอ่าน Obsidian `.base` และ dataset semantics ที่แอปใช้ในช่วง migration; ห้ามย้าย ownership ของ Document/Query/Projection จาก `mylist-core` มาไว้ที่ crate นี้
+`apps/bl1z-app` เรียก public interface ของ `crates/mylist-core`; core ไม่มี GPUI/window/input/rendering/asset path ของ app. `base-view` เป็นชั้นข้อมูลที่ไม่มี UI สำหรับอ่าน Obsidian `.base` และ dataset semantics ที่แอปใช้ในช่วง migration; ห้ามย้าย ownership ของ Document/Query/Projection จาก `mylist-core` มาไว้ที่ crate นี้
 
 ## Ownership และ contract
 
@@ -67,12 +67,12 @@ vault adapter เป็นเจ้าของ path safety, atomic write, migra
 
 ### App renderer
 
-`apps/mylist` เป็นเจ้าของ GPUI lifecycle, event/input, icons, themes และ renderer ของ Projection. Renderer ห้ามอ่านไฟล์หรือคำนวณสูตรเอง
+`apps/bl1z-app` เป็นเจ้าของ GPUI lifecycle, event/input, icons, themes และ renderer ของ Projection. Renderer ห้ามอ่านไฟล์หรือคำนวณสูตรเอง
 
 ## ลำดับการเพิ่มความสามารถ
 
 1. ล็อก Document/Property/Dataset/Query/ViewDefinition/Projection contracts
-2. ตรวจ reuse และความซ้ำของ `base-view`, `base-rs`, `bl1z`
+2. ตรวจ reuse และความซ้ำของ `base-view`, `bl1z-base`, `bl1z`
 3. ย้าย persistence/document behavior เข้า core ตาม contract ไม่ย้ายตามชื่อไฟล์
 4. ทำ Query และ property resolver ให้ใช้ data source เดียว
 5. ทำ YAML ViewDefinition และ dashboard composition

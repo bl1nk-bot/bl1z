@@ -6,14 +6,14 @@
 
 `crates/mylist-core` เป็น scaffold ที่ถูกต้องในแง่ตำแหน่ง แต่ยังเป็น **shallow module** เพราะ interface มีเพียง `PACKAGE_NAME` และยังไม่มี behavior ที่ caller ใช้ได้. ห้ามแก้ด้วยการ export struct ทุกตัวจากทุก subsystem เพราะจะเปลี่ยน crate ให้เป็นถุงรวม type ที่ไม่มี locality
 
-`crates/base-view` มี legacy interface เดิมใน `src/lib.rs`/`src/editor.rs` ที่ยังคงไว้เป็น compatibility adapter ขณะเดียวกัน public dataset layer ใน `src/dataset.rs`, filter และ parser ของ Obsidian `.base` เป็นชั้น UI-free ที่ `apps/mylist` ใช้ระหว่าง migration. ห้ามย้าย ownership ของ Document, Query หรือ Projection จาก `mylist-core` มาไว้ที่ crate นี้
+`crates/base-view` มี legacy interface เดิมใน `src/lib.rs`/`src/editor.rs` ที่ยังคงไว้เป็น compatibility adapter ขณะเดียวกัน public dataset layer ใน `src/dataset.rs`, filter และ parser ของ Obsidian `.base` เป็นชั้น UI-free ที่ `apps/bl1z-app` ใช้ระหว่าง migration. ห้ามย้าย ownership ของ Document, Query หรือ Projection จาก `mylist-core` มาไว้ที่ crate นี้
 
-`crates/bl1z` เป็น deep formula module ที่มี interface หลักอยู่แล้ว (`tokenize`, parse/evaluate และ function registry). `crates/base-rs` เป็น facade/value adapter ของ formula และ Base semantics; ห้ามย้าย formula implementation เข้า `mylist-core`
+`crates/bl1z` เป็น deep formula module ที่มี interface หลักอยู่แล้ว (`tokenize`, parse/evaluate และ function registry). `crates/bl1z-base` เป็น facade/value adapter ของ formula และ Base semantics; ห้ามย้าย formula implementation เข้า `mylist-core`
 
 ## หลักการออกแบบ
 
 - `mylist-core` เป็น reusable domain module ที่ไม่มี GPUI, window, renderer หรือ asset ownership
-- interface ของแต่ละ module คือ test surface เดียวกับที่ `apps/mylist` ใช้
+- interface ของแต่ละ module คือ test surface เดียวกับที่ `apps/bl1z-app` ใช้
 - Document state อยู่ใน Markdown/Frontmatter; Base YAML เป็น configuration/schema ไม่ใช่ storage rows
 - สูตรเรียกผ่าน `bl1z` seam เดียว; ห้ามมี evaluator ที่สอง
 - เพิ่ม seam เฉพาะจุดที่มี adapter อย่างน้อยสองแบบหรือมี variation ที่พิสูจน์แล้ว
@@ -22,7 +22,7 @@
 ## Target module graph
 
 ```text
-apps/mylist
+apps/bl1z-app
   └─ AppController / renderer
        └─ ProjectionEngine
             └─ ViewSchema + QueryEngine
@@ -31,8 +31,8 @@ apps/mylist
                            └─ filesystem adapter
 
 QueryEngine ──formula seam──> bl1z
-PropertyResolver ──value compatibility──> base-rs (เฉพาะที่ contract ต้องใช้)
-base-view ──Obsidian parser + dataset adapter (ช่วง migration)──> apps/mylist
+PropertyResolver ──value compatibility──> bl1z-base (เฉพาะที่ contract ต้องใช้)
+base-view ──Obsidian parser + dataset adapter (ช่วง migration)──> apps/bl1z-app
 ```
 
 ลูกศรแสดง dependency direction เท่านั้น. `mylist-core` ไม่เรียกกลับไปหา app และ app ไม่อ่าน filesystem หรือประเมินสูตรเอง
@@ -91,7 +91,7 @@ impl PropertyResolver {
 
 `FormulaRuntime` เป็น adapter ของ `bl1z` ที่ถูก inject เพื่อทดสอบ parity และห้ามให้ resolver รู้จัก GPUI. `select` identity ต้องเป็น option id; display metadata เป็น declaration ไม่ใช่ค่าใน Document
 
-**Seam/adapter:** formula runtime มี production adapter คือ `bl1z` และ test adapter สำหรับ deterministic parity fixtures จึงเป็น seam จริง. Base value compatibility ใช้ adapter เฉพาะเมื่อ input เดิมต้องแปลง ไม่ export `base-rs::Value` เป็น domain value หลัก
+**Seam/adapter:** formula runtime มี production adapter คือ `bl1z` และ test adapter สำหรับ deterministic parity fixtures จึงเป็น seam จริง. Base value compatibility ใช้ adapter เฉพาะเมื่อ input เดิมต้องแปลง ไม่ export `bl1z-base::Value` เป็น domain value หลัก
 
 **Deletion test:** ถ้าลบ resolver แต่ละ query/view จะต้องรู้ source ของ property, option metadata และ formula error เอง ซึ่งทำให้ semantics แตก; module นี้ควรลึกและเป็น owner เดียว
 
@@ -162,13 +162,13 @@ impl ProjectionEngine {
 
 `Projection` ไม่ประกอบด้วย GPUI/window type. Kanban เป็น board projection; card เป็น card projection; dashboard เป็น composition ของ widget projections ที่ใช้ QueryResult semantics เดียวกัน
 
-**Seam/adapter:** renderer ใน `apps/mylist` เป็น adapter ของ Projection และ tests ใช้ snapshot/struct assertions โดยไม่ต้องสร้าง display server. ยังไม่สร้าง renderer trait ใน core เพราะมี consumer จริงเพียง app เดียว
+**Seam/adapter:** renderer ใน `apps/bl1z-app` เป็น adapter ของ Projection และ tests ใช้ snapshot/struct assertions โดยไม่ต้องสร้าง display server. ยังไม่สร้าง renderer trait ใน core เพราะมี consumer จริงเพียง app เดียว
 
 **Deletion test:** ถ้าลบ ProjectionEngine app จะต้องรู้ group/order/card fallback และ dashboard widget semantics เอง; module นี้จึงรวม policy ไว้หลัง interface เล็ก
 
 ### 6. AppController/Renderer — intentionally shallow application module
 
-`apps/mylist` ไม่ต้องเป็น deep domain module. หน้าที่คือ lifecycle, input, command dispatch, GPUI rendering, theme/icon และ mapping event ไป mutation interface. มันควรมี locality ที่ app layer และไม่ควรดึง policy ของ Document/Query เข้าไปเพื่อทำให้ renderer “ฉลาด”
+`apps/bl1z-app` ไม่ต้องเป็น deep domain module. หน้าที่คือ lifecycle, input, command dispatch, GPUI rendering, theme/icon และ mapping event ไป mutation interface. มันควรมี locality ที่ app layer และไม่ควรดึง policy ของ Document/Query เข้าไปเพื่อทำให้ renderer “ฉลาด”
 
 ## Legacy module disposition
 
@@ -176,7 +176,7 @@ impl ProjectionEngine {
 |---|---|---|
 | `base-view::BaseView` ใน `lib.rs` | freeze และใช้เป็น compatibility adapter ชั่วคราว | มี filesystem + view + mutation + rendering policy ใน interface เดียว |
 | `base-view::editor::BaseView` | freeze และห้ามเพิ่ม view kind ใหม่ | มี `ViewKind`, Document และ projections ซ้ำกับอีก implementation |
-| `base-rs::formula` | คงเป็น facade ของ `bl1z` | เป็น seam ที่ได้รับการยอมรับ ไม่สร้าง evaluator ใหม่ |
+| `bl1z-base::formula` | คงเป็น facade ของ `bl1z` | เป็น seam ที่ได้รับการยอมรับ ไม่สร้าง evaluator ใหม่ |
 | ZIP `dashboard.rs` evaluator | ไม่ย้าย | เป็น legacy compatibility reference; semantics ต้องผ่าน `bl1z` |
 
 ## Phase implementation order

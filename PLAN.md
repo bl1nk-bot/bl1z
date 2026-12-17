@@ -182,7 +182,7 @@
 - [x] 16.7 ตัวอย่างปลั๊กอิน: math_extra, string_utils, obsidian_like (Python scripts)
 - [x] 16.8 ลบโค้ดซ้ำ: value_main.rs, value_pr26.rs, higher_order_original.rs, acp.yaml
 
-**Files:** `main.rs`, `plugins.rs`, `plugins_cmd.rs`, `proto/`
+**Files:** `main.rs`, `plugins.rs`, `crates/mylist-core/src/plugin_host/mod.rs`, `proto/`
 
 ---
 

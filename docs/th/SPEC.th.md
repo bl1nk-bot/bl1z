@@ -312,7 +312,7 @@ script protocol; runtime อ่าน JSON โดยตรง.
   `author`, `min_engine_version`, `runner`, `script`,
   `functions[{ name, params }]`
 - **Plugin store** (`<store>/state.json`): map plugin id → `{ enabled, path }`;
-  CLI: `bl1z plugins install|link|list|enable|disable|reload|debug|fmt|fix`;
+  CLI: `bl1z-plugins install|link|list|enable|disable|reload|debug|fmt|fix`;
   อยู่ที่ `~/.bl1z/plugins` (override ด้วย `BL1Z_PLUGINS_DIR`)
 - **Script protocol**: engine spawns `<runner> <script> <fn>`; args เป็น JSON
   array ทาง stdin, result เป็น JSON value ทาง stdout (range encode เป็น

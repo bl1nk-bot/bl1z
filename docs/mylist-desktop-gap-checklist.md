@@ -17,13 +17,13 @@
 
 ## P0 — ownership
 
-- [ ] executable อยู่ `apps/mylist` และ package/binary ชื่อ `mylist`
+- [ ] executable อยู่ `apps/bl1z-app` และ package/binary ชื่อ `mylist`
 - [ ] reusable domain/query/persistence อยู่ `crates/mylist-core`
 - [ ] ไม่มี `crates/mylist-desktop`
 - [ ] core ไม่มี gpui, eframe, window lifecycle, renderer, IME callback หรือ app asset path
 - [ ] `bl1z` เป็น owner ของ formula runtime เพียงชุดเดียว
 - [ ] ไม่คัดลอก evaluator/value/builtins ไป core หรือ app
-- [ ] `base-rs` และ `base-view` ใช้เมื่อ public contract ตรงจริงและมี caller
+- [ ] `bl1z-base` และ `base-view` ใช้เมื่อ public contract ตรงจริงและมี caller
 
 ## P1 — behavior
 

@@ -60,7 +60,7 @@ Search index เป็น cache/rebuildable และ search result เป็น
 
 ## Formula ownership
 
-Formula parsing/evaluation ต้องเรียก `bl1z` หรือ `base_rs::formula` ผ่าน seam เดียวเมื่อ parity fixtures ตรงกัน. ห้ามคัดลอก lexer/parser/evaluator จาก ZIP มาเป็น implementation ชุดที่สอง
+Formula parsing/evaluation ต้องเรียก `bl1z` หรือ `bl1z_base::formula` ผ่าน seam เดียวเมื่อ parity fixtures ตรงกัน. ห้ามคัดลอก lexer/parser/evaluator จาก ZIP มาเป็น implementation ชุดที่สอง
 
 Compatibility fixtures ต้องครอบคลุม `if`, `not`, `contains`, `hasTag`, `len`, `lower`, `upper`, `number`, `text`, `empty`, boolean groups, comparison, arithmetic และ null/missing behavior
 
