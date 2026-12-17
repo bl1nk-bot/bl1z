@@ -2,7 +2,7 @@
 name: Bug report (Markdown)
 about: รายงาน behavior ที่ผิดจาก contract สำหรับแพลตฟอร์มที่ไม่รองรับ issue form
 title: ""
-labels: [bug]
+labels: bug
 assignees: ''
 ---
 

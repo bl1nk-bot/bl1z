@@ -41,8 +41,8 @@ This project follows a code of conduct to ensure a welcoming environment for all
 
 2. **Set up development environment**:
    ```bash
-   cargo check --workspace --all-targets  # Verify all four crates compile
-   cargo test --workspace               # Run all workspace tests
+   cargo check --workspace --all-features  # Verify all workspace crates compile
+   cargo test --workspace --all-features   # Run all workspace tests
    ```
 
 ## Development Setup
@@ -108,13 +108,14 @@ git checkout -b fix/issue-number-description
 ### 4. Run Checks
 
 ```bash
-just verify
+just verify   # runs scripts/verify.sh: fmt, check, test, clippy and the GPUI render probe
 
-# Equivalent explicit workspace checks
-cargo check --workspace --all-targets
+# Equivalent explicit workspace checks (vendored gpui-platform crates are excluded from the workspace and only built through `gpui-render`)
 cargo fmt --all -- --check
+cargo check --workspace --all-features
+cargo test --workspace --all-features
 cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo test --workspace --verbose
+cargo run -p base-gpui-thumbnail --features gpui-render --example render_probe
 
 # bl1z-only examples and benchmarks
 cargo run -p bl1z --example basic

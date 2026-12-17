@@ -4,16 +4,26 @@ members = [
     "apps/mylist",
     "crates/a2ui-gpui",
     "crates/base-gpui-thumbnail",
-    "crates/gpui-platform/vendor/gpui-platform",
-    "crates/gpui-platform/vendor/gpui-linux",
-    "crates/gpui-platform/vendor/gpui-wgpu",
-    "crates/gpui-platform/vendor/gpui-windows",
     "crates/base-rs",
     "crates/base-view",
     "crates/bl1z",
     "crates/mylist-core",
 ]
+# Path dependencies inside the workspace folder are implicit members; keep the
+# vendored GPUI crates out so their own unit tests and lint expectations do not
+# join `--workspace --all-targets`.
+exclude = [
+    "crates/gpui-platform/vendor/gpui-platform",
+    "crates/gpui-platform/vendor/gpui-linux",
+    "crates/gpui-platform/vendor/gpui-wgpu",
+    "crates/gpui-platform/vendor/gpui-windows",
+]
 
+# Vendored GPUI platform/backend crates are pulled in through [patch.crates-io]
+# only, not as workspace members. This keeps plain `cargo check/test --workspace`
+# free of X11/Wayland system libraries and upstream test targets that need assets
+# we do not vendor. They are still built from this source by gpui-render.
+#
 # Linux fix: xattr 0.2.3 uses libc::ENOATTR on linux/android, which newer libc
 # (0.2.191) no longer defines (Linux uses ENODATA). Patch a vendored copy so
 # gpui's zed-async-tar -> xattr dependency compiles on Linux.

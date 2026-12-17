@@ -2,7 +2,7 @@
 name: Feature request (Markdown)
 about: เสนอ feature หรือ engineering change สำหรับแพลตฟอร์มที่ไม่รองรับ issue form
 title: ""
-labels: [enhancement]
+labels: enhancement
 assignees: ''
 ---
 
