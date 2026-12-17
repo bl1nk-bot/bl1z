@@ -424,17 +424,17 @@ impl EditorView {
         let query = self.search_input.read(cx).value().to_string();
         self.search_results.clear();
 
-        if !query.trim().is_empty() {
-            if let Some(root) = self.settings.workspace.root.clone() {
-                let store = DocumentStore::new(root);
-                if let Ok(dataset) = store.list(&SourceSpec::Vault) {
-                    for hit in mylist_core::search(&dataset, &query, 20) {
-                        self.search_results.push(SearchRow {
-                            path: hit.document.path.clone(),
-                            filename: hit.document.filename.clone(),
-                            snippet: hit.snippet,
-                        });
-                    }
+        if !query.trim().is_empty()
+            && let Some(root) = self.settings.workspace.root.clone()
+        {
+            let store = DocumentStore::new(root);
+            if let Ok(dataset) = store.list(&SourceSpec::Vault) {
+                for hit in mylist_core::search(&dataset, &query, 20) {
+                    self.search_results.push(SearchRow {
+                        path: hit.document.path.clone(),
+                        filename: hit.document.filename.clone(),
+                        snippet: hit.snippet,
+                    });
                 }
             }
         }
