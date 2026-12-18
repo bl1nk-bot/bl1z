@@ -1,51 +1,12 @@
 {
+  "$schema": "https://zed.dev/schema/themes/v0.2.0.json",
   "name": "Spaceduck",
   "author": "Guillermo Rodriguez",
-  "url": "https://github.com/pineapplegiant/spaceduck",
-  "$schema": "https://github.com/longbridge/gpui-kit/raw/refs/heads/main/.theme-schema.json",
   "themes": [
     {
       "name": "Spaceduck",
-      "mode": "dark",
-      "colors": {
-        "accent.background": "#212440",
-        "accent.foreground": "#a3a49d",
-        "background": "#0F111B",
-        "border": "#272C42",
-        "foreground": "#a3a49d",
-        "input.border": "#272C42",
-        "link.active.foreground": "#089CC5",
-        "link.foreground": "#089CC5",
-        "link.hover.foreground": "#089CC5",
-        "list.active.background": "#089CC511",
-        "list.active.border": "#089CC5",
-        "list.even.background": "#161928",
-        "muted.background": "#272C4255",
-        "muted.foreground": "#4b6479",
-        "panel.background": "#003a5b",
-        "popover.background": "#0F111B",
-        "popover.foreground": "#a3a49d",
-        "primary.background": "#089CC5",
-        "primary.foreground": "#ecf0c1",
-        "scrollbar.background": "#003a5b00",
-        "scrollbar.thumb.background": "#24303a",
-        "secondary.background": "#242547",
-        "secondary.active.background": "#292b51",
-        "secondary.foreground": "#a3a49d",
-        "secondary.hover.background": "#242547",
-        "tab.active.background": "#0F111B",
-        "tab.foreground": "#838182",
-        "title_bar.background": "#141724",
-        "title_bar.border": "#272C42",
-        "base.red": "#e33400",
-        "base.green": "#5ccc96",
-        "base.blue": "#00a3cc",
-        "base.cyan": "#089CC5",
-        "base.magenta": "#C86D8C",
-        "base.magenta.light": "#C86D8C33",
-        "base.yellow": "#b89c00"
-      },
-      "highlight": {
+      "appearance": "dark",
+      "style": {
         "editor.foreground": "#ecf0c1",
         "editor.background": "#0F111B",
         "editor.active_line.background": "#1c1d39",
@@ -141,7 +102,29 @@
           "variable.special": {
             "color": "#C86D8C"
           }
-        }
+        },
+        "background": "#0F111B",
+        "text": "#a3a49d",
+        "border": "#272C42",
+        "element.hover": "#212440",
+        "surface.background": "#272C4255",
+        "text.muted": "#4b6479",
+        "panel.background": "#003a5b",
+        "elevated_surface.background": "#0F111B",
+        "text.accent": "#089CC5",
+        "element.background": "#242547",
+        "element.active": "#292b51",
+        "element.selected": "#089CC511",
+        "tab.active_background": "#0F111B",
+        "title_bar.background": "#141724",
+        "scrollbar.track.background": "#003a5b00",
+        "scrollbar.thumb.background": "#24303a",
+        "terminal.ansi.red": "#e33400",
+        "terminal.ansi.green": "#5ccc96",
+        "terminal.ansi.blue": "#00a3cc",
+        "terminal.ansi.yellow": "#b89c00",
+        "terminal.ansi.magenta": "#C86D8C",
+        "terminal.ansi.cyan": "#089CC5"
       }
     }
   ]
