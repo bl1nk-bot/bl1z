@@ -129,7 +129,7 @@
         "terminal.ansi.yellow": "#948000",
         "terminal.ansi.magenta": "#5f1c51",
         "terminal.ansi.cyan": "#005a5f",
-        "terminal.ansi.bright_magenta": "#5f1c5111"
+        "terminal.ansi.bright_magenta": "#5f1c51"
       }
     },
     {

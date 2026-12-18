@@ -247,6 +247,7 @@
         "title_bar.background": "#171717",
         "scrollbar.track.background": "#13131300",
         "scrollbar.thumb.background": "#9F9F9F",
+        "error": "#E44A4F",
         "link_text.hover": "#419CFF",
         "border.selected": "#077CFD",
         "terminal.ansi.red": "#FF5257",
