@@ -34,40 +34,47 @@ pub fn themes_dir() -> PathBuf {
     Settings::config_dir().join("themes")
 }
 
-/// ชื่อธีมทั้งหมดที่ฝังมา (เรียงตัวอักษร) สำหรับ picker
-pub fn names() -> Vec<String> {
-    let mut out = Vec::new();
-    for file in ThemeAssets::iter() {
-        let Some(asset) = ThemeAssets::get(file.as_ref()) else {
-            continue;
-        };
-        let Ok(set) = serde_json::from_slice::<ThemeSet>(&asset.data) else {
-            continue;
-        };
-        out.extend(set.themes.into_iter().map(|theme| theme.name.to_string()));
+/// แปลง bytes เป็น ThemeSet — รับทั้งรูปแบบของแอปและรูปแบบ Zed
+fn parse_set(bytes: &[u8]) -> Option<ThemeSet> {
+    let mut value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    if mylist_core::zed_theme::is_zed(&value) {
+        value = mylist_core::zed_theme::convert(&value);
     }
+    serde_json::from_value(value).ok()
+}
+
+/// ธีมที่ฝังมาก่อน แล้วตามด้วยไฟล์ในโฟลเดอร์ผู้ใช้ (ธีม Zed วางทิ้งไว้ได้เลย)
+fn all_sets() -> Vec<ThemeSet> {
+    let embedded = ThemeAssets::iter()
+        .filter_map(|file| ThemeAssets::get(file.as_ref()))
+        .filter_map(|asset| parse_set(&asset.data));
+    let user = std::fs::read_dir(themes_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+        .filter_map(|e| std::fs::read(e.path()).ok())
+        .filter_map(|bytes| parse_set(&bytes));
+    embedded.chain(user).collect()
+}
+
+/// ชื่อธีมทั้งหมด (เรียงตัวอักษร) สำหรับ picker
+pub fn names() -> Vec<String> {
+    let mut out: Vec<String> = all_sets()
+        .into_iter()
+        .flat_map(|set| set.themes.into_iter().map(|t| t.name.to_string()))
+        .collect();
     out.sort();
     out.dedup();
     out
 }
 
 fn config_for(name: &str) -> Option<Rc<ThemeConfig>> {
-    for file in ThemeAssets::iter() {
-        let Some(asset) = ThemeAssets::get(file.as_ref()) else {
-            continue;
-        };
-        let Ok(set) = serde_json::from_slice::<ThemeSet>(&asset.data) else {
-            continue;
-        };
-        if let Some(theme) = set
-            .themes
-            .into_iter()
-            .find(|theme| theme.name.to_string().eq_ignore_ascii_case(name))
-        {
-            return Some(Rc::new(theme));
-        }
-    }
-    None
+    all_sets()
+        .into_iter()
+        .flat_map(|set| set.themes)
+        .find(|theme| theme.name.to_string().eq_ignore_ascii_case(name))
+        .map(Rc::new)
 }
 
 fn materialize(dir: &PathBuf) {
@@ -127,4 +134,20 @@ pub fn apply_named(cx: &mut App, name: &str, dark: bool) {
         }
     }
     Theme::change(mode, None, cx);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_set;
+
+    // ธีม Zed ต้องแปลงแล้วโหลดเป็น ThemeSet ของไลบรารี UI ได้จริง
+    #[test]
+    fn zed_theme_loads_as_theme_set() {
+        let zed = br##"{"name":"T","author":"a","themes":[{"name":"T Dark","appearance":"dark",
+            "style":{"background":"#111111ff","editor.background":"#222222ff","text":"#eeeeeeff",
+            "players":[{"cursor":"#ff0000ff","selection":"#ff000033"}],
+            "syntax":{"comment":{"color":"#888888ff"}}}}]}"##;
+        let set = parse_set(zed).expect("ต้องโหลดได้");
+        assert_eq!(set.themes[0].name.to_string(), "T Dark");
+    }
 }

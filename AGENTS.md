@@ -13,9 +13,9 @@
 - core crates ห้ามมี GPUI / window / renderer; GUI อยู่ที่ `apps/mylist` และปิดหลัง feature `desktop`
 - search เป็น Query capability ตาม ADR-0001 ไม่ใช่ semantics แยก
 - local-first: แอปห้ามพึ่ง cloud service (เช่น mgrep); ใช้ capability ใน repo
+- ธีมใช้ชื่อคีย์และไฟล์ตามรูปแบบ Zed (schema v0.2.0) เพื่อให้ผู้ใช้ Zed/VSCode ใช้ธีมของตนได้เลย; ตัวแปลงอยู่ที่ `mylist-core::zed_theme`
 
 ## งาน
-- commit local ก่อน; push หรือ trigger CI เมื่อได้รับอนุญาต (CI แพง)
 - ก่อนบอกว่าเสร็จ ให้รัน: `cargo check -p mylist`, `cargo check -p mylist --features desktop`,
   `cargo check --tests -p mylist --features desktop`, `cargo test -p mylist-core`
 - ติดตั้ง/ตรวจ system deps ของ GPUI: `scripts/setup-gpui-env.sh --check` หรือ `--install`;

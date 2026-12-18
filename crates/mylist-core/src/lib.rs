@@ -10,6 +10,7 @@ pub mod markers;
 mod migration;
 pub mod search;
 pub mod symbols;
+pub mod zed_theme;
 
 pub use complete::{CompletionEngine, Symbol, SymbolKind};
 pub use document_store::{
