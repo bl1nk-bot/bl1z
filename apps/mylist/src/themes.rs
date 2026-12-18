@@ -43,8 +43,8 @@ fn parse_set(bytes: &[u8]) -> Option<ThemeSet> {
     serde_json::from_value(value).ok()
 }
 
-/// ธีมที่ฝังมาก่อน แล้วตามด้วยไฟล์ในโฟลเดอร์ผู้ใช้ (ธีม Zed วางทิ้งไว้ได้เลย)
-fn all_sets() -> Vec<ThemeSet> {
+/// ธีมที่ฝังมาก่อน แล้วตามด้วยไฟล์ที่ผู้ใช้เพิ่มเอง (ข้ามสำเนาของธีมที่ฝังมา)
+fn load_sets() -> Vec<ThemeSet> {
     let embedded = ThemeAssets::iter()
         .filter_map(|file| ThemeAssets::get(file.as_ref()))
         .filter_map(|asset| parse_set(&asset.data));
@@ -53,28 +53,47 @@ fn all_sets() -> Vec<ThemeSet> {
         .flatten()
         .flatten()
         .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
-        .filter_map(|e| std::fs::read(e.path()).ok())
-        .filter_map(|bytes| parse_set(&bytes));
+        .filter(|e| ThemeAssets::get(&e.file_name().to_string_lossy()).is_none())
+        .filter_map(|e| {
+            let parsed = std::fs::read(e.path()).ok().and_then(|b| parse_set(&b));
+            if parsed.is_none() {
+                eprintln!("อ่านธีมไม่ได้: {}", e.path().display());
+            }
+            parsed
+        });
     embedded.chain(user).collect()
+}
+
+thread_local! {
+    // โหลดครั้งเดียวต่อการรันแอป — names() ถูกเรียกทุกการ render
+    // shortcut: ธีมที่ผู้ใช้เพิ่มระหว่างรันต้อง restart แอปถึงจะเห็น
+    static SETS: std::cell::OnceCell<Vec<ThemeSet>> = const { std::cell::OnceCell::new() };
+}
+
+fn with_sets<R>(f: impl FnOnce(&[ThemeSet]) -> R) -> R {
+    SETS.with(|cell| f(cell.get_or_init(load_sets)))
 }
 
 /// ชื่อธีมทั้งหมด (เรียงตัวอักษร) สำหรับ picker
 pub fn names() -> Vec<String> {
-    let mut out: Vec<String> = all_sets()
-        .into_iter()
-        .flat_map(|set| set.themes.into_iter().map(|t| t.name.to_string()))
-        .collect();
+    let mut out: Vec<String> = with_sets(|sets| {
+        sets.iter()
+            .flat_map(|set| set.themes.iter().map(|t| t.name.to_string()))
+            .collect()
+    });
     out.sort();
     out.dedup();
     out
 }
 
 fn config_for(name: &str) -> Option<Rc<ThemeConfig>> {
-    all_sets()
-        .into_iter()
-        .flat_map(|set| set.themes)
-        .find(|theme| theme.name.to_string().eq_ignore_ascii_case(name))
-        .map(Rc::new)
+    with_sets(|sets| {
+        sets.iter()
+            .flat_map(|set| set.themes.iter())
+            .find(|theme| theme.name.to_string().eq_ignore_ascii_case(name))
+            .cloned()
+            .map(Rc::new)
+    })
 }
 
 fn materialize(dir: &PathBuf) {

@@ -1,6 +1,6 @@
 //! แปลงธีมรูปแบบ Zed (schema v0.2.0) เป็นรูปแบบ ThemeSet ที่แอปใช้
 //!
-//! ผู้ใช้ Zed/Delta/VSCode เอาไฟล์ธีมมาวางได้เลยโดยไม่ต้องแก้ชื่อคีย์
+//! ผู้ใช้ Zed เอาไฟล์ธีมมาวางได้เลยโดยไม่ต้องแก้ชื่อคีย์ (ธีม VSCode ยังไม่รองรับ)
 //! ฟังก์ชันที่นี่เป็น JSON → JSON ล้วน ไม่แตะ GPUI (ตามกติกา core crate)
 //! สีที่ Zed ไม่มีให้ จะถูกข้าม — ไลบรารี UI คำนวณค่าตั้งต้นให้เอง
 
@@ -121,6 +121,12 @@ fn convert_theme(theme: &Value) -> Value {
             colors.insert((*target).into(), json!(color));
         }
     }
+    // Zed ไม่มีคีย์ accent เดี่ยว มีแต่ `accents` (อาร์เรย์) — ใช้สีแรกเป็น primary ถ้ายังไม่มี
+    if !colors.contains_key("primary.background") {
+        if let Some(color) = style.get("accents").and_then(|a| a.get(0)).and_then(Value::as_str) {
+            colors.insert("primary.background".into(), json!(color));
+        }
+    }
     // เคอร์เซอร์/สีเลือกข้อความ มาจากผู้เล่นคนแรก
     if let Some(player) = style.get("players").and_then(|p| p.get(0)) {
         for (target, field) in [("caret", "cursor"), ("selection.background", "selection")] {
@@ -181,6 +187,13 @@ mod tests {
         assert_eq!(colors["caret"], "#ff0000ff");
         assert_eq!(colors["selection.background"], "#ff000033");
         assert_eq!(out["themes"][0]["mode"], "dark");
+    }
+
+    #[test]
+    fn primary_falls_back_to_first_accent() {
+        let mut z = sample();
+        z["themes"][0]["style"]["accents"] = json!(["#00ff00ff", "#0000ffff"]);
+        assert_eq!(convert(&z)["themes"][0]["colors"]["primary.background"], "#00ff00ff");
     }
 
     #[test]
