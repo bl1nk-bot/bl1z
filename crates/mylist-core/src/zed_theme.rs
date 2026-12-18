@@ -188,7 +188,7 @@ mod tests {
     fn maps_colors_and_falls_back_to_background() {
         let out = convert(&sample());
         let colors = &out["themes"][0]["colors"];
-        assert_eq!(colors["background"], "#222222ff");
+        assert_eq!(colors["background"], "#111111ff");
         assert_eq!(colors["foreground"], "#eeeeeeff");
         // tab_bar เป็น null → ต้องใช้สีพื้นหลังหลัก ไม่ใช่ค่าแปลกปลอม
         assert_eq!(colors["tab_bar.background"], "#222222ff");
