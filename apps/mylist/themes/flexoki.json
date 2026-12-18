@@ -125,7 +125,7 @@
             "color": "#205EA6"
           }
         },
-        "background": "#F2F0E5",
+        "background": "#FFFCF0",
         "text": "#100F0F",
         "border": "#E6E4D9",
         "border.focused": "#D0A215",
@@ -143,6 +143,8 @@
         "scrollbar.track.background": "#FAFAFA00",
         "scrollbar.thumb.background": "#E6E4D9",
         "scrollbar.thumb.hover_background": "#DAD8CE",
+        "border.selected": "#D0A215",
+        "border.variant": "#DAD8CE",
         "terminal.ansi.red": "#D14D41",
         "terminal.ansi.green": "#879A39",
         "terminal.ansi.blue": "#4385BE",
@@ -244,7 +246,7 @@
             "color": "#4385BE"
           }
         },
-        "background": "#1C1B1A99",
+        "background": "#100F0F",
         "text": "#CECDC3",
         "border": "#282726",
         "border.focused": "#AD8301",
@@ -264,13 +266,19 @@
         "scrollbar.track.background": "#100F0F00",
         "scrollbar.thumb.background": "#282726",
         "scrollbar.thumb.hover_background": "#343331",
-        "info": "#205EA6",
+        "border.selected": "#AD8301",
         "terminal.ansi.red": "#AF3029",
         "terminal.ansi.green": "#66800B",
         "terminal.ansi.blue": "#205EA6",
         "terminal.ansi.yellow": "#AD8301",
         "terminal.ansi.magenta": "#A02F6F",
         "terminal.ansi.cyan": "#24837B",
+        "terminal.ansi.bright_red": "#D14D41",
+        "terminal.ansi.bright_green": "#879A39",
+        "terminal.ansi.bright_blue": "#4385BE",
+        "terminal.ansi.bright_yellow": "#D0A215",
+        "terminal.ansi.bright_magenta": "#CE5D97",
+        "terminal.ansi.bright_cyan": "#3AA99F",
         "players": [
           {
             "selection": "#D0A2154D"

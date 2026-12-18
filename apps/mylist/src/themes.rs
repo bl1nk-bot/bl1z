@@ -36,14 +36,17 @@ fn parse_set(bytes: &[u8]) -> Option<ThemeSet> {
     serde_json::from_value(mylist_core::zed_theme::convert(&value)).ok()
 }
 
-/// ชื่อไฟล์ .json ในโฟลเดอร์ธีมของผู้ใช้ (เรียงแล้ว)
-fn user_files() -> Vec<String> {
-    let mut files: Vec<String> = std::fs::read_dir(themes_dir())
+/// ไฟล์ .json ในโฟลเดอร์ธีม (ชื่อ + เวลาแก้ไข เรียงแล้ว) — ใช้ดูว่าผู้ใช้เพิ่ม/ลบ/แก้ไฟล์ไหม
+fn snapshot(dir: &std::path::Path) -> Vec<(String, Option<std::time::SystemTime>)> {
+    let mut files: Vec<_> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
         .flatten()
         .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
-        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .map(|e| {
+            let modified = e.metadata().and_then(|m| m.modified()).ok();
+            (e.file_name().to_string_lossy().into_owned(), modified)
+        })
         .collect();
     files.sort();
     files
@@ -52,7 +55,7 @@ fn user_files() -> Vec<String> {
 struct Loaded {
     sets: Vec<ThemeSet>,
     /// ไฟล์ของผู้ใช้ที่เห็นตอนโหลด — เทียบกับตอนนี้เพื่อรู้ว่าต้องรีสตาร์ทไหม
-    seen: Vec<String>,
+    seen: Vec<(String, Option<std::time::SystemTime>)>,
 }
 
 /// ธีมที่ฝังมาก่อน แล้วตามด้วยไฟล์ที่ผู้ใช้วางเอง
@@ -61,8 +64,8 @@ fn load() -> Loaded {
         .filter_map(|file| ThemeAssets::get(file.as_ref()))
         .filter_map(|asset| parse_set(&asset.data))
         .collect();
-    let seen = user_files();
-    for name in &seen {
+    let seen = snapshot(&themes_dir());
+    for (name, _) in &seen {
         let path = themes_dir().join(name);
         match std::fs::read(&path).ok().and_then(|b| parse_set(&b)) {
             Some(set) => sets.push(set),
@@ -81,9 +84,9 @@ fn with_sets<R>(f: impl FnOnce(&[ThemeSet]) -> R) -> R {
     LOADED.with(|cell| f(&cell.get_or_init(load).sets))
 }
 
-/// ผู้ใช้เพิ่ม/ลบไฟล์ธีมหลังแอปเปิดไหม — ถ้าใช่ต้องรีสตาร์ทถึงจะเห็น
+/// ผู้ใช้เพิ่ม/ลบ/แก้ไฟล์ธีมหลังแอปเปิดไหม — ถ้าใช่ต้องรีสตาร์ทถึงจะเห็น
 pub fn needs_restart() -> bool {
-    LOADED.with(|cell| cell.get_or_init(load).seen != user_files())
+    LOADED.with(|cell| cell.get_or_init(load).seen != snapshot(&themes_dir()))
 }
 
 /// เปิดแอปตัวใหม่แล้วปิดตัวนี้ (ปุ่ม "Restart to load themes")
@@ -160,7 +163,7 @@ pub fn apply_named(cx: &mut App, name: &str, dark: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_set, ThemeAssets};
+    use super::{parse_set, snapshot, ThemeAssets};
 
     // ธีมที่ฝังมาทุกไฟล์ต้องเป็น Zed และโหลดเป็น ThemeSet ได้จริง
     #[test]
@@ -180,5 +183,28 @@ mod tests {
     fn non_zed_file_is_rejected() {
         let native = br#"{"name":"T","themes":[{"name":"T","mode":"dark","colors":{}}]}"#;
         assert!(parse_set(native).is_none());
+    }
+
+    // snapshot ต้องเปลี่ยนเมื่อไฟล์ถูกเพิ่ม แก้ หรือลบ (ใช้ตัดสินว่าต้องโชว์ปุ่มรีสตาร์ท)
+    #[test]
+    fn snapshot_changes_on_add_edit_remove() {
+        let dir = std::env::temp_dir().join(format!("mylist-themes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let before = snapshot(&dir);
+
+        let file = dir.join("a.json");
+        std::fs::write(&file, "{}").unwrap();
+        let added = snapshot(&dir);
+        assert_ne!(before, added);
+
+        // แก้ไฟล์เดิม: ตั้งเวลาแก้ไขให้ต่างแน่ ๆ (ไม่พึ่งความละเอียดนาฬิกา)
+        let f = std::fs::File::options().write(true).open(&file).unwrap();
+        f.set_modified(std::time::SystemTime::UNIX_EPOCH).unwrap();
+        assert_ne!(added, snapshot(&dir));
+
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(before, snapshot(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

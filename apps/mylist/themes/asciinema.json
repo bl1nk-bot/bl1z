@@ -112,6 +112,8 @@
         "title_bar.background": "#181919",
         "scrollbar.track.background": "#12131400",
         "scrollbar.thumb.background": "#2a2a2a",
+        "border.selected": "#cccccc",
+        "border.variant": "#303030",
         "terminal.ansi.red": "#dd3c69",
         "terminal.ansi.green": "#4ebf22",
         "terminal.ansi.blue": "#26b0d7",

@@ -103,7 +103,7 @@
             "color": "#5F1C51"
           }
         },
-        "background": "#e8e8e8",
+        "background": "#E4E4E4",
         "text": "#1c1c1c",
         "border": "#CACACA",
         "element.hover": "#c8ced1",
@@ -121,12 +121,15 @@
         "status_bar.background": "#DADADA",
         "scrollbar.track.background": "#E0E0E000",
         "scrollbar.thumb.background": "#8f8f8f",
+        "border.selected": "#79792C",
+        "border.variant": "#B3B3B3",
         "terminal.ansi.red": "#5F0000",
         "terminal.ansi.green": "#005F00",
         "terminal.ansi.blue": "#00195f",
         "terminal.ansi.yellow": "#948000",
         "terminal.ansi.magenta": "#5f1c51",
-        "terminal.ansi.cyan": "#005a5f"
+        "terminal.ansi.cyan": "#005a5f",
+        "terminal.ansi.bright_magenta": "#5f1c5111"
       }
     },
     {
@@ -231,7 +234,7 @@
             "color": "#E19773"
           }
         },
-        "background": "#242627",
+        "background": "#1D1F21",
         "text": "#e8e8e8",
         "border": "#34373c",
         "element.hover": "#31393a",
@@ -249,12 +252,20 @@
         "title_bar.background": "#242629",
         "scrollbar.track.background": "#1D1F2100",
         "scrollbar.thumb.background": "#5f5f5f",
+        "border.selected": "#15678a",
+        "border.variant": "#34373c",
         "terminal.ansi.red": "#8a1515",
         "terminal.ansi.green": "#7c8a15",
         "terminal.ansi.blue": "#15678a",
         "terminal.ansi.yellow": "#8a7c15",
         "terminal.ansi.magenta": "#8a1567",
-        "terminal.ansi.cyan": "#15678a"
+        "terminal.ansi.cyan": "#15678a",
+        "terminal.ansi.bright_red": "#ff5f5f",
+        "terminal.ansi.bright_green": "#b3bf5a",
+        "terminal.ansi.bright_blue": "#6e90b0",
+        "terminal.ansi.bright_yellow": "#e4b55e",
+        "terminal.ansi.bright_magenta": "#B294BB",
+        "terminal.ansi.bright_cyan": "#7fbfb4"
       }
     }
   ]

@@ -112,12 +112,15 @@
         "title_bar.background": "#262626",
         "scrollbar.track.background": "#28282800",
         "scrollbar.thumb.background": "#504945",
+        "border.selected": "#9E9E9E",
+        "border.variant": "#3a3a3a",
         "terminal.ansi.red": "#8b5f61",
         "terminal.ansi.green": "#7a875f",
         "terminal.ansi.blue": "#87afaf",
         "terminal.ansi.yellow": "#9d906c",
         "terminal.ansi.magenta": "#af8787",
-        "terminal.ansi.cyan": "#878787"
+        "terminal.ansi.cyan": "#878787",
+        "terminal.ansi.bright_magenta": "#af878788"
       }
     }
   ]

@@ -123,12 +123,15 @@
         "status_bar.background": "#dfdfdf",
         "scrollbar.track.background": "#fafafa00",
         "scrollbar.thumb.background": "#c0c0c0",
+        "border.selected": "#5A6599",
+        "border.variant": "#CACACA",
         "terminal.ansi.red": "#C95954",
         "terminal.ansi.green": "#828040",
         "terminal.ansi.blue": "#a8a1be",
         "terminal.ansi.yellow": "#c98f54",
         "terminal.ansi.magenta": "#b39fb0",
-        "terminal.ansi.cyan": "#54c981"
+        "terminal.ansi.cyan": "#54c981",
+        "terminal.ansi.bright_magenta": "#9C699588"
       }
     },
     {
@@ -276,12 +279,15 @@
         "title_bar.background": "#171717",
         "scrollbar.track.background": "#282c3400",
         "scrollbar.thumb.background": "#444444",
+        "border.selected": "#5A6599",
+        "border.variant": "#444444",
         "terminal.ansi.red": "#C95954",
         "terminal.ansi.green": "#828040",
         "terminal.ansi.blue": "#5481c9",
         "terminal.ansi.yellow": "#c98d54",
         "terminal.ansi.magenta": "#9C6995",
-        "terminal.ansi.cyan": "#54c9bd"
+        "terminal.ansi.cyan": "#54c9bd",
+        "terminal.ansi.bright_magenta": "#9C699577"
       }
     }
   ]

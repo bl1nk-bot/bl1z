@@ -104,13 +104,19 @@
         "title_bar.background": "#0e0e0e",
         "scrollbar.track.background": "#1e1e1e00",
         "scrollbar.thumb.background": "#3e3e3e",
-        "error": "#593002",
+        "border.selected": "#720202",
         "terminal.ansi.red": "#723202",
         "terminal.ansi.green": "#027225",
         "terminal.ansi.blue": "#022d72",
         "terminal.ansi.yellow": "#726302",
         "terminal.ansi.magenta": "#3a286c",
-        "terminal.ansi.cyan": "#027272"
+        "terminal.ansi.cyan": "#027272",
+        "terminal.ansi.bright_red": "#c97636",
+        "terminal.ansi.bright_green": "#39c936",
+        "terminal.ansi.bright_blue": "#0551cb",
+        "terminal.ansi.bright_yellow": "#c9b536",
+        "terminal.ansi.bright_magenta": "#58197a",
+        "terminal.ansi.bright_cyan": "#36c9c9"
       }
     }
   ]

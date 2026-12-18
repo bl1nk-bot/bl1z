@@ -8,7 +8,7 @@ use serde_json::{json, Map, Value};
 
 /// คีย์สีของแอป ← คีย์ของ Zed (ลองตามลำดับ ตัวแรกที่มีค่าชนะ)
 const COLOR_MAP: &[(&str, &[&str])] = &[
-    ("background", &["editor.background", "background"]),
+    ("background", &["background", "editor.background"]),
     ("foreground", &["text", "editor.foreground"]),
     ("border", &["border"]),
     ("ring", &["border.focused", "border"]),
@@ -54,13 +54,21 @@ const COLOR_MAP: &[(&str, &[&str])] = &[
     ("success.background", &["success"]),
     ("warning.background", &["warning"]),
     ("info.background", &["info"]),
-    ("link", &["text.accent"]),
+    ("link", &["link_text.hover", "text.accent"]),
+    ("list.active.border", &["border.selected"]),
+    ("title_bar.border", &["border.variant"]),
     ("base.red", &["terminal.ansi.red"]),
     ("base.green", &["terminal.ansi.green"]),
     ("base.blue", &["terminal.ansi.blue"]),
     ("base.yellow", &["terminal.ansi.yellow"]),
     ("base.magenta", &["terminal.ansi.magenta"]),
     ("base.cyan", &["terminal.ansi.cyan"]),
+    ("base.red.light", &["terminal.ansi.bright_red"]),
+    ("base.green.light", &["terminal.ansi.bright_green"]),
+    ("base.blue.light", &["terminal.ansi.bright_blue"]),
+    ("base.yellow.light", &["terminal.ansi.bright_yellow"]),
+    ("base.magenta.light", &["terminal.ansi.bright_magenta"]),
+    ("base.cyan.light", &["terminal.ansi.bright_cyan"]),
 ];
 
 /// คีย์ของ Zed ที่ส่งผ่านไปส่วน highlight (editor/สถานะ git/syntax) ตรง ๆ
@@ -187,6 +195,22 @@ mod tests {
         assert_eq!(colors["caret"], "#ff0000ff");
         assert_eq!(colors["selection.background"], "#ff000033");
         assert_eq!(out["themes"][0]["mode"], "dark");
+    }
+
+    // `background` (พื้นหลังแอป) ต้องชนะ `editor.background` และสี bright/link แยกจาก primary
+    #[test]
+    fn app_background_beats_editor_and_keeps_bright_and_link() {
+        let mut z = sample();
+        let style = &mut z["themes"][0]["style"];
+        style["background"] = json!("#333333ff");
+        style["terminal.ansi.bright_red"] = json!("#ff5555ff");
+        style["text.accent"] = json!("#00ff00ff");
+        style["link_text.hover"] = json!("#0000ffff");
+        let colors = &convert(&z)["themes"][0]["colors"];
+        assert_eq!(colors["background"], "#333333ff");
+        assert_eq!(colors["base.red.light"], "#ff5555ff");
+        assert_eq!(colors["primary.background"], "#00ff00ff");
+        assert_eq!(colors["link"], "#0000ffff");
     }
 
     #[test]

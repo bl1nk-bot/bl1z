@@ -93,7 +93,7 @@
             "color": "#E19773"
           }
         },
-        "background": "#1E1E1E",
+        "background": "#141414",
         "text": "#dcdcdc",
         "border": "#343434",
         "element.hover": "#2b2b2b",
@@ -109,12 +109,20 @@
         "title_bar.background": "#1e1e1e",
         "scrollbar.track.background": "#1e1e1e00",
         "scrollbar.thumb.background": "#3e3e3e",
+        "border.selected": "#CDA86988",
+        "border.variant": "#343434",
         "terminal.ansi.red": "#c06d44",
         "terminal.ansi.green": "#afb97a",
         "terminal.ansi.blue": "#44474a",
         "terminal.ansi.yellow": "#c2a86c",
         "terminal.ansi.magenta": "#b4be7c",
-        "terminal.ansi.cyan": "#778385"
+        "terminal.ansi.cyan": "#778385",
+        "terminal.ansi.bright_red": "#de7c4c",
+        "terminal.ansi.bright_green": "#ccd88c",
+        "terminal.ansi.bright_blue": "#5a5e62",
+        "terminal.ansi.bright_yellow": "#e2c47e",
+        "terminal.ansi.bright_magenta": "#d0dc8e99",
+        "terminal.ansi.bright_cyan": "#8a989b"
       }
     }
   ]

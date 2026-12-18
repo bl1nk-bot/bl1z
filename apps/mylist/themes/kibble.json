@@ -120,12 +120,19 @@
         "title_bar.background": "#161712",
         "scrollbar.track.background": "#003a5b00",
         "scrollbar.thumb.background": "#726E69",
+        "border.selected": "#2BCF13",
         "terminal.ansi.red": "#C70231",
         "terminal.ansi.green": "#2BCF13",
         "terminal.ansi.blue": "#3449d1",
         "terminal.ansi.yellow": "#c7a302",
         "terminal.ansi.magenta": "#8400ff",
         "terminal.ansi.cyan": "#0798ab",
+        "terminal.ansi.bright_red": "#e07b5c",
+        "terminal.ansi.bright_green": "#6ce05c",
+        "terminal.ansi.bright_blue": "#5c6ee0",
+        "terminal.ansi.bright_yellow": "#e0c85c",
+        "terminal.ansi.bright_magenta": "#C495F0",
+        "terminal.ansi.bright_cyan": "#5cd1e0",
         "players": [
           {
             "selection": "#9ba7874d"

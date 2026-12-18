@@ -93,7 +93,7 @@
             "color": "#E19773"
           }
         },
-        "background": "#101010",
+        "background": "#151515",
         "text": "#E8E8D3",
         "border": "#2e2e2e",
         "element.hover": "#292929",
@@ -111,12 +111,20 @@
         "title_bar.background": "#101010",
         "scrollbar.track.background": "#26262600",
         "scrollbar.thumb.background": "#6e6e6e",
+        "border.selected": "#97bedc",
+        "border.variant": "#2e2e2e",
         "terminal.ansi.red": "#e27373",
         "terminal.ansi.green": "#94b979",
         "terminal.ansi.blue": "#97bedc",
         "terminal.ansi.yellow": "#ffba7b",
         "terminal.ansi.magenta": "#B294BB",
-        "terminal.ansi.cyan": "#00988e"
+        "terminal.ansi.cyan": "#00988e",
+        "terminal.ansi.bright_red": "#ffa1a1",
+        "terminal.ansi.bright_green": "#bddeab",
+        "terminal.ansi.bright_blue": "#b1d8f6",
+        "terminal.ansi.bright_yellow": "#ffdca0",
+        "terminal.ansi.bright_magenta": "#fbdaff",
+        "terminal.ansi.bright_cyan": "#1ab2a8"
       }
     }
   ]
