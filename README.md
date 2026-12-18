@@ -33,7 +33,7 @@ flowchart TD
 
 ## ติดตั้งและใช้งาน
 
-ต้องใช้ Rust ตาม `rust-toolchain.toml` (ปัจจุบันระบุ Rust 1.90 ขึ้นไปสำหรับ package ที่กำหนด `rust-version`)
+ต้องใช้ Rust ตาม `rust-toolchain.toml` (ปัจจุบันระบุ Rust 1.90 ขึ้นไปสำหรับ package ที่กำหนด `rust-version`); ส่วน GUI (`--features desktop`) ใช้ GPUI 0.3 ซึ่งต้องการ Rust 1.100 ขึ้นไป)
 
 ```bash
 # ตรวจสอบ workspace แบบไม่เปิด GUI หนัก
