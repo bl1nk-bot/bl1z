@@ -5,7 +5,7 @@ Integration crate สำหรับรวม Obsidian Base linked-data กั�
 หน้าที่ของ crate นี้มีสองชั้น:
 
 - `resolve_view` ใช้ `base-view::BaseFile` และ `base-view::Vault` เพื่อ resolve ไฟล์จริงจาก relative paths, ใช้ Base/view filters, `views[].order`, `sort` และ `limit` แล้วสร้าง `RenderPlan` แบบ deterministic
-- feature `gpui-render` ใช้ `HeadlessAppContext` กับ platform/WGPU source ที่ vendored ใน repository เพื่อ render `RenderPlan` เป็น `image::RgbaImage`
+- feature `gpui-render` ใช้ `HeadlessAppContext` กับ `gpui_platform` / `gpui_renderer_wgpu` 0.3.0 จาก crates.io เพื่อ render `RenderPlan` เป็น `image::RgbaImage`
 - preview ของ property link ใช้ URL-style text แบบขีดเส้นใต้; image link ไม่ถูก render ใน table thumbnail และจะ render เป็นภาพเฉพาะ card/open-file context ตาม `base-view::property_display`
 
 ชั้น `base-view` ไม่ถูกผูกกับ GPUI และ Base schema ไม่ถูกสร้างซ้ำใน crate นี้

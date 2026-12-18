@@ -73,11 +73,18 @@ mod gui {
                 };
 
                 // gpui 0.3: open_window คืน Task (async) แทน Result
-                cx.open_window(window_options, move |window, cx| {
+                // เปิดหน้าต่างหลักไม่ได้ต้องจบแอป (เดิม .expect ทำให้ crash ดัง ๆ)
+                let opening = cx.open_window(window_options, move |window, cx| {
                     let view = cx.new(|cx| EditorView::new(window, cx, settings.clone()));
                     cx.new(|cx| Root::new(view, window, cx))
+                });
+                cx.spawn(async move |cx| {
+                    if let Err(err) = opening.await {
+                        eprintln!("เปิดหน้าต่างหลักไม่ได้: {err:#}");
+                        cx.update(|cx| cx.quit());
+                    }
                 })
-                .detach_and_log_err(cx);
+                .detach();
             });
     }
 }
