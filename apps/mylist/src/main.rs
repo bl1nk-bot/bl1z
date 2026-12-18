@@ -72,12 +72,19 @@ mod gui {
                     ..Default::default()
                 };
 
-                let _window = cx
-                    .open_window(window_options, |window, cx| {
-                        let view = cx.new(|cx| EditorView::new(window, cx, settings.clone()));
-                        cx.new(|cx| Root::new(view, window, cx))
-                    })
-                    .expect("open main window");
+                // gpui 0.3: open_window คืน Task (async) แทน Result
+                // เปิดหน้าต่างหลักไม่ได้ต้องจบแอป (เดิม .expect ทำให้ crash ดัง ๆ)
+                let opening = cx.open_window(window_options, move |window, cx| {
+                    let view = cx.new(|cx| EditorView::new(window, cx, settings.clone()));
+                    cx.new(|cx| Root::new(view, window, cx))
+                });
+                cx.spawn(async move |cx| {
+                    if let Err(err) = opening.await {
+                        eprintln!("เปิดหน้าต่างหลักไม่ได้: {err:#}");
+                        cx.update(|cx| cx.quit());
+                    }
+                })
+                .detach();
             });
     }
 }

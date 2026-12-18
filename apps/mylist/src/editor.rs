@@ -611,6 +611,19 @@ impl Render for EditorView {
             })
             .collect();
 
+        // ผู้ใช้วางไฟล์ธีมใหม่หลังแอปเปิด → ให้ปุ่มรีสตาร์ท
+        let restart_button = (self.theme_open && themes::needs_restart()).then(|| {
+            div()
+                .id("theme-restart")
+                .px(px(theme::SPACE_SM))
+                .py(px(theme::SPACE_XS))
+                .rounded(px(theme::RADIUS_SM))
+                .text_size(px(crate::theme::FONT_UI))
+                .text_color(accent)
+                .child("Restart to load new themes")
+                .on_click(cx.listener(|_this, _ev, _window, cx| themes::restart(cx)))
+        });
+
         let theme_panel = div()
             .mx(px(theme::SPACE_MD))
             .mb(px(theme::SPACE_SM))
@@ -624,7 +637,8 @@ impl Render for EditorView {
             .flex_row()
             .flex_wrap()
             .gap(px(4.))
-            .children(theme_rows);
+            .children(theme_rows)
+            .children(restart_button);
 
         // ผลค้นหา
         let mut mark_rows: Vec<AnyElement> = Vec::new();
