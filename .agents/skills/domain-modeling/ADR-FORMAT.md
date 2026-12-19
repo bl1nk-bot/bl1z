@@ -7,7 +7,7 @@ ADR หนึ่งไฟล์ต่อการตัดสินใจหน�
 เลข 4 หลัก ตามด้วยไม่เกิน 3 คำ คั่นด้วยขีดกลาง ตัวพิมพ์เล็กทั้งหมด:
 
 ```
-docs/adr/0000-คำ1-คำ2-คำ3.md
+docs/adr/NNNN-word1-word2-word3.md
 ```
 
 เช่น `0001-event-sourced-orders.md`, `0002-postgres-write-model.md`
