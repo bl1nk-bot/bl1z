@@ -40,8 +40,7 @@ fn missing_file_opens_empty_and_saves() {
 
     let mut markers = Markers::default();
     markers.toggle(MarkerKind::Bookmark, 4);
-    file.store_mut().set("a.md", markers);
-    file.save().expect("save new file");
+    file.save_markers("a.md", markers).expect("save new file");
     assert!(MarkerFile::open(&path)
         .store()
         .get("a.md")
@@ -63,8 +62,10 @@ fn broken_file_reports_error_and_is_never_overwritten() {
         "error names the file: {error}"
     );
 
-    file.store_mut().set("b.md", Markers::default());
-    assert!(file.save().is_err(), "saving over a broken file must fail");
+    assert!(
+        file.save_markers("b.md", Markers::default()).is_err(),
+        "saving over a broken file must fail"
+    );
     assert_eq!(fs::read(&path).expect("read back"), original);
 }
 
@@ -94,10 +95,11 @@ fn starred_files_persist_and_are_listed() {
     let mut file = MarkerFile::open(&path);
     let mut starred = Markers::default();
     starred.set_starred(true);
-    file.store_mut().set("b.md", starred.clone());
-    file.store_mut().set("a.md", starred);
-    file.store_mut().set("c.md", Markers::default());
-    file.save().expect("save");
+    file.save_markers("b.md", starred.clone())
+        .expect("save b.md");
+    file.save_markers("a.md", starred).expect("save a.md");
+    file.save_markers("c.md", Markers::default())
+        .expect("save c.md");
 
     let reopened = MarkerFile::open(&path);
     assert!(reopened.store().get("a.md").expect("a.md").is_starred());
@@ -136,8 +138,8 @@ fn fixed_file_saves_again_and_keeps_its_markers() {
     .expect("user fixes the file");
     let mut markers = Markers::default();
     markers.toggle(MarkerKind::Bookmark, 7);
-    file.store_mut().set("b.md", markers);
-    file.save().expect("save after the file was fixed");
+    file.save_markers("b.md", markers)
+        .expect("save after the file was fixed");
     assert!(file.load_error().is_none());
 
     let reopened = MarkerFile::open(&path);
@@ -163,7 +165,10 @@ fn fixed_file_merges_markers_of_the_same_file() {
     let mut file = MarkerFile::open(&path);
     let mut markers = Markers::default();
     markers.toggle(MarkerKind::Bookmark, 9);
-    file.store_mut().set("a.md", markers);
+    assert!(
+        file.save_markers("a.md", markers).is_err(),
+        "file still broken"
+    );
 
     fs::write(
         &path,
@@ -186,11 +191,12 @@ fn fixed_file_keeps_saved_and_new_stars() {
     let path = dir.join("markers.json");
     fs::write(&path, b"{ broken").expect("write broken file");
     let mut file = MarkerFile::open(&path);
-    file.store_mut().set("a.md", Markers::default());
+    // ไฟล์ยังเสีย: บันทึกไม่ได้ แต่ markers ที่ตั้งยังอยู่ในหน่วยความจำรอรวม
+    assert!(file.save_markers("a.md", Markers::default()).is_err());
     let mut new_star = Markers::default();
     new_star.set_starred(true);
-    file.store_mut().set("b.md", new_star.clone());
-    file.store_mut().set("c.md", new_star);
+    assert!(file.save_markers("b.md", new_star.clone()).is_err());
+    assert!(file.save_markers("c.md", new_star).is_err());
 
     fs::write(
         &path,
@@ -206,4 +212,37 @@ fn fixed_file_keeps_saved_and_new_stars() {
             "{name} lost its star"
         );
     }
+}
+
+// ตัวแก้ไขถือ markers ของไฟล์ที่เปิดอยู่เป็นสำเนาของตัวเอง: ไฟล์เสียตอนเปิด ผู้ใช้ตั้งบรรทัด 9
+// แล้วแก้ไฟล์ให้ถูก (ในไฟล์มีบรรทัด 3) การบันทึกครั้งแรกต้องคืนชุดที่รวมแล้ว (3, 9)
+// ให้ตัวแก้ไขเก็บต่อ ครั้งถัดไปที่ตั้งบรรทัด 12 แล้วบันทึก บรรทัด 3 ต้องยังอยู่ในไฟล์
+#[test]
+fn saving_open_file_markers_hands_back_the_merged_set() {
+    let dir = unique_dir("handback");
+    let path = dir.join("markers.json");
+    fs::write(&path, b"{ broken").expect("write broken file");
+    let mut file = MarkerFile::open(&path);
+    let mut open = Markers::default();
+    open.toggle(MarkerKind::Bookmark, 9);
+    fs::write(
+        &path,
+        r#"{"files":{"a.md":{"bookmarks":[3],"breakpoints":[]}}}"#,
+    )
+    .expect("user fixes the file");
+
+    open = file.save_markers("a.md", open).expect("first save");
+    assert!(
+        open.is_set(MarkerKind::Bookmark, 3),
+        "merged set handed back"
+    );
+    open.toggle(MarkerKind::Bookmark, 12);
+    file.save_markers("a.md", open).expect("second save");
+
+    let saved = MarkerFile::open(&path)
+        .store()
+        .get("a.md")
+        .cloned()
+        .expect("a.md kept");
+    assert_eq!(saved.lines(MarkerKind::Bookmark), vec![3, 9, 12]);
 }
