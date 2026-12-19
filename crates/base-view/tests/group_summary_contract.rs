@@ -275,3 +275,29 @@ fn numeric_group_order_keeps_every_group_with_that_value() {
         vec!["1", "1.0"]
     );
 }
+
+// view ที่ผูก 40 คอลัมน์กับ summary ที่นิยามเองตัวเดียวที่หนักมาก (แต่ละคอลัมน์ชนเพดานเวลา
+// ของตัวเอง): ทั้งตารางต้องหยุดที่เพดานเวลารวม คอลัมน์ที่เหลือได้ error หมดเวลา
+// ไม่ใช่รอครบ 40 ครั้ง (ไฟล์ .base ที่ตั้งแบบนี้จะทำให้แอปค้างนาน)
+#[test]
+fn custom_summaries_stop_at_the_total_time_limit() {
+    let table = table();
+    let heavy = "range(3000).range_to_array().map(x => range(3000).range_to_array().sum()).sum()";
+    let custom = BTreeMap::from([("Heavy".to_string(), heavy.to_string())]);
+    let view: BTreeMap<String, String> = (0..40)
+        .map(|n| (format!("c{n:02}"), "Heavy".to_string()))
+        .collect();
+    let started = std::time::Instant::now();
+    let out = summary::compute(&table, &view, &custom, &BTreeMap::new());
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+    assert_eq!(out.len(), 40);
+    assert!(
+        out.values()
+            .any(|result| matches!(result, Err(summary::SummaryError::Timeout { .. }))),
+        "{out:?}"
+    );
+}
