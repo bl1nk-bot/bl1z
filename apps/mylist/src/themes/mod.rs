@@ -4,6 +4,8 @@
 //! (schema v0.2.0) เหมือนกันหมด — แอปอ่านตรง ๆ ไม่มีรูปแบบของตัวเอง
 //! ธีมที่ผู้ใช้เพิ่มระหว่างรันจะเห็นหลังรีสตาร์ท (`needs_restart` / `restart`)
 
+mod adapter;
+
 use crate::settings::Settings;
 use gpui::component::theme::{ThemeMode, ThemeRegistry};
 use gpui::component::{Theme, ThemeConfig, ThemeSet};
@@ -30,10 +32,10 @@ pub fn themes_dir() -> PathBuf {
 /// ไลบรารีใช้ชื่อคีย์ของตัวเองภายใน จึงต้องจับคู่คีย์ Zed → คีย์ไลบรารีตรงนี้
 fn parse_set(bytes: &[u8]) -> Option<ThemeSet> {
     let value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
-    if !mylist_core::zed_theme::is_zed(&value) {
+    if !adapter::is_theme_file(&value) {
         return None;
     }
-    serde_json::from_value(mylist_core::zed_theme::convert(&value)).ok()
+    serde_json::from_value(adapter::to_theme_set(&value)).ok()
 }
 
 /// ไฟล์ .json ในโฟลเดอร์ธีม (ชื่อ + เวลาแก้ไข เรียงแล้ว) — ใช้ดูว่าผู้ใช้เพิ่ม/ลบ/แก้ไฟล์ไหม

@@ -17,11 +17,11 @@ mod icons;
 #[cfg(feature = "desktop")]
 mod keymap;
 #[cfg(feature = "desktop")]
+mod metrics;
+#[cfg(feature = "desktop")]
 mod settings;
 #[cfg(feature = "desktop")]
 mod table;
-#[cfg(feature = "desktop")]
-mod theme;
 #[cfg(feature = "desktop")]
 mod themes;
 

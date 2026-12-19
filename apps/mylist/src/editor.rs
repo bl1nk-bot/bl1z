@@ -6,7 +6,7 @@ use crate::actions::{
     SelectPrev, ToggleBookmark, ToggleBreakpoint, ToggleFind, ToggleStar, ToggleTable,
 };
 use crate::settings::Settings;
-use crate::{autocomplete, icons, theme, themes};
+use crate::{autocomplete, icons, metrics, themes};
 
 /// จำนวนแถวที่ popup แสดง — navigation ต้องวนไม่เกินนี้
 const POPUP_ROWS: usize = 8;
@@ -533,9 +533,9 @@ impl Render for EditorView {
                     .flex_row()
                     .items_center()
                     .justify_between()
-                    .px(px(theme::SPACE_SM))
-                    .py(px(theme::SPACE_XS))
-                    .rounded(px(theme::RADIUS_SM))
+                    .px(px(metrics::SPACE_SM))
+                    .py(px(metrics::SPACE_XS))
+                    .rounded(px(metrics::RADIUS_SM))
                     .bg(if index == selected {
                         selection
                     } else {
@@ -549,19 +549,19 @@ impl Render for EditorView {
                             .gap(px(6.))
                             .child(
                                 div()
-                                    .text_size(px(crate::theme::FONT_UI))
+                                    .text_size(px(crate::metrics::FONT_UI))
                                     .text_color(accent)
                                     .child(symbol.kind.marker()),
                             )
                             .child(
                                 div()
-                                    .text_size(px(crate::theme::FONT_UI))
+                                    .text_size(px(crate::metrics::FONT_UI))
                                     .child(symbol.name.clone()),
                             ),
                     )
                     .child(
                         div()
-                            .text_size(px(crate::theme::FONT_UI))
+                            .text_size(px(crate::metrics::FONT_UI))
                             .text_color(muted_fg)
                             .child(signature),
                     )
@@ -581,8 +581,8 @@ impl Render for EditorView {
             .text_color(popover_fg)
             .border_1()
             .border_color(border)
-            .rounded(px(theme::RADIUS_MD))
-            .p(px(theme::SPACE_XS))
+            .rounded(px(metrics::RADIUS_MD))
+            .p(px(metrics::SPACE_XS))
             .flex()
             .flex_col()
             .gap(px(1.))
@@ -598,10 +598,10 @@ impl Render for EditorView {
                 let chosen = name.clone();
                 div()
                     .id(SharedString::from(format!("theme-{index}")))
-                    .px(px(theme::SPACE_SM))
-                    .py(px(theme::SPACE_XS))
-                    .rounded(px(theme::RADIUS_SM))
-                    .text_size(px(crate::theme::FONT_UI))
+                    .px(px(metrics::SPACE_SM))
+                    .py(px(metrics::SPACE_XS))
+                    .rounded(px(metrics::RADIUS_SM))
+                    .text_size(px(crate::metrics::FONT_UI))
                     .text_color(if active { accent } else { fg })
                     .child(name)
                     .on_click(cx.listener(move |this, _ev, _window, cx| {
@@ -615,24 +615,24 @@ impl Render for EditorView {
         let restart_button = (self.theme_open && themes::needs_restart()).then(|| {
             div()
                 .id("theme-restart")
-                .px(px(theme::SPACE_SM))
-                .py(px(theme::SPACE_XS))
-                .rounded(px(theme::RADIUS_SM))
-                .text_size(px(crate::theme::FONT_UI))
+                .px(px(metrics::SPACE_SM))
+                .py(px(metrics::SPACE_XS))
+                .rounded(px(metrics::RADIUS_SM))
+                .text_size(px(crate::metrics::FONT_UI))
                 .text_color(accent)
                 .child("Restart to load new themes")
                 .on_click(cx.listener(|_this, _ev, _window, cx| themes::restart(cx)))
         });
 
         let theme_panel = div()
-            .mx(px(theme::SPACE_MD))
-            .mb(px(theme::SPACE_SM))
-            .p(px(theme::SPACE_SM))
+            .mx(px(metrics::SPACE_MD))
+            .mb(px(metrics::SPACE_SM))
+            .p(px(metrics::SPACE_SM))
             .bg(popover)
             .text_color(popover_fg)
             .border_1()
             .border_color(border)
-            .rounded(px(theme::RADIUS_MD))
+            .rounded(px(metrics::RADIUS_MD))
             .flex()
             .flex_row()
             .flex_wrap()
@@ -662,13 +662,13 @@ impl Render for EditorView {
                     .flex()
                     .flex_col()
                     .gap(px(2.))
-                    .px(px(theme::SPACE_SM))
-                    .py(px(theme::SPACE_XS))
-                    .rounded(px(theme::RADIUS_SM))
-                    .child(div().text_size(px(crate::theme::FONT_UI)).child(filename))
+                    .px(px(metrics::SPACE_SM))
+                    .py(px(metrics::SPACE_XS))
+                    .rounded(px(metrics::RADIUS_SM))
+                    .child(div().text_size(px(crate::metrics::FONT_UI)).child(filename))
                     .child(
                         div()
-                            .text_size(px(crate::theme::FONT_UI))
+                            .text_size(px(crate::metrics::FONT_UI))
                             .text_color(muted_fg)
                             .child(snippet),
                     )
@@ -680,14 +680,14 @@ impl Render for EditorView {
             .collect();
 
         let search_panel = div()
-            .mx(px(theme::SPACE_MD))
-            .mb(px(theme::SPACE_SM))
-            .p(px(theme::SPACE_SM))
+            .mx(px(metrics::SPACE_MD))
+            .mb(px(metrics::SPACE_SM))
+            .p(px(metrics::SPACE_SM))
             .bg(popover)
             .text_color(popover_fg)
             .border_1()
             .border_color(border)
-            .rounded(px(theme::RADIUS_MD))
+            .rounded(px(metrics::RADIUS_MD))
             .flex()
             .flex_col()
             .gap(px(4.))
@@ -699,7 +699,7 @@ impl Render for EditorView {
                 Some(table) => crate::table::render(table, &self.table_labels, cx),
                 None => div()
                     .text_color(muted_fg)
-                    .text_size(px(crate::theme::FONT_UI))
+                    .text_size(px(crate::metrics::FONT_UI))
                     .child("ไม่มีตาราง — ตั้ง workspace.table เป็น .base/.csv/.tsv")
                     .into_any_element(),
             };
@@ -709,12 +709,12 @@ impl Render for EditorView {
                 .track_focus(&self.table_focus)
                 .flex()
                 .flex_col()
-                .gap(px(theme::SPACE_SM));
+                .gap(px(metrics::SPACE_SM));
             if let Some(note) = &self.table_note {
                 table_area = table_area.child(
                     div()
                         .text_color(muted_fg)
-                        .text_size(px(crate::theme::FONT_UI))
+                        .text_size(px(crate::metrics::FONT_UI))
                         .child(note.clone()),
                 );
             }
@@ -724,18 +724,18 @@ impl Render for EditorView {
         };
 
         let find_bar = div()
-            .mx(px(theme::SPACE_MD))
-            .mb(px(theme::SPACE_XS))
-            .p(px(theme::SPACE_SM))
+            .mx(px(metrics::SPACE_MD))
+            .mb(px(metrics::SPACE_XS))
+            .p(px(metrics::SPACE_SM))
             .bg(popover)
             .text_color(popover_fg)
             .border_1()
             .border_color(border)
-            .rounded(px(theme::RADIUS_MD))
+            .rounded(px(metrics::RADIUS_MD))
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(theme::SPACE_XS))
+            .gap(px(metrics::SPACE_XS))
             .child(div().flex_1().child(Input::new(&self.find_input)))
             .child(div().flex_1().child(Input::new(&self.find_replacement)))
             .child(find_button(
@@ -763,14 +763,18 @@ impl Render for EditorView {
                 }),
             ));
 
-        let mut editor_area = div().flex_1().relative().p(px(theme::SPACE_MD)).child(body);
+        let mut editor_area = div()
+            .flex_1()
+            .relative()
+            .p(px(metrics::SPACE_MD))
+            .child(body);
         if self.open {
             editor_area = editor_area.child(popup);
         }
 
         let header = div()
             .h(px(48.))
-            .px(px(theme::SPACE_MD))
+            .px(px(metrics::SPACE_MD))
             .bg(bg)
             .flex()
             .flex_row()
@@ -781,26 +785,30 @@ impl Render for EditorView {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(theme::SPACE_SM))
+                    .gap(px(metrics::SPACE_SM))
                     .child(
                         icons::in_app(icons::AppIcon::Document)
                             .size(px(16.))
                             .text_color(muted_fg),
                     )
-                    .child(div().text_size(px(crate::theme::FONT_UI)).child("Untitled")),
+                    .child(
+                        div()
+                            .text_size(px(crate::metrics::FONT_UI))
+                            .child("Untitled"),
+                    ),
             )
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(theme::SPACE_SM))
+                    .gap(px(metrics::SPACE_SM))
                     .child(
                         div()
                             .id("search-toggle")
-                            .px(px(theme::SPACE_SM))
-                            .py(px(theme::SPACE_XS))
-                            .rounded(px(theme::RADIUS_SM))
+                            .px(px(metrics::SPACE_SM))
+                            .py(px(metrics::SPACE_XS))
+                            .rounded(px(metrics::RADIUS_SM))
                             .child(
                                 icons::in_app(icons::AppIcon::Search)
                                     .size(px(16.))
@@ -817,10 +825,10 @@ impl Render for EditorView {
                             .flex()
                             .flex_row()
                             .items_center()
-                            .gap(px(theme::SPACE_XS))
-                            .px(px(theme::SPACE_SM))
-                            .py(px(theme::SPACE_XS))
-                            .rounded(px(theme::RADIUS_SM))
+                            .gap(px(metrics::SPACE_XS))
+                            .px(px(metrics::SPACE_SM))
+                            .py(px(metrics::SPACE_XS))
+                            .rounded(px(metrics::RADIUS_SM))
                             .child(
                                 icons::in_app(icons::AppIcon::Theme)
                                     .size(px(16.))
@@ -828,7 +836,7 @@ impl Render for EditorView {
                             )
                             .child(
                                 div()
-                                    .text_size(px(crate::theme::FONT_UI))
+                                    .text_size(px(crate::metrics::FONT_UI))
                                     .text_color(muted_fg)
                                     .child(current_theme),
                             )
@@ -843,14 +851,14 @@ impl Render for EditorView {
                             .flex()
                             .flex_row()
                             .items_center()
-                            .gap(px(theme::SPACE_XS))
-                            .px(px(theme::SPACE_SM))
-                            .py(px(theme::SPACE_XS))
-                            .rounded(px(theme::RADIUS_SM))
+                            .gap(px(metrics::SPACE_XS))
+                            .px(px(metrics::SPACE_SM))
+                            .py(px(metrics::SPACE_XS))
+                            .rounded(px(metrics::RADIUS_SM))
                             .child(star.size(px(18.)).text_color(star_color))
                             .child(
                                 div()
-                                    .text_size(px(crate::theme::FONT_UI))
+                                    .text_size(px(crate::metrics::FONT_UI))
                                     .text_color(muted_fg)
                                     .child(if starred { "Starred" } else { "Star" }),
                             )
@@ -974,17 +982,17 @@ impl Render for EditorView {
                     .bg(sidebar)
                     .flex()
                     .flex_col()
-                    .gap(px(theme::SPACE_XS))
-                    .p(px(theme::SPACE_MD))
+                    .gap(px(metrics::SPACE_XS))
+                    .p(px(metrics::SPACE_MD))
                     .child(
                         div()
                             .flex()
                             .flex_row()
                             .items_center()
-                            .gap(px(theme::SPACE_SM))
-                            .pb(px(theme::SPACE_MD))
+                            .gap(px(metrics::SPACE_SM))
+                            .pb(px(metrics::SPACE_MD))
                             .child(icons::app_mark().size(px(22.)).text_color(accent))
-                            .child(div().text_size(px(crate::theme::FONT_UI)).child("Mylist")),
+                            .child(div().text_size(px(crate::metrics::FONT_UI)).child("Mylist")),
                     )
                     .child(nav_item(icons::AppIcon::Search, "Search", sidebar_fg))
                     .child(nav_item(icons::AppIcon::Agent, "Agent", sidebar_fg))
@@ -992,8 +1000,8 @@ impl Render for EditorView {
                     .child(nav_item(icons::AppIcon::Star, "Starred", sidebar_fg))
                     .child(
                         div()
-                            .pt(px(theme::SPACE_MD))
-                            .text_size(px(crate::theme::FONT_UI))
+                            .pt(px(metrics::SPACE_MD))
+                            .text_size(px(crate::metrics::FONT_UI))
                             .text_color(muted_fg)
                             .child("Marks"),
                     )
@@ -1030,18 +1038,18 @@ fn mark_row(
         .flex_row()
         .items_center()
         .gap(px(6.))
-        .px(px(theme::SPACE_SM))
-        .py(px(theme::SPACE_XS))
-        .rounded(px(theme::RADIUS_SM))
+        .px(px(metrics::SPACE_SM))
+        .py(px(metrics::SPACE_XS))
+        .rounded(px(metrics::RADIUS_SM))
         .child(
             div()
-                .text_size(px(crate::theme::FONT_UI))
+                .text_size(px(crate::metrics::FONT_UI))
                 .text_color(color)
                 .child(label),
         )
         .child(
             div()
-                .text_size(px(crate::theme::FONT_UI))
+                .text_size(px(crate::metrics::FONT_UI))
                 .child(format!("{}", line + 1)),
         )
         .on_click(cx.listener(move |this, _ev, window, cx| {
@@ -1055,14 +1063,14 @@ fn nav_item(icon: icons::AppIcon, label: &'static str, fg: Hsla) -> impl IntoEle
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(theme::SPACE_SM))
-        .px(px(theme::SPACE_SM))
-        .py(px(theme::SPACE_XS))
-        .rounded(px(theme::RADIUS_SM))
+        .gap(px(metrics::SPACE_SM))
+        .px(px(metrics::SPACE_SM))
+        .py(px(metrics::SPACE_XS))
+        .rounded(px(metrics::RADIUS_SM))
         .child(icons::in_app(icon).size(px(16.)).text_color(fg))
         .child(
             div()
-                .text_size(px(crate::theme::FONT_UI))
+                .text_size(px(crate::metrics::FONT_UI))
                 .text_color(fg)
                 .child(label),
         )
@@ -1075,9 +1083,9 @@ fn find_button(
 ) -> AnyElement {
     div()
         .id(SharedString::from(format!("find-{label}")))
-        .px(px(theme::SPACE_SM))
+        .px(px(metrics::SPACE_SM))
         .py(px(2.))
-        .rounded(px(theme::RADIUS_SM))
+        .rounded(px(metrics::RADIUS_SM))
         .text_size(px(12.))
         .child(label)
         .on_click(on_click)

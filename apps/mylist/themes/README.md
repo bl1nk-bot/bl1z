@@ -1,6 +1,6 @@
 # Themes
 
-ธีมทุกไฟล์ในโฟลเดอร์นี้เป็นรูปแบบ **Zed (schema v0.2.0)** — ไฟล์เดียวกับที่ Zed ใช้ แก้ด้วย theme editor บนเว็บของ Zed ได้ตรง ๆ
+ธีมทุกไฟล์ในโฟลเดอร์นี้เป็นรูปแบบ **Zed (schema v0.2.0)** — ไฟล์เดียวกับที่ Zed ใช้
 ธีมตั้งต้น 21 ชุดมาจาก [GPUI Kit](https://github.com/longbridge/gpui-kit) (Apache-2.0) และถูกย้ายเป็นรูปแบบ Zed แล้ว
 
 เพิ่มธีมของคุณ: วางไฟล์ `.json` ของ Zed ใน `<config>/mylist/themes/` แล้วกดปุ่ม **Restart to load new themes** ในแผงเลือกธีม
