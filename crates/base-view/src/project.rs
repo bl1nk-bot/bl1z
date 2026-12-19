@@ -41,6 +41,23 @@ pub fn apply_limit(table: &mut Table, limit: Option<usize>) {
 }
 
 /// กลุ่มแถวที่มีค่า property ของ `groupBy` เท่ากัน (key ว่าง = ไม่มีค่า)
+///
+/// # Arguments
+///
+/// * `key` - ค่า `groupBy` ของกลุ่ม (ตัดช่องว่างหัวท้ายแล้ว; ว่าง = ไม่มีค่า)
+/// * `rows` - แถวในกลุ่มตามลำดับเดิม
+///
+/// # Returns
+///
+/// คืนจาก [`group_rows`] ตามลำดับที่แสดง
+///
+/// # Examples
+///
+/// ```
+/// use base_view::RowGroup;
+/// let group = RowGroup { key: "todo".into(), rows: vec![] };
+/// assert_eq!(group.key, "todo");
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RowGroup {
     pub key: String,

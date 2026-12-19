@@ -50,7 +50,7 @@ pub struct EditorView {
     /// ตัวหารูปของ vault ที่ตารางอ้าง (เก็บผลไว้ใช้ซ้ำทุก frame)
     table_assets: Option<base_view::asset::AssetIndex>,
     /// กลุ่มตาม `groupBy` ของ view (ว่าง = ไม่จัดกลุ่ม)
-    table_groups: Vec<base_view::RowGroup>,
+    table_groups: Option<Vec<base_view::RowGroup>>,
     /// summary ท้ายคอลัมน์ตาม `summaries` ของ view
     table_summaries: std::collections::BTreeMap<String, String>,
     table_labels: Vec<(String, String)>,
@@ -116,7 +116,7 @@ impl EditorView {
             table_open: false,
             table: None,
             table_assets: None,
-            table_groups: Vec::new(),
+            table_groups: None,
             table_summaries: Default::default(),
             table_labels: Vec::new(),
             table_note: None,
@@ -276,7 +276,7 @@ impl EditorView {
     fn load_table(&mut self) {
         self.table = None;
         self.table_assets = None;
-        self.table_groups.clear();
+        self.table_groups = None;
         self.table_summaries.clear();
         self.table_labels.clear();
         self.table_note = None;
@@ -412,10 +412,10 @@ impl EditorView {
         base_view::apply_limit(&mut table, view.limit);
 
         // groupOrder ซ่อนบางกลุ่มได้: ตัดตารางเหลือแถวที่เห็นก่อน summary จะนับ
-        if let Some(group_by) = &view.group_by {
-            self.table_groups =
-                base_view::group_table(&mut table, group_by, view.group_order.as_deref());
-        }
+        // None = ไม่มี groupBy (แสดงแถวตรง ๆ); Some(ว่าง) = กลุ่มถูกซ่อนหมด ไม่แสดงแถวเลย
+        self.table_groups = view.group_by.as_ref().map(|group_by| {
+            base_view::group_table(&mut table, group_by, view.group_order.as_deref())
+        });
         for (column, summary) in
             base_view::summary::compute(&table, &view.summaries, &base.summaries, &typed, &budget)
         {
@@ -549,7 +549,7 @@ impl EditorView {
         self.table_open = false;
         self.table = None;
         self.table_assets = None;
-        self.table_groups.clear();
+        self.table_groups = None;
         self.table_summaries.clear();
         self.table_labels.clear();
         self.table_note = None;
@@ -787,7 +787,7 @@ impl Render for EditorView {
                 Some(table) => crate::table::render(
                     table,
                     self.table_assets.as_ref(),
-                    &self.table_groups,
+                    self.table_groups.as_deref(),
                     &self.table_summaries,
                     &self.table_labels,
                     cx,
