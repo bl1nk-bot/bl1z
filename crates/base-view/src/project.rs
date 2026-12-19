@@ -101,31 +101,41 @@ pub fn group_rows(
 
     // groupOrder (สเปก Obsidian): มีแล้วแสดงเฉพาะกลุ่มที่ระบุตามลำดับนั้น, null = กลุ่มไม่มีค่า
     if let Some(order) = group_order {
+        // ค่าตัวเลขของ key แต่ละกลุ่ม คำนวณครั้งเดียว: ตัวเลขใน groupOrder ได้ทุกกลุ่มที่ค่าเท่ากัน
+        // ("1" และ "1.0") โดยไม่ต้องไล่ทุกกลุ่มซ้ำต่อรายการ
+        let mut by_number: std::collections::HashMap<u64, Vec<usize>> =
+            std::collections::HashMap::new();
+        for (at, group) in groups.iter().enumerate() {
+            if let Ok(number) = group.key.parse::<f64>() {
+                by_number
+                    .entry((number + 0.0).to_bits())
+                    .or_default()
+                    .push(at);
+            }
+        }
         let mut slots: Vec<Option<RowGroup>> = groups.into_iter().map(Some).collect();
-        return order
-            .iter()
-            .filter_map(|value| {
-                let at = match value {
-                    serde_yaml::Value::Null => *index.get("")?,
-                    serde_yaml::Value::String(text) => *index.get(text.trim())?,
-                    // ตัวเลขเทียบตามค่า: `1.0` ตรงกับช่อง "1" (ผลสูตร) และช่อง "1.0"
-                    serde_yaml::Value::Number(number) => {
-                        let wanted = number.as_f64()?;
-                        match index.get(&number.to_string()) {
-                            Some(&at) => at,
-                            None => slots.iter().position(|slot| {
-                                slot.as_ref().is_some_and(|group| {
-                                    group.key.parse::<f64>().ok() == Some(wanted)
-                                })
-                            })?,
-                        }
-                    }
-                    serde_yaml::Value::Bool(flag) => *index.get(flag.to_string().as_str())?,
-                    _ => return None,
-                };
-                slots.get_mut(at)?.take()
-            })
-            .collect();
+        let mut picked: Vec<RowGroup> = Vec::new();
+        for value in order {
+            let at: Vec<usize> = match value {
+                serde_yaml::Value::Null => index.get("").copied().into_iter().collect(),
+                serde_yaml::Value::String(text) => {
+                    index.get(text.trim()).copied().into_iter().collect()
+                }
+                serde_yaml::Value::Number(number) => number
+                    .as_f64()
+                    .and_then(|wanted| by_number.get(&(wanted + 0.0).to_bits()))
+                    .cloned()
+                    .unwrap_or_default(),
+                serde_yaml::Value::Bool(flag) => index
+                    .get(flag.to_string().as_str())
+                    .copied()
+                    .into_iter()
+                    .collect(),
+                _ => Vec::new(),
+            };
+            picked.extend(at.into_iter().filter_map(|at| slots.get_mut(at)?.take()));
+        }
+        return picked;
     }
 
     let descending = group_by
@@ -139,11 +149,11 @@ pub fn group_rows(
 /// จัดกลุ่มแบบ [`group_rows`] แล้วเหลือใน `table` เฉพาะแถวที่กลุ่มแสดง
 ///
 /// `groupOrder` ซ่อนกลุ่มที่ไม่ได้ระบุ: แถวที่ถูกซ่อนต้องไม่อยู่ในตาราง ไม่งั้นสรุปท้ายคอลัมน์
-/// นับแถวที่มองไม่เห็น และ `groupOrder: []` จะกลายเป็นการแสดงทุกแถวแบบไม่จัดกลุ่ม
+/// นับแถวที่มองไม่เห็น และ `groupOrder: []` ไม่แสดงกลุ่มใดเลย
 ///
 /// # Arguments
 ///
-/// * `table` - ตารางหลัง filter/sort/limit (ถูกตัดเหลือแถวที่เห็น)
+/// * `table` - ตารางหลัง filter/sort/limit (ฟังก์ชันนี้ตัดให้เหลือเฉพาะแถวที่เห็น)
 /// * `group_by` - property และ direction จาก `groupBy:` ของ view
 /// * `group_order` - ค่าจาก `groupOrder:` ของ view
 ///
