@@ -246,3 +246,26 @@ fn saving_open_file_markers_hands_back_the_merged_set() {
         .expect("a.md kept");
     assert_eq!(saved.lines(MarkerKind::Bookmark), vec![3, 9, 12]);
 }
+
+// ไฟล์เปิดได้ปกติ แต่ระหว่างแอปเปิดอยู่ไฟล์เสีย (โปรแกรมอื่นเขียนพัง): การบันทึกครั้งถัดไป
+// ต้องล้มพร้อม error ที่บอกชื่อไฟล์ และไฟล์ที่เสียต้องไม่ถูกเขียนทับ
+#[test]
+fn file_broken_after_open_is_never_overwritten() {
+    let dir = unique_dir("broken-later");
+    let path = dir.join("markers.json");
+    fs::write(
+        &path,
+        r#"{"files":{"a.md":{"bookmarks":[2],"breakpoints":[]}}}"#,
+    )
+    .expect("write valid file");
+    let mut file = MarkerFile::open(&path);
+    assert!(file.load_error().is_none());
+
+    let broken = b"{ broken by another program";
+    fs::write(&path, broken).expect("file breaks while the app runs");
+    let error = file
+        .save_markers("b.md", Markers::default())
+        .expect_err("saving over a file that broke must fail");
+    assert!(error.to_string().contains("markers.json"), "{error}");
+    assert_eq!(fs::read(&path).expect("read back"), broken);
+}

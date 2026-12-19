@@ -210,7 +210,7 @@ fn read_store(path: &std::path::Path) -> Result<MarkerStore, String> {
 /// error ตอนบันทึก `markers.json`
 #[derive(Debug)]
 pub enum MarkerFileError {
-    /// ไฟล์เดิมอ่านไม่ได้ตอนเปิด จึงไม่บันทึกทับ
+    /// ไฟล์บนดิสก์อ่านไม่ได้ (ตอนเปิดหรือเสียทีหลัง) จึงไม่บันทึกทับ
     Broken {
         path: PathBuf,
         reason: String,
@@ -345,10 +345,11 @@ impl MarkerFile {
         Ok(self.store.get(path).cloned().unwrap_or_default())
     }
 
-    /// บันทึกลงไฟล์ (สร้างโฟลเดอร์แม่ให้); ไฟล์เดิมที่เสียจะไม่ถูกเขียนทับ
+    /// บันทึกลงไฟล์ (สร้างโฟลเดอร์แม่ให้); ไฟล์บนดิสก์ที่เสียจะไม่ถูกเขียนทับ
     ///
-    /// ถ้าตอนเปิดไฟล์เสีย จะอ่านไฟล์ใหม่ก่อนบันทึก: ผู้ใช้แก้หรือย้ายไฟล์แล้ว = รวม markers
-    /// ในไฟล์กับที่เพิ่งตั้ง แล้วบันทึกได้ทันทีโดยไม่ต้องเปิดแอปใหม่; ยังเสียอยู่ = ไม่เขียนทับ
+    /// อ่านไฟล์บนดิสก์ก่อนทุกครั้ง: เสีย (ตอนเปิดหรือเสียทีหลัง) = ไม่เขียนทับและคืน error;
+    /// ตอนเปิดเสียแล้วผู้ใช้แก้หรือย้ายไฟล์ = รวม markers ในไฟล์กับที่เพิ่งตั้ง แล้วบันทึกได้ทันที
+    /// โดยไม่ต้องเปิดแอปใหม่
     ///
     /// # Arguments
     ///
@@ -367,29 +368,32 @@ impl MarkerFile {
     /// # std::fs::remove_dir_all(dir).unwrap();
     /// ```
     pub fn save(&mut self) -> Result<(), MarkerFileError> {
-        if self.load_error.is_some() {
-            match read_store(&self.path) {
-                Ok(mut on_disk) => {
-                    // store ในหน่วยความจำเริ่มว่างตอนไฟล์เสีย ผู้ใช้จึงไม่เคยเห็น marker เดิม
-                    // ของไฟล์เดียวกัน: รวมสองชุดต่อไฟล์ ไม่ใช่ให้ชุดใหม่ (อาจว่าง) ทับของเดิม
-                    for (path, markers) in std::mem::take(&mut self.store.files) {
-                        let merged = match on_disk.get(&path) {
-                            Some(saved) => saved.union(&markers),
-                            None => markers,
-                        };
-                        on_disk.set(path, merged);
-                    }
-                    self.store = on_disk;
-                    self.load_error = None;
-                }
-                Err(reason) => {
-                    self.load_error = Some(reason.clone());
-                    return Err(MarkerFileError::Broken {
-                        path: self.path.clone(),
-                        reason,
-                    });
-                }
+        // อ่านไฟล์บนดิสก์ก่อนทุกครั้ง: ไฟล์ที่เสีย (ตอนเปิดหรือเสียทีหลังระหว่างแอปเปิดอยู่)
+        // ห้ามถูกเขียนทับ
+        let on_disk = match read_store(&self.path) {
+            Ok(on_disk) => on_disk,
+            Err(reason) => {
+                self.load_error = Some(reason.clone());
+                return Err(MarkerFileError::Broken {
+                    path: self.path.clone(),
+                    reason,
+                });
             }
+        };
+        if self.load_error.is_some() {
+            // ไฟล์เสียตอนเปิดแล้วผู้ใช้แก้ให้อ่านได้: store ในหน่วยความจำเริ่มว่าง ผู้ใช้จึงไม่เคย
+            // เห็น marker เดิมของไฟล์เดียวกัน รวมสองชุดต่อไฟล์ ไม่ใช่ให้ชุดใหม่ (อาจว่าง) ทับของเดิม
+            // (ไฟล์ปกติไม่รวม: store ในหน่วยความจำเป็นตัวจริง การเอา marker ออกจึงบันทึกได้)
+            let mut merged_store = on_disk;
+            for (path, markers) in std::mem::take(&mut self.store.files) {
+                let merged = match merged_store.get(&path) {
+                    Some(saved) => saved.union(&markers),
+                    None => markers,
+                };
+                merged_store.set(path, merged);
+            }
+            self.store = merged_store;
+            self.load_error = None;
         }
         let json = self.store.to_json().map_err(MarkerFileError::Json)?;
         if let Some(parent) = self.path.parent() {
