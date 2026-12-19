@@ -28,6 +28,8 @@ pub struct RenderPlan {
     pub view_name: String,
     pub columns: Vec<RenderColumn>,
     pub rows: Vec<RenderRow>,
+    /// ช่องสูตรที่คำนวณไม่ได้ (ช่องนั้นว่าง) ให้ผู้เรียกแจ้งผู้ใช้
+    pub cell_errors: Vec<base_view::formula::CellError>,
 }
 
 /// Errors crossing the Base-to-embed boundary.
@@ -41,11 +43,13 @@ pub enum ThumbnailError {
     Dataset(#[from] DatasetError),
     #[error("Base filter evaluation failed: {0}")]
     Filter(#[from] FilterError),
+    #[error("Base formula failed: {0}")]
+    Formula(#[from] base_view::formula::FormulaError),
 }
 
-/// Resolve one existing Base view against linked files inside a `Vault`.
+/// ประกอบ view หนึ่งของ `.base` กับไฟล์ใน `Vault` เป็นตารางที่พร้อมวาด
 ///
-/// The function applies Base/view filters, column order, sort, and limit.
+/// คำนวณสูตร, ใช้ filter ของ `.base` และของ view, เลือกคอลัมน์ตาม order, เรียง และจำกัดจำนวน
 /// render เฉพาะ view ชนิด `table`; ชนิดอื่นคืน [`ThumbnailError::UnsupportedView`]
 /// แทนการ flattened เป็นตาราง
 pub fn resolve_view(
@@ -66,7 +70,7 @@ pub fn resolve_view(
         });
     }
 
-    let table = resolve_table(vault, files, base, view)?;
+    let (table, cell_errors) = resolve_table(vault, files, base, view)?;
     let columns = resolve_columns(base, view, &table);
     let rows = table
         .rows
@@ -81,6 +85,7 @@ pub fn resolve_view(
         view_name: view.name.clone(),
         columns,
         rows,
+        cell_errors,
     })
 }
 
@@ -89,8 +94,11 @@ fn resolve_table(
     files: &[PathBuf],
     base: &BaseFile,
     view: &View,
-) -> Result<Table, ThumbnailError> {
+) -> Result<(Table, Vec<base_view::formula::CellError>), ThumbnailError> {
     let mut table = vault.load(files, &view.order)?;
+    // สูตรก่อน filter เพราะ filter อ้าง `formula.*` ได้; error รายช่องคืนไปใน plan
+    let budget = base_view::formula::TableBudget::new(base_view::formula::TABLE_EVAL_LIMIT);
+    let report = base_view::formula::apply(&mut table, &base.formulas, &view.order, &budget)?;
     if let Some(filters) = &base.filters {
         base_view::filter::apply(&mut table, filters)?;
     }
@@ -99,7 +107,7 @@ fn resolve_table(
     }
     apply_sort(&mut table, &view.sort);
     apply_limit(&mut table, view.limit);
-    Ok(table)
+    Ok((table, report.cell_errors))
 }
 
 fn resolve_columns(base: &BaseFile, view: &View, table: &Table) -> Vec<RenderColumn> {
@@ -184,6 +192,60 @@ mod tests {
     }
 
     #[test]
+    fn resolve_view_computes_formula_columns() {
+        let root = unique_temp_dir();
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("a.md"), "---\nprice: 10\nqty: 3\n---\n").unwrap();
+        let base = base_view::BaseFile::parse(
+            "formulas:\n  total: price * qty\nviews:\n  - type: table\n    name: T\n    order: [price, qty, formula.total]\n",
+        )
+        .unwrap();
+        let plan = resolve_view(&base, "T", &Vault::new(&root), &[PathBuf::from("a.md")]).unwrap();
+        assert_eq!(
+            plan.rows[0].cells.get("formula.total").map(String::as_str),
+            Some("30")
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    // สูตรที่คำนวณไม่ได้แค่บางแถว: แถวนั้นได้ช่องว่าง และมีรายการใน cell_errors
+    #[test]
+    fn formula_failing_on_one_row_is_reported_per_cell() {
+        let root = unique_temp_dir();
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("a.md"), "---\nwhen: 2024-01-15\n---\n").unwrap();
+        fs::write(root.join("b.md"), "---\nwhen: nope\n---\n").unwrap();
+        let base = base_view::BaseFile::parse(
+            "formulas:\n  y: year(when)\nviews:\n  - type: table\n    name: T\n    order: [file.name, formula.y]\n    sort:\n      - property: file.name\n        direction: ASC\n",
+        )
+        .unwrap();
+        let files = [PathBuf::from("a.md"), PathBuf::from("b.md")];
+        let plan = resolve_view(&base, "T", &Vault::new(&root), &files).unwrap();
+        assert_eq!(plan.rows[0].cells["formula.y"], "2024");
+        assert_eq!(plan.rows[1].cells["formula.y"], "");
+        assert_eq!(plan.cell_errors.len(), 1);
+        assert_eq!(plan.cell_errors[0].formula, "y");
+        assert_eq!(plan.cell_errors[0].path, "b.md");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    // สูตรที่ syntax ผิดทั้งสูตร = ThumbnailError::Formula ไม่ใช่ตารางที่ช่องว่างเงียบ ๆ
+    #[test]
+    fn formula_syntax_error_fails_the_view() {
+        let root = unique_temp_dir();
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("a.md"), "---\nprice: 10\n---\n").unwrap();
+        let base = base_view::BaseFile::parse(
+            "formulas:\n  broken: price *\nviews:\n  - type: table\n    name: T\n",
+        )
+        .unwrap();
+        let error =
+            resolve_view(&base, "T", &Vault::new(&root), &[PathBuf::from("a.md")]).unwrap_err();
+        assert!(matches!(error, ThumbnailError::Formula(_)), "{error}");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn rejects_non_table_views() {
         let base = base_view::BaseFile::parse(
             "views:\n  - type: card\n    name: Cards\n    order: [title]\n",
@@ -250,6 +312,7 @@ mod tests {
                 path: "probe.md".into(),
                 cells: BTreeMap::from([("title".to_owned(), "Embedded Base".to_owned())]),
             }],
+            cell_errors: Vec::new(),
         }
     }
 

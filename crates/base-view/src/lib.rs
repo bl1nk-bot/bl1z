@@ -6,12 +6,15 @@
 pub mod dataset;
 pub mod expr;
 pub mod filter;
+pub mod formula;
+mod functions;
 pub mod obsidian;
 pub mod project;
 pub mod property_display;
 pub mod property_type;
+pub mod summary;
 
-pub use project::{apply_limit, apply_sort};
+pub use project::{apply_limit, apply_sort, group_rows, group_table, RowGroup};
 
 pub use dataset::{Format, Row, Table, Vault};
 pub use filter::{matches, FilterError};

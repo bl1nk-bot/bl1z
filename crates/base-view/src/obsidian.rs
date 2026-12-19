@@ -73,7 +73,12 @@ pub struct View {
 #[serde(deny_unknown_fields)]
 pub struct GroupBy {
     pub property: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// ASC หรือ DESC เท่านั้น (ค่าอื่น = error ไม่ใช่ ASC เงียบ ๆ)
+    #[serde(
+        default,
+        deserialize_with = "deserialize_sort_direction",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub direction: Option<String>,
 }
 

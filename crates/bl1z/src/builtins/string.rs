@@ -127,11 +127,14 @@ pub fn contains() -> BuiltinFunction {
             (Value::String(haystack), Value::String(needle)) => {
                 Ok(Value::Bool(haystack.contains(needle)))
             }
+            // list: มีสมาชิกที่เท่ากันไหม; ค่าว่าง (property ไม่มี) = ไม่มีอะไรอยู่ข้างใน
+            (Value::Array(items), needle) => Ok(Value::Bool(items.contains(needle))),
+            (Value::Null, _) => Ok(Value::Bool(false)),
             _ => Err(FormulaError::new(
                 ErrorKind::FunctionError,
                 "E501",
                 &format!(
-                    "contains ต้องการ String, String แต่ได้ {}, {}",
+                    "contains ต้องการ String หรือ Array แต่ได้ {}, {}",
                     args[0].type_name(),
                     args[1].type_name()
                 ),

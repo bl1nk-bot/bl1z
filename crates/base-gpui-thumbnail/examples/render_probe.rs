@@ -17,6 +17,7 @@ fn main() {
             path: "probe.md".to_owned(),
             cells: BTreeMap::from([("title".to_owned(), "Embedded Base".to_owned())]),
         }],
+        cell_errors: Vec::new(),
     };
 
     let image = match render_thumbnail(&plan, ThumbnailSize::new(320, 180)) {

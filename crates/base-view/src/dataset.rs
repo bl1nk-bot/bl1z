@@ -9,6 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// ตัวคั่นของ list ที่ loader เก็บเป็นข้อความในช่องเดียว (ต้องตรงกับตอน split/join ทุกที่)
+pub(crate) const LIST_SEPARATOR: &str = ", ";
+
 #[derive(Debug, thiserror::Error)]
 pub enum DatasetError {
     #[error("I/O error: {0}")]
@@ -324,7 +327,7 @@ fn merge_tags(cells: &mut BTreeMap<String, String>, frontmatter_tags: &[String])
         }
     }
     let inline = cells.get("file.tags").cloned().unwrap_or_default();
-    for tag in inline.split(", ").filter(|tag| !tag.is_empty()) {
+    for tag in inline.split(LIST_SEPARATOR).filter(|tag| !tag.is_empty()) {
         if !tags.iter().any(|existing| existing == tag) {
             tags.push(tag.to_owned());
         }
@@ -433,11 +436,11 @@ fn file_properties(path: &Path, label: &str, source: &str) -> BTreeMap<String, S
     cells.insert("file.day".to_owned(), file_day(label_path));
 
     let (tags, etags) = extract_tags(source);
-    cells.insert("file.tags".to_owned(), tags.join(", "));
-    cells.insert("file.etags".to_owned(), etags.join(", "));
+    cells.insert("file.tags".to_owned(), tags.join(LIST_SEPARATOR));
+    cells.insert("file.etags".to_owned(), etags.join(LIST_SEPARATOR));
     let (outlinks, embeds) = extract_links(source);
-    cells.insert("file.outlinks".to_owned(), outlinks.join(", "));
-    cells.insert("file.embeds".to_owned(), embeds.join(", "));
+    cells.insert("file.outlinks".to_owned(), outlinks.join(LIST_SEPARATOR));
+    cells.insert("file.embeds".to_owned(), embeds.join(LIST_SEPARATOR));
     cells.insert("file.inlinks".to_owned(), String::new());
     cells
 }
@@ -533,8 +536,8 @@ fn tags_from_value(value: &Value) -> (Vec<String>, Vec<String>) {
     (tags, etags)
 }
 
-fn join_values(values: &[String]) -> String {
-    values.join(", ")
+pub(crate) fn join_values(values: &[String]) -> String {
+    values.join(LIST_SEPARATOR)
 }
 
 fn extract_links(source: &str) -> (Vec<String>, Vec<String>) {
@@ -697,12 +700,11 @@ fn is_external_target(target: &str) -> bool {
     }
 }
 
-/// Index vault links and fill `file.inlinks`.
+/// ทำดัชนีลิงก์ในคลังแล้วเติม `file.inlinks` และ `file.outlink_paths`
 ///
-/// Link targets resolve against the linking note's folder (`./`, `../`),
-/// accept vault-absolute `/` paths, resolve extensionless links to `.md` or
-/// `.markdown`, and fall back to a bare name only when exactly one note has
-/// it. Unreadable notes are skipped instead of failing the whole load.
+/// ปลายทางลิงก์นับจากโฟลเดอร์ของโน้ตต้นทาง (`./`, `../`) รับ path แบบ `/` จาก root ของคลัง
+/// ลิงก์ที่ไม่มีนามสกุลหา `.md` หรือ `.markdown` และใช้ชื่อเปล่าเมื่อมีโน้ตชื่อนั้นไฟล์เดียว
+/// โน้ตที่อ่านไม่ได้ถูกข้าม ไม่ทำให้การโหลดทั้งหมดล้ม
 fn enrich_inlinks(root: &Path, table: &mut Table) -> Result<()> {
     let sources = collect_files(root, |path| Format::from_path(path).is_some())?;
     let known: BTreeSet<String> = sources.iter().map(|source| normalize(source)).collect();
@@ -717,6 +719,8 @@ fn enrich_inlinks(root: &Path, table: &mut Table) -> Result<()> {
     }
 
     let mut index: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    // path ในคลังที่ลิงก์ของแต่ละไฟล์ชี้ไปจริง ให้ `file.hasLink()` เทียบได้
+    let mut outlink_paths: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for source in &sources {
         if Format::from_path(source) != Some(Format::Frontmatter) {
             continue;
@@ -728,14 +732,18 @@ fn enrich_inlinks(root: &Path, table: &mut Table) -> Result<()> {
         let (_, body) = split_frontmatter(&contents);
         let (links, _) = extract_links(body);
         let directory = source.parent().unwrap_or(Path::new(""));
+        let source = normalize(source);
         for target in links {
             let Some(target) = resolve_link_target(&target, directory, &known, &by_name) else {
                 continue;
             };
+            let targets = outlink_paths.entry(source.clone()).or_default();
+            if !targets.contains(&target) {
+                targets.push(target.clone());
+            }
             let entry = index.entry(target).or_default();
-            let source = normalize(source);
             if !entry.contains(&source) {
-                entry.push(source);
+                entry.push(source.clone());
             }
         }
     }
@@ -744,8 +752,16 @@ fn enrich_inlinks(root: &Path, table: &mut Table) -> Result<()> {
         let key = row_key(root, &row.path);
         if let Some(sources) = index.get(&key) {
             row.cells
-                .insert("file.inlinks".to_owned(), sources.join(", "));
+                .insert("file.inlinks".to_owned(), sources.join(LIST_SEPARATOR));
         }
+        // ใส่ทุกแถวแม้ไม่มีลิงก์ ให้ค่าเป็น list ว่าง ไม่ใช่ไม่มีค่า (ชนิดเดียวกันทุกแถว)
+        row.cells.insert(
+            "file.outlink_paths".to_owned(),
+            outlink_paths
+                .get(&key)
+                .map(|targets| targets.join(LIST_SEPARATOR))
+                .unwrap_or_default(),
+        );
     }
     Ok(())
 }

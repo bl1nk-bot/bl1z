@@ -1,3 +1,4 @@
+use crate::atomic_file::sync_directory;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::{self, OpenOptions};
@@ -761,15 +762,6 @@ fn atomic_move_no_replace(source: &Path, destination: &Path) -> std::io::Result<
         fs::rename(source, destination)
     }
 }
-#[cfg(unix)]
-fn sync_directory(path: &Path) -> std::io::Result<()> {
-    fs::File::open(path)?.sync_all()
-}
-#[cfg(not(unix))]
-fn sync_directory(_path: &Path) -> std::io::Result<()> {
-    Ok(())
-}
-
 fn parse_links(body: &str) -> Vec<Link> {
     let mut out = Vec::new();
     let mut fence: Option<(u8, usize)> = None;
