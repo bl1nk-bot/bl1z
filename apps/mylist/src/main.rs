@@ -21,6 +21,8 @@ mod metrics;
 #[cfg(feature = "desktop")]
 mod palette;
 #[cfg(feature = "desktop")]
+mod preview;
+#[cfg(feature = "desktop")]
 mod settings;
 #[cfg(feature = "desktop")]
 mod table;

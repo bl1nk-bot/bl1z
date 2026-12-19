@@ -132,5 +132,9 @@ fn concurrent_replaces_all_succeed_without_leftovers() {
     let text = std::fs::read_to_string(&path).unwrap();
     std::fs::remove_dir_all(dir).unwrap();
     assert_eq!(names, ["markers.json"]);
-    assert!(text.split_once('-').is_some(), "{text}");
+    // เนื้อหาสุดท้ายต้องเป็นของการเขียนครั้งใดครั้งหนึ่งครบทั้งก้อน ไม่ปนกัน
+    assert!(
+        (0..8).any(|t| (0..50).any(|i| text == format!("{t}-{i}"))),
+        "{text}"
+    );
 }

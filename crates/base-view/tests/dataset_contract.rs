@@ -654,3 +654,21 @@ fn has_link_matches_the_file_a_link_resolves_to() {
         assert!(!eval_bool(r#"file.hasLink("notes/x.md")"#, row).unwrap());
     }
 }
+
+// `file.hasLink("b")` แบบชื่อเปล่าต้องจริงเมื่อลิงก์เขียนเป็น `[[./b]]` เช่นเดียวกับ `[[b]]`
+// และโน้ตที่ไม่มีลิงก์ต้องได้ `file.outlink_paths` เป็น list ว่าง ไม่ใช่ไม่มีค่า
+#[test]
+fn has_link_by_bare_name_and_empty_outlink_paths() {
+    use base_view::expr::{compile, eval_bool};
+    let dir = tempdir().unwrap();
+    write(dir.path(), "notes/a.md", "[[./b]]\n");
+    write(dir.path(), "notes/b.md", "x\n");
+    let files = vec![PathBuf::from("notes/a.md"), PathBuf::from("notes/b.md")];
+    let table = load(dir.path(), &files, &[]).unwrap();
+    assert!(eval_bool(r#"file.hasLink("b")"#, &table.rows[0]).unwrap());
+    let empty = compile("file.outlink_paths")
+        .unwrap()
+        .eval_value(&table.rows[1])
+        .unwrap();
+    assert_eq!(empty, bl1z::Value::Array(vec![]));
+}
