@@ -13,6 +13,11 @@ fn error(kind: ErrorKind, message: String) -> FormulaError {
 
 /// Bases ใช้ `M` ใหญ่แทนเดือน (`m` เล็กคือนาที) แต่ jiff อ่านเดือนจาก `mo` เท่านั้น
 fn month_unit(text: &str) -> String {
+    let text = text.trim();
+    // รูปแบบ ISO (P1M, PT1M) มีความหมายของ M ตามตำแหน่งอยู่แล้ว ส่งให้ jiff ตรง ๆ
+    if text.trim_start_matches(['+', '-']).starts_with(['P', 'p']) {
+        return text.to_string();
+    }
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::new();
     for (i, c) in chars.iter().enumerate() {
@@ -124,6 +129,16 @@ mod tests {
         let minute = Duration(jiff::Span::new().minutes(1));
         assert_eq!(eval(r#"duration("1M")"#), Ok(Value::Duration(month)));
         assert_eq!(eval(r#"duration("1m")"#), Ok(Value::Duration(minute)));
+    }
+
+    #[test]
+    fn duration_keeps_iso_meaning_of_m_and_ignores_surrounding_spaces() {
+        let minute = Duration(jiff::Span::new().minutes(1));
+        let month = Duration(jiff::Span::new().months(1));
+        let day = Duration(jiff::Span::new().days(1));
+        assert_eq!(eval(r#"duration("PT1M")"#), Ok(Value::Duration(minute)));
+        assert_eq!(eval(r#"duration("P1M")"#), Ok(Value::Duration(month)));
+        assert_eq!(eval(r#"duration("  1d ")"#), Ok(Value::Duration(day)));
     }
 
     #[test]
