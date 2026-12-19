@@ -20,23 +20,23 @@ pub fn register(registry: &mut FunctionRegistry) {
             if args.len() < 2 {
                 return Err(FormulaError::new(
                     ErrorKind::FunctionError,
-                    "E502",
+                    "E503",
                     "hasTag ต้องการอย่างน้อยหนึ่ง tag",
                     None,
                 ));
             }
+            // ตรวจชนิดทุกอาร์กิวเมนต์ก่อนค้น ผลจึงไม่ขึ้นกับว่าแถวนี้มี tag แรกหรือไม่
+            let wanted: Vec<&str> = args[1..]
+                .iter()
+                .map(|arg| text_arg("hasTag", arg).map(|text| text.trim_start_matches('#')))
+                .collect::<Result<_, _>>()?;
             let tags = file_list(&args[0], "tags");
-            for wanted in &args[1..] {
-                let wanted = text_arg("hasTag", wanted)?.trim_start_matches('#');
-                let found = tags.iter().any(|tag| {
+            Ok(Value::Bool(wanted.iter().any(|wanted| {
+                tags.iter().any(|tag| {
                     let tag = tag.trim_start_matches('#');
-                    tag == wanted || tag.starts_with(&format!("{wanted}/"))
-                });
-                if found {
-                    return Ok(Value::Bool(true));
-                }
-            }
-            Ok(Value::Bool(false))
+                    tag == *wanted || tag.starts_with(&format!("{wanted}/"))
+                })
+            })))
         },
     });
     registry.register(BuiltinFunction {

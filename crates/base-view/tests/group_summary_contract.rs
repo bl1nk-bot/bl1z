@@ -180,3 +180,29 @@ fn one_broken_summary_keeps_the_others() {
         Some(Err(summary::SummaryError::Formula { .. }))
     ));
 }
+
+// คอลัมน์ที่มีช่องว่าง: max/min/sum/avg ของ values ข้ามช่องว่างแบบสเปรดชีต ไม่ล้มทั้งช่อง
+// price มี 10, 5, 3, 2 และเพิ่มแถวที่ price ว่าง → max=10 min=2 sum=20 avg=5
+#[test]
+fn custom_aggregates_skip_empty_cells() {
+    let mut data = table();
+    data.rows.push(Row {
+        path: "e.md".into(),
+        cells: BTreeMap::from([("status".to_string(), "todo".to_string())]),
+    });
+    for (formula, expected) in [
+        ("max(values)", "10"),
+        ("min(values)", "2"),
+        ("sum(values)", "20"),
+        ("avg(values)", "5"),
+    ] {
+        let custom = BTreeMap::from([("F".to_string(), formula.to_string())]);
+        let view = BTreeMap::from([("price".to_string(), "F".to_string())]);
+        let out = summary::compute(&data, &view, &custom);
+        assert_eq!(
+            out.get("price").cloned(),
+            Some(Ok(expected.to_string())),
+            "{formula}"
+        );
+    }
+}

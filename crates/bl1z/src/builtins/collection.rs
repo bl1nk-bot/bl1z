@@ -5,113 +5,56 @@ use crate::functions::BuiltinFunction;
 use crate::value::Value;
 
 /// sum(array) -> Number
-/// หาผลรวมของตัวเลขใน array
+/// หาผลรวมของตัวเลขใน array (ข้าม null แบบช่องว่างในสเปรดชีต)
 pub fn sum() -> BuiltinFunction {
     BuiltinFunction {
         name: "sum".to_string(),
         arity: 1,
-        call: |args, _| {
-            let arr = require_array(&args[0])?;
-            let total: f64 = arr
-                .iter()
-                .map(require_number)
-                .sum::<Result<f64, FormulaError>>()?;
-            Ok(Value::Number(total))
-        },
+        call: |args, _| Ok(Value::Number(numbers(&args[0])?.iter().sum())),
     }
 }
 
 /// avg(array) -> Number
-/// หาค่าเฉลี่ยของตัวเลขใน array
+/// หาค่าเฉลี่ยของตัวเลขใน array (null ไม่นับเป็นสมาชิก)
 pub fn avg() -> BuiltinFunction {
     BuiltinFunction {
         name: "avg".to_string(),
         arity: 1,
         call: |args, _| {
-            let arr = require_array(&args[0])?;
-            if arr.is_empty() {
-                return Err(FormulaError::new(
-                    ErrorKind::FunctionError,
-                    "E504",
-                    "avg ไม่สามารถใช้กับ array ว่าง",
-                    None,
-                ));
-            }
-            let total: f64 = arr
-                .iter()
-                .map(require_number)
-                .sum::<Result<f64, FormulaError>>()?;
-            Ok(Value::Number(total / arr.len() as f64))
+            let values = non_empty_numbers("avg", &args[0])?;
+            Ok(Value::Number(
+                values.iter().sum::<f64>() / values.len() as f64,
+            ))
         },
     }
 }
 
 /// min(array) -> Number
-/// คืนค่าต่ำสุดใน array
+/// คืนค่าต่ำสุดใน array (ข้าม null)
 pub fn min_arr() -> BuiltinFunction {
     BuiltinFunction {
         name: "min".to_string(),
         arity: 1,
         call: |args, _| {
-            let arr = require_array(&args[0])?;
-            if arr.is_empty() {
-                return Err(FormulaError::new(
-                    ErrorKind::FunctionError,
-                    "E504",
-                    "min ไม่สามารถใช้กับ array ว่าง",
-                    None,
-                ));
-            }
-            let mut min_val: Option<f64> = None;
-            for v in arr {
-                let n = require_number(v)?;
-                min_val = Some(match min_val {
-                    None => n,
-                    Some(cur) => {
-                        if n < cur {
-                            n
-                        } else {
-                            cur
-                        }
-                    }
-                });
-            }
-            Ok(Value::Number(min_val.unwrap()))
+            let values = non_empty_numbers("min", &args[0])?;
+            Ok(Value::Number(
+                values.into_iter().fold(f64::INFINITY, f64::min),
+            ))
         },
     }
 }
 
 /// max(array) -> Number
-/// คืนค่าสูงสุดใน array
+/// คืนค่าสูงสุดใน array (ข้าม null)
 pub fn max_arr() -> BuiltinFunction {
     BuiltinFunction {
         name: "max".to_string(),
         arity: 1,
         call: |args, _| {
-            let arr = require_array(&args[0])?;
-            if arr.is_empty() {
-                return Err(FormulaError::new(
-                    ErrorKind::FunctionError,
-                    "E504",
-                    "max ไม่สามารถใช้กับ array ว่าง",
-                    None,
-                ));
-            }
-            let mut max_val: Option<f64> = None;
-            for v in arr {
-                let n = require_number(v)?;
-                max_val = Some(match max_val {
-                    None => n,
-                    Some(cur) => {
-                        if n > cur {
-                            n
-                        } else {
-                            cur
-                        }
-                    }
-                });
-            }
-            Ok(Value::Number(max_val.unwrap()))
+            let values = non_empty_numbers("max", &args[0])?;
+            Ok(Value::Number(
+                values.into_iter().fold(f64::NEG_INFINITY, f64::max),
+            ))
         },
     }
 }
@@ -156,6 +99,29 @@ fn require_array(value: &Value) -> Result<&Vec<Value>, FormulaError> {
             None,
         )),
     }
+}
+
+/// ตัวเลขใน array โดยข้าม null (ช่องว่าง); สมาชิกชนิดอื่นเป็น error
+fn numbers(value: &Value) -> Result<Vec<f64>, FormulaError> {
+    require_array(value)?
+        .iter()
+        .filter(|item| !matches!(item, Value::Null))
+        .map(require_number)
+        .collect()
+}
+
+/// เหมือน [`numbers`] แต่ต้องมีอย่างน้อยหนึ่งตัว (min/max/avg ของชุดว่างไม่มีความหมาย)
+fn non_empty_numbers(function: &str, value: &Value) -> Result<Vec<f64>, FormulaError> {
+    let values = numbers(value)?;
+    if values.is_empty() {
+        return Err(FormulaError::new(
+            ErrorKind::FunctionError,
+            "E504",
+            &format!("{function} ไม่สามารถใช้กับ array ว่าง"),
+            None,
+        ));
+    }
+    Ok(values)
 }
 
 fn require_number(value: &Value) -> Result<f64, FormulaError> {
