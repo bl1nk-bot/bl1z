@@ -4,7 +4,7 @@
 //!
 //! The terminal frame is auto-sized to the screen (COLUMNS env → `stty
 //! size` → 80 fallback) and columns grow/shrink to keep every line inside
-//! it; per-column alignment, per-cell ANSI color, CJK/Thai-aware ellipsis
+//! it; per-cell ANSI color, CJK/Thai-aware ellipsis
 //! truncation. Markdown cells are never truncated — the renderer aligns
 //! them. Works across OSes.
 
@@ -12,20 +12,6 @@ use std::fmt::Write;
 use std::sync::OnceLock;
 
 use unicode_width::UnicodeWidthStr;
-
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "Center/Right ใช้เฉพาะในเทสต์และ markdown เท่านั้น ยังไม่มีคำสั่ง CLI ไหนสร้าง รอเจ้าของตัดสินว่าจะตัดหรือเก็บ"
-    )
-)]
-#[derive(Clone, Copy)]
-pub enum Align {
-    Left,
-    Center,
-    Right,
-}
 
 #[derive(Clone, Copy)]
 pub enum Color {
@@ -53,7 +39,6 @@ pub struct ColumnSpec {
     /// Cap on this column's width; the actual width auto-sizes to fit
     /// both the content and the terminal.
     pub max_width: usize,
-    pub align: Align,
     /// Header color for this column; row cells only take their own color.
     pub color: Option<Color>,
 }
@@ -131,22 +116,13 @@ fn truncate_ellipsis(s: &str, max_width: usize) -> String {
     out
 }
 
-fn pad_to_width(s: &str, width: usize, align: Align) -> String {
+fn pad_to_width(s: &str, width: usize) -> String {
     let current = visible_width(s);
     if current >= width {
         return s.to_string();
     }
 
-    let spaces = width - current;
-    match align {
-        Align::Left => format!("{s}{}", " ".repeat(spaces)),
-        Align::Right => format!("{}{}", " ".repeat(spaces), s),
-        Align::Center => {
-            let left = spaces / 2;
-            let right = spaces - left;
-            format!("{}{}{}", " ".repeat(left), s, " ".repeat(right))
-        }
-    }
+    format!("{s}{}", " ".repeat(width - current))
 }
 
 /// Escape cell text for GFM markdown tables: backslash, pipe, and newline.
@@ -352,8 +328,8 @@ impl TableRenderer {
     }
 
     /// GitHub-style markdown table honoring the repo's .editorconfig
-    /// `max_line_length` (root/`[*.md]`). Pipe-delimited rows, alignment
-    /// markers (`:---` / `---:` / `:---:`), `|` escaped as `\|`, newlines
+    /// `max_line_length` (root/`[*.md]`). Pipe-delimited rows, left-align
+    /// marker (`:---`), `|` escaped as `\|`, newlines
     /// collapsed to spaces. Columns are capped at `max_width`; when the
     /// line cap demands it, columns shrink and cells get `…` so no line
     /// exceeds the cap.
@@ -380,13 +356,9 @@ impl TableRenderer {
 
         if let Some(cap) = cap {
             // GFM separator cells need >= 3 dashes, so a column can't be
-            // narrower than 4 (5 when centered) even under a hard line cap.
-            for (i, col) in cols.iter().enumerate() {
-                let min_sep = match col.align {
-                    Align::Center => 5,
-                    _ => 4,
-                };
-                col_w[i] = col_w[i].max(min_sep);
+            // narrower than 4 even under a hard line cap.
+            for w in &mut col_w {
+                *w = (*w).max(4);
             }
             let bars = n + 1;
             let pads = (self.schema.left_pad + self.schema.right_pad) * n;
@@ -405,14 +377,10 @@ impl TableRenderer {
         let _ = writeln!(out, "{}", self.md_line(&col_w, &header));
 
         out.push('|');
-        for (i, col) in cols.iter().enumerate() {
+        for w in &col_w {
             // separator cell is exactly `col_w[i]` wide (colons included),
             // so its line length matches the data rows
-            let sep = match col.align {
-                Align::Left => format!(":{}", "-".repeat(col_w[i].saturating_sub(1))),
-                Align::Right => format!("{}:", "-".repeat(col_w[i].saturating_sub(1))),
-                Align::Center => format!(":{}:", "-".repeat(col_w[i].saturating_sub(2))),
-            };
+            let sep = format!(":{}", "-".repeat(w.saturating_sub(1)));
             let _ = write!(out, " {sep} |");
         }
         out.push('\n');
@@ -426,11 +394,11 @@ impl TableRenderer {
     fn md_line(&self, col_w: &[usize], cells: &[Cell]) -> String {
         let mut out = String::new();
         out.push('|');
-        for (i, col) in self.schema.columns.iter().enumerate() {
+        for (i, _) in self.schema.columns.iter().enumerate() {
             let cell = cells.get(i).map(|c| c.text.as_str()).unwrap_or("");
             let md = md_escape(cell);
             let truncated = truncate_ellipsis(&md, col_w[i]);
-            let padded = pad_to_width(&truncated, col_w[i], col.align);
+            let padded = pad_to_width(&truncated, col_w[i]);
             let _ = write!(out, " {padded} |");
         }
         out
@@ -492,12 +460,12 @@ impl TableRenderer {
         let mut out = String::new();
         out.push('│');
 
-        for (i, col) in self.schema.columns.iter().enumerate() {
+        for (i, _) in self.schema.columns.iter().enumerate() {
             let cell = cells.get(i);
             let raw = cell.map(|c| c.text.as_str()).unwrap_or("");
             let clean = sanitize_cell_text(raw);
             let truncated = truncate_ellipsis(&clean, widths[i]);
-            let padded = pad_to_width(&truncated, widths[i], col.align);
+            let padded = pad_to_width(&truncated, widths[i]);
 
             let color = cell.and_then(|c| c.color);
             let colored = ansi_wrap(&padded, color);
@@ -524,13 +492,11 @@ mod tests {
                 ColumnSpec {
                     title: "ID",
                     max_width: 10,
-                    align: Align::Left,
                     color: None,
                 },
                 ColumnSpec {
                     title: "STATUS",
                     max_width: 8,
-                    align: Align::Right,
                     color: None,
                 },
             ],
@@ -610,11 +576,9 @@ mod tests {
     }
 
     #[test]
-    fn align_right_pads_on_the_left() {
+    fn text_is_padded_on_the_right() {
         let out = truncate_ellipsis("abc", 10);
-        let padded = pad_to_width(&out, 10, Align::Right);
-        assert_eq!(padded, "       abc");
-        assert_eq!(pad_to_width("ab", 4, Align::Center), " ab ");
+        assert_eq!(pad_to_width(&out, 10), "abc       ");
     }
 
     #[test]
@@ -674,13 +638,11 @@ mod tests {
                 ColumnSpec {
                     title: "ID",
                     max_width: 8,
-                    align: Align::Left,
                     color: None,
                 },
                 ColumnSpec {
                     title: "S",
                     max_width: 6,
-                    align: Align::Left,
                     color: None,
                 },
             ],
