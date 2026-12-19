@@ -297,12 +297,17 @@ impl<'a> Parser<'a> {
                     if self.peek() == TokenKind::LParen {
                         let mut args = vec![expr];
                         args.extend(self.parse_call_args()?);
+                        // span ครอบจนถึง `)` ที่ parse_call_args เพิ่งกินไป
+                        let call_span = Span {
+                            start: span.start,
+                            end: self.tokens[self.pos - 1].span.end,
+                        };
                         expr = SpannedExpr::new(
                             Expr::FunctionCall {
                                 name: field_tok.lexeme.clone(),
                                 args,
                             },
-                            span,
+                            call_span,
                         );
                         continue;
                     }

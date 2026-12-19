@@ -48,11 +48,31 @@ fn group_direction_desc_reverses_order() {
     assert_eq!(keys(&groups), vec!["todo", "done", ""]);
 }
 
+// groupOrder ตามสเปก Obsidian: แสดงเฉพาะกลุ่มที่ระบุ ตามลำดับที่ระบุ,
+// list ว่าง = ซ่อนทุกกลุ่ม, null = กลุ่มของไฟล์ที่ไม่มีค่า, ค่าที่มีช่องว่างหัวท้ายยังตรงกลุ่ม
 #[test]
-fn group_order_lists_values_first_in_given_order() {
-    let order: Vec<serde_yaml::Value> = vec!["todo".into()];
-    let groups = group_rows(&table(), &group_by(None), Some(&order));
-    assert_eq!(keys(&groups), vec!["todo", "done", ""]);
+fn group_order_shows_only_listed_groups_in_that_order() {
+    let only_todo: Vec<serde_yaml::Value> = vec![" todo ".into()];
+    assert_eq!(
+        keys(&group_rows(&table(), &group_by(None), Some(&only_todo))),
+        vec!["todo"]
+    );
+    let none: Vec<serde_yaml::Value> = vec![];
+    assert!(group_rows(&table(), &group_by(None), Some(&none)).is_empty());
+    let with_empty: Vec<serde_yaml::Value> = vec![serde_yaml::Value::Null, "done".into()];
+    assert_eq!(
+        keys(&group_rows(&table(), &group_by(None), Some(&with_empty))),
+        vec!["", "done"]
+    );
+}
+
+// groupBy.direction ที่ไม่ใช่ ASC/DESC ต้องเป็น error ตอนอ่าน .base ไม่ใช่กลายเป็น ASC เงียบ ๆ
+#[test]
+fn invalid_group_direction_is_rejected() {
+    let bad = "views:\n  - type: table\n    name: T\n    groupBy:\n      property: status\n      direction: sideways\n";
+    assert!(base_view::BaseFile::parse(bad).is_err());
+    let ok = "views:\n  - type: table\n    name: T\n    groupBy:\n      property: status\n      direction: DESC\n";
+    assert!(base_view::BaseFile::parse(ok).is_ok());
 }
 
 #[test]
