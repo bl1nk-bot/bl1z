@@ -163,3 +163,9 @@ fn unknown_bracket_reference_is_null() {
 fn bare_bracket_array_literal_is_not_rewritten_as_a_property() {
     assert!(eval_bool(r#"len(["x"]) == 1"#, &row()).unwrap());
 }
+
+#[test]
+fn bases_functions_are_available_in_filters() {
+    assert!(eval_bool(r#"number("5") > 3"#, &row()).unwrap());
+    assert!(eval_bool("list(1) == list(list(1))", &row()).unwrap());
+}

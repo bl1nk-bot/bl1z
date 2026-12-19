@@ -63,6 +63,7 @@ pub fn compile(expression: &str) -> Result<CompiledFilter, ExprError> {
 
     let mut registry = FunctionRegistry::new();
     builtins::register_all(&mut registry);
+    crate::functions::register(&mut registry);
     Ok(CompiledFilter {
         ast,
         registry,
