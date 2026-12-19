@@ -59,3 +59,32 @@ fn invalid_yaml_is_reported() {
     let mut i18n = I18n::new("en");
     assert!(i18n.add_catalog("en", "key: [unterminated").is_err());
 }
+
+// ปุ่ม sidebar, ปุ่มติดดาว และแผงของมันต้องมีข้อความในแต่ละภาษาเอง (ไม่ hardcode ในแอป)
+// โหลด catalog ทีละภาษา เพื่อไม่ให้ภาษาไทยที่ขาดคีย์ผ่านเพราะ fallback เป็นอังกฤษ
+#[test]
+fn sidebar_strings_exist_in_both_locales() {
+    let keys = [
+        "nav.search",
+        "nav.agent",
+        "nav.dashboard",
+        "nav.starred",
+        "nav.marks",
+        "agent.none",
+        "starred.empty",
+        "starred.star",
+        "starred.needs_file",
+        "view.hidden",
+    ];
+    for (locale, catalog) in [
+        ("en", mylist_core::i18n::BUILTIN_EN),
+        ("th", mylist_core::i18n::BUILTIN_TH),
+    ] {
+        let mut i18n = I18n::new(locale);
+        i18n.add_catalog(locale, catalog).unwrap();
+        for key in keys {
+            assert_ne!(i18n.t(key), key, "missing {key} in {locale}");
+        }
+    }
+    assert_eq!(I18n::with_builtin("th").t("nav.starred"), "ติดดาว");
+}
