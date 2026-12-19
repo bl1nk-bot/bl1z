@@ -33,8 +33,8 @@ pub enum SummaryError {
 /// # Returns
 ///
 /// คอลัมน์ → ข้อความสรุป หรือ [`SummaryError`] ของคอลัมน์นั้นเมื่อไม่รู้จักชื่อหรือสูตรคำนวณไม่ได้
-/// (คอลัมน์ที่เสียไม่ทำให้คอลัมน์อื่นหาย); summary ที่นิยามเองใช้ `budget` ก้อนเดียวกับสูตร
-/// แต่ละตัวถูกตัดเมื่องบหมด คอลัมน์ที่ถูกตัดหรือถึงคิวหลังงบหมดได้ [`SummaryError::Timeout`]
+/// (คอลัมน์ที่เสียไม่ทำให้คอลัมน์อื่นหาย); ทุก summary ใช้ `budget` ก้อนเดียวกับสูตร
+/// ที่นิยามเองถูกตัดเมื่องบหมด คอลัมน์ที่ถูกตัดหรือถึงคิวหลังงบหมดได้ [`SummaryError::Timeout`]
 ///
 /// # Examples
 ///
@@ -59,6 +59,17 @@ pub fn compute(
     // สูตรที่นิยามเองแปลครั้งเดียวต่อชื่อ แม้หลายคอลัมน์จะใช้สูตรเดียวกัน
     let mut compiled: BTreeMap<&str, Result<bl1z::ast::SpannedExpr, String>> = BTreeMap::new();
     for (column, name) in view_summaries {
+        // งบหมดแล้ว = ไม่ไล่แถวต่อ ทั้ง built-in และที่นิยามเอง (.base ใส่ summary ได้ไม่จำกัด)
+        if budget.exceeded() {
+            out.insert(
+                column.clone(),
+                Err(SummaryError::Timeout {
+                    name: name.clone(),
+                    limit_ms: budget.limit_ms(),
+                }),
+            );
+            continue;
+        }
         let values: Vec<&str> = table
             .rows
             .iter()
@@ -71,10 +82,6 @@ pub fn compute(
             })
             .collect();
         let result = match custom.get(name) {
-            Some(_) if budget.exceeded() => Err(SummaryError::Timeout {
-                name: name.clone(),
-                limit_ms: budget.limit_ms(),
-            }),
             Some(expression) => {
                 // ตรวจความยาวก่อนแปล (สูตรยาวเกินเพดานของ engine ไม่ถูกแปลเลย)
                 let ast = compiled.entry(name.as_str()).or_insert_with(|| {
