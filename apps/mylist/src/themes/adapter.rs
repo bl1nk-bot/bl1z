@@ -13,11 +13,17 @@ const COLOR_MAP: &[(&str, &[&str])] = &[
     ("border", &["border"]),
     ("ring", &["border.focused", "border"]),
     ("input.border", &["border"]),
-    ("accent.background", &["element.hover", "element.background"]),
+    (
+        "accent.background",
+        &["element.hover", "element.background"],
+    ),
     ("accent.foreground", &["text"]),
     ("muted.background", &["surface.background"]),
     ("muted.foreground", &["text.muted"]),
-    ("panel.background", &["panel.background", "surface.background"]),
+    (
+        "panel.background",
+        &["panel.background", "surface.background"],
+    ),
     ("popover.background", &["elevated_surface.background"]),
     ("popover.foreground", &["text"]),
     ("primary.background", &["text.accent", "icon.accent"]),
@@ -36,19 +42,35 @@ const COLOR_MAP: &[(&str, &[&str])] = &[
     ),
     (
         "tab.background",
-        &["tab.inactive_background", "tab_bar.background", "editor.background"],
+        &[
+            "tab.inactive_background",
+            "tab_bar.background",
+            "editor.background",
+        ],
     ),
-    ("tab.active.background", &["tab.active_background", "editor.background"]),
+    (
+        "tab.active.background",
+        &["tab.active_background", "editor.background"],
+    ),
     ("tab.foreground", &["text.muted"]),
     ("tab.active.foreground", &["text"]),
     ("title_bar.background", &["title_bar.background"]),
     ("status_bar.background", &["status_bar.background"]),
-    ("sidebar.background", &["panel.background", "surface.background"]),
+    (
+        "sidebar.background",
+        &["panel.background", "surface.background"],
+    ),
     ("sidebar.border", &["border"]),
     ("sidebar.foreground", &["text"]),
     ("scrollbar.background", &["scrollbar.track.background"]),
-    ("scrollbar.thumb.background", &["scrollbar.thumb.background"]),
-    ("scrollbar.thumb.hover.background", &["scrollbar.thumb.hover_background"]),
+    (
+        "scrollbar.thumb.background",
+        &["scrollbar.thumb.background"],
+    ),
+    (
+        "scrollbar.thumb.hover.background",
+        &["scrollbar.thumb.hover_background"],
+    ),
     ("drop_target.background", &["drop_target.background"]),
     ("danger.background", &["error"]),
     ("success.background", &["success"]),
@@ -80,20 +102,48 @@ const HIGHLIGHT_KEYS: &[&str] = &[
     "editor.invisible",
     "editor.line_number",
     "syntax",
-    "error", "error.background", "error.border",
-    "warning", "warning.background", "warning.border",
-    "info", "info.background", "info.border",
-    "success", "success.background", "success.border",
-    "hint", "hint.background", "hint.border",
-    "conflict", "conflict.background", "conflict.border",
-    "created", "created.background", "created.border",
-    "deleted", "deleted.background", "deleted.border",
-    "modified", "modified.background", "modified.border",
-    "renamed", "renamed.background", "renamed.border",
-    "ignored", "ignored.background", "ignored.border",
-    "hidden", "hidden.background", "hidden.border",
-    "predictive", "predictive.background", "predictive.border",
-    "unreachable", "unreachable.background", "unreachable.border",
+    "error",
+    "error.background",
+    "error.border",
+    "warning",
+    "warning.background",
+    "warning.border",
+    "info",
+    "info.background",
+    "info.border",
+    "success",
+    "success.background",
+    "success.border",
+    "hint",
+    "hint.background",
+    "hint.border",
+    "conflict",
+    "conflict.background",
+    "conflict.border",
+    "created",
+    "created.background",
+    "created.border",
+    "deleted",
+    "deleted.background",
+    "deleted.border",
+    "modified",
+    "modified.background",
+    "modified.border",
+    "renamed",
+    "renamed.background",
+    "renamed.border",
+    "ignored",
+    "ignored.background",
+    "ignored.border",
+    "hidden",
+    "hidden.background",
+    "hidden.border",
+    "predictive",
+    "predictive.background",
+    "predictive.border",
+    "unreachable",
+    "unreachable.background",
+    "unreachable.border",
 ];
 
 /// ไฟล์นี้เป็นธีมของ Zed ไหม (มี `style` + `appearance` ในธีมแรก)
@@ -120,7 +170,10 @@ pub fn to_theme_set(zed: &Value) -> Value {
 
 fn convert_theme(theme: &Value) -> Value {
     let empty = Map::new();
-    let style = theme.get("style").and_then(Value::as_object).unwrap_or(&empty);
+    let style = theme
+        .get("style")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
     let text = |key: &str| style.get(key).and_then(Value::as_str);
 
     let mut colors = Map::new();
@@ -131,7 +184,11 @@ fn convert_theme(theme: &Value) -> Value {
     }
     // Zed ไม่มีคีย์ accent เดี่ยว มีแต่ `accents` (อาร์เรย์) — ใช้สีแรกเป็น primary ถ้ายังไม่มี
     if !colors.contains_key("primary.background") {
-        if let Some(color) = style.get("accents").and_then(|a| a.get(0)).and_then(Value::as_str) {
+        if let Some(color) = style
+            .get("accents")
+            .and_then(|a| a.get(0))
+            .and_then(Value::as_str)
+        {
             colors.insert("primary.background".into(), json!(color));
         }
     }
@@ -146,7 +203,12 @@ fn convert_theme(theme: &Value) -> Value {
 
     let highlight: Map<String, Value> = HIGHLIGHT_KEYS
         .iter()
-        .filter_map(|k| style.get(*k).filter(|v| !v.is_null()).map(|v| ((*k).into(), v.clone())))
+        .filter_map(|k| {
+            style
+                .get(*k)
+                .filter(|v| !v.is_null())
+                .map(|v| ((*k).into(), v.clone()))
+        })
         .collect();
 
     json!({
@@ -181,7 +243,9 @@ mod tests {
     #[test]
     fn detects_zed_but_not_native() {
         assert!(is_theme_file(&sample()));
-        assert!(!is_theme_file(&json!({"themes": [{"name": "x", "mode": "dark", "colors": {}}]})));
+        assert!(!is_theme_file(
+            &json!({"themes": [{"name": "x", "mode": "dark", "colors": {}}]})
+        ));
     }
 
     #[test]
@@ -217,13 +281,21 @@ mod tests {
     fn primary_falls_back_to_first_accent() {
         let mut z = sample();
         z["themes"][0]["style"]["accents"] = json!(["#00ff00ff", "#0000ffff"]);
-        assert_eq!(to_theme_set(&z)["themes"][0]["colors"]["primary.background"], "#00ff00ff");
+        assert_eq!(
+            to_theme_set(&z)["themes"][0]["colors"]["primary.background"],
+            "#00ff00ff"
+        );
     }
 
     #[test]
     fn passes_syntax_through_and_skips_missing() {
         let out = to_theme_set(&sample());
-        assert_eq!(out["themes"][0]["highlight"]["syntax"]["comment"]["color"], "#888888ff");
-        assert!(out["themes"][0]["colors"].get("title_bar.background").is_none());
+        assert_eq!(
+            out["themes"][0]["highlight"]["syntax"]["comment"]["color"],
+            "#888888ff"
+        );
+        assert!(out["themes"][0]["colors"]
+            .get("title_bar.background")
+            .is_none());
     }
 }

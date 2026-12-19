@@ -763,7 +763,11 @@ impl Render for EditorView {
                 }),
             ));
 
-        let mut editor_area = div().flex_1().relative().p(px(metrics::SPACE_MD)).child(body);
+        let mut editor_area = div()
+            .flex_1()
+            .relative()
+            .p(px(metrics::SPACE_MD))
+            .child(body);
         if self.open {
             editor_area = editor_area.child(popup);
         }
@@ -787,7 +791,11 @@ impl Render for EditorView {
                             .size(px(16.))
                             .text_color(muted_fg),
                     )
-                    .child(div().text_size(px(crate::metrics::FONT_UI)).child("Untitled")),
+                    .child(
+                        div()
+                            .text_size(px(crate::metrics::FONT_UI))
+                            .child("Untitled"),
+                    ),
             )
             .child(
                 div()
