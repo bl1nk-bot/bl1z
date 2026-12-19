@@ -16,6 +16,7 @@ use bl1z::{
     FunctionRegistry, Value,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ops::Range;
 use std::time::Duration;
 
 /// เวลาสูงสุดต่อการประเมินหนึ่งแถว: สูตรมาจากไฟล์ใน vault จึงต้องไม่ค้างแอป
@@ -293,7 +294,7 @@ fn rewrite_refs(tokens: &[Token]) -> (Vec<Token>, Vec<(String, String)>) {
         .filter(|token| token.kind == TokenKind::Identifier)
         .map(|token| token.lexeme.as_str())
         .collect();
-    let bound = bound_names(tokens);
+    let scopes = bound_scopes(tokens);
     let mut next_alias = 0;
     let mut refs: Vec<(String, String)> = Vec::new();
     let mut out = Vec::with_capacity(tokens.len());
@@ -319,11 +320,16 @@ fn rewrite_refs(tokens: &[Token]) -> (Vec<Token>, Vec<(String, String)>) {
             continue;
         }
 
-        // สะสม `ident (. ident)*` เป็นการอ้างอิงเดียว
-        // พารามิเตอร์ของ lambda/fn (`x` ใน `x => x.n`) เป็นตัวแปรภายใน: `x.n` คือ property
-        // ของค่าที่ผูกกับ x ไม่ใช่ช่อง `x.n` ของแถว จึงไม่แทนด้วย alias
+        // สะสม `ident (. ident)*` เป็นการอ้างอิงเดียว โดยไม่แทนสองกรณี:
+        // ชื่อหลัง `.` เป็น property ของค่าข้างหน้า (`t.p.n` ที่ t ผูกไว้, `(x).y`)
+        // และพารามิเตอร์ lambda/fn ภายในตัว lambda/fn นั้น (`x` ใน `x => x.n`)
+        // เพราะ `x.n` คือ property ของค่าที่ผูกกับ x ไม่ใช่ช่อง `x.n` ของแถว
         let mut end = i;
-        if tokens[i].kind == TokenKind::Identifier && !bound.contains(tokens[i].lexeme.as_str()) {
+        let after_dot = i > 0 && tokens[i - 1].kind == TokenKind::Dot;
+        if tokens[i].kind == TokenKind::Identifier
+            && !after_dot
+            && !is_bound_at(&scopes, i, tokens[i].lexeme.as_str())
+        {
             // หยุดก่อน `.ชื่อ(` เพราะนั่นคือ method call ไม่ใช่ส่วนของชื่อ property
             while is_kind(tokens, end + 1, &TokenKind::Dot)
                 && is_kind(tokens, end + 2, &TokenKind::Identifier)
@@ -367,44 +373,73 @@ fn rewrite_refs(tokens: &[Token]) -> (Vec<Token>, Vec<(String, String)>) {
     (out, refs)
 }
 
-/// ชื่อที่ expression ผูกเป็นตัวแปรเอง: พารามิเตอร์ lambda (`x =>`, `(a, b) =>`)
-/// และพารามิเตอร์ของ `fn ชื่อ(a, b) = ...`
-fn bound_names(tokens: &[Token]) -> BTreeSet<&str> {
-    let mut bound = BTreeSet::new();
+/// ขอบเขตของชื่อที่ expression ผูกเป็นตัวแปรเอง: (ช่วง token ของตัว body, ชื่อ)
+/// ได้จากพารามิเตอร์ lambda (`x =>`, `(a, b) =>`) และพารามิเตอร์ของ `fn ชื่อ(a, b) = ...`
+fn bound_scopes(tokens: &[Token]) -> Vec<(Range<usize>, &str)> {
+    let mut scopes = Vec::new();
     for (at, token) in tokens.iter().enumerate() {
-        match token.kind {
+        let (body, names) = match token.kind {
             TokenKind::Arrow if at > 0 => match tokens[at - 1].kind {
-                TokenKind::Identifier => {
-                    bound.insert(tokens[at - 1].lexeme.as_str());
-                }
-                TokenKind::RParen => params_before(tokens, at - 1, &mut bound),
-                _ => {}
+                TokenKind::Identifier => (at + 1, vec![tokens[at - 1].lexeme.as_str()]),
+                TokenKind::RParen => (at + 1, params_before(tokens, at - 1)),
+                _ => continue,
             },
             TokenKind::Fn => {
-                if let Some(close) = tokens[at..]
+                let Some(close) = tokens[at..]
                     .iter()
                     .position(|token| token.kind == TokenKind::RParen)
-                {
-                    params_before(tokens, at + close, &mut bound);
-                }
+                else {
+                    continue;
+                };
+                // ข้าม `)` และ `=` ไปที่ตัว body
+                (at + close + 2, params_before(tokens, at + close))
             }
+            _ => continue,
+        };
+        let range = body..body_end(tokens, body);
+        scopes.extend(names.into_iter().map(|name| (range.clone(), name)));
+    }
+    scopes
+}
+
+/// ตัว body ของ lambda/fn ยาวจนถึง `,` `;` หรือวงเล็บปิดที่ไม่มีคู่เปิดภายใน body
+/// (ตรงกับที่ parser อ่าน body ด้วย `parse_expression`) คืน index ถัดจาก token สุดท้าย
+fn body_end(tokens: &[Token], start: usize) -> usize {
+    let mut depth = 0usize;
+    for (at, token) in tokens.iter().enumerate().skip(start) {
+        match token.kind {
+            TokenKind::LParen | TokenKind::LBracket | TokenKind::LBrace => depth += 1,
+            TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace => {
+                if depth == 0 {
+                    return at;
+                }
+                depth -= 1;
+            }
+            TokenKind::Comma | TokenKind::Semicolon if depth == 0 => return at,
             _ => {}
         }
     }
-    bound
+    tokens.len()
+}
+
+/// `name` ถูกผูกเป็นตัวแปรที่ตำแหน่ง token `at` หรือไม่
+fn is_bound_at(scopes: &[(Range<usize>, &str)], at: usize, name: &str) -> bool {
+    scopes
+        .iter()
+        .any(|(range, bound)| *bound == name && range.contains(&at))
 }
 
 /// identifier ใน `( ... )` ที่ปิดตรง `close`: เดินถอยไปจนเจอวงเล็บเปิด
-fn params_before<'a>(tokens: &'a [Token], close: usize, bound: &mut BTreeSet<&'a str>) {
+fn params_before(tokens: &[Token], close: usize) -> Vec<&str> {
+    let mut names = Vec::new();
     for token in tokens[..close].iter().rev() {
         match token.kind {
             TokenKind::LParen => break,
-            TokenKind::Identifier => {
-                bound.insert(token.lexeme.as_str());
-            }
+            TokenKind::Identifier => names.push(token.lexeme.as_str()),
             _ => {}
         }
     }
+    names
 }
 
 /// alias ที่ไม่ชนกับ identifier ใน expression
