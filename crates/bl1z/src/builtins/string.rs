@@ -8,7 +8,7 @@ pub fn len() -> BuiltinFunction {
         name: "len".to_string(),
         arity: 1,
         call: |args, _| match &args[0] {
-            Value::String(s) => Ok(Value::Number(s.len() as f64)),
+            Value::String(s) => Ok(Value::Number(s.chars().count() as f64)),
             Value::Array(arr) => Ok(Value::Number(arr.len() as f64)),
             _ => Err(FormulaError::new(
                 ErrorKind::FunctionError,
