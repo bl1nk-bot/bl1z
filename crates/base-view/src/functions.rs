@@ -7,8 +7,23 @@ use bl1z::functions::BuiltinFunction;
 use bl1z::value::Duration;
 use bl1z::{FormulaError, FunctionRegistry, Value};
 
-fn fail(message: String) -> FormulaError {
-    FormulaError::new(ErrorKind::FunctionError, "E501", &message, None)
+fn error(kind: ErrorKind, message: String) -> FormulaError {
+    FormulaError::new(kind, "E501", &message, None)
+}
+
+/// Bases ใช้ `M` ใหญ่แทนเดือน (`m` เล็กคือนาที) แต่ jiff อ่านเดือนจาก `mo` เท่านั้น
+fn month_unit(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::new();
+    for (i, c) in chars.iter().enumerate() {
+        let standalone = !chars.get(i + 1).is_some_and(|n| n.is_alphabetic());
+        if *c == 'M' && standalone {
+            out.push_str("mo");
+        } else {
+            out.push(*c);
+        }
+    }
+    out
 }
 
 /// ลงทะเบียนฟังก์ชันของ Bases เข้า `registry`
@@ -17,7 +32,9 @@ pub fn register(registry: &mut FunctionRegistry) {
         name: "today".to_string(),
         arity: 0,
         call: |_, _| {
-            let start = jiff::ZonedDateTime::now().start_of_day().map_err(|e| fail(e.to_string()))?;
+            let start = jiff::ZonedDateTime::now()
+                .start_of_day()
+                .map_err(|e| error(ErrorKind::FunctionError, e.to_string()))?;
             Ok(Value::DateTime(start.timestamp()))
         },
     });
@@ -25,11 +42,19 @@ pub fn register(registry: &mut FunctionRegistry) {
         name: "duration".to_string(),
         arity: 1,
         call: |args, _| match &args[0] {
-            Value::String(text) => text
+            Value::String(text) => month_unit(text)
                 .parse::<jiff::Span>()
                 .map(|span| Value::Duration(Duration(span)))
-                .map_err(|_| fail(format!("duration อ่านไม่ออก: `{text}`"))),
-            other => Err(fail(format!("duration ต้องการ String แต่ได้ {}", other.type_name()))),
+                .map_err(|_| {
+                    error(
+                        ErrorKind::FunctionError,
+                        format!("duration อ่านไม่ออก: `{text}`"),
+                    )
+                }),
+            other => Err(error(
+                ErrorKind::TypeError,
+                format!("duration ต้องการ String แต่ได้ {}", other.type_name()),
+            )),
         },
     });
     registry.register(BuiltinFunction {
@@ -48,13 +73,17 @@ pub fn register(registry: &mut FunctionRegistry) {
         call: |args, _| match &args[0] {
             Value::Number(n) => Ok(Value::Number(*n)),
             Value::Bool(b) => Ok(Value::Number(f64::from(u8::from(*b)))),
-            Value::String(text) => text
-                .trim()
-                .parse::<f64>()
-                .map(Value::Number)
-                .map_err(|_| fail(format!("number แปลง `{text}` ไม่ได้"))),
+            Value::String(text) => text.trim().parse::<f64>().map(Value::Number).map_err(|_| {
+                error(
+                    ErrorKind::FunctionError,
+                    format!("number แปลง `{text}` ไม่ได้"),
+                )
+            }),
             Value::DateTime(ts) => Ok(Value::Number(ts.as_millisecond() as f64)),
-            other => Err(fail(format!("number แปลง {} ไม่ได้", other.type_name()))),
+            other => Err(error(
+                ErrorKind::TypeError,
+                format!("number แปลง {} ไม่ได้", other.type_name()),
+            )),
         },
     });
 }
@@ -62,6 +91,7 @@ pub fn register(registry: &mut FunctionRegistry) {
 #[cfg(test)]
 mod tests {
     use super::register;
+    use bl1z::error::ErrorKind;
     use bl1z::value::Duration;
     use bl1z::{evaluate, parse, tokenize, Context, FormulaError, FunctionRegistry, Value};
 
@@ -74,7 +104,10 @@ mod tests {
 
     #[test]
     fn today_is_start_of_current_day() {
-        let expected = jiff::ZonedDateTime::now().start_of_day().unwrap().timestamp();
+        let expected = jiff::ZonedDateTime::now()
+            .start_of_day()
+            .unwrap()
+            .timestamp();
         assert_eq!(eval("today()"), Ok(Value::DateTime(expected)));
     }
 
@@ -83,6 +116,27 @@ mod tests {
         let one_day = Duration(jiff::Span::new().days(1));
         assert_eq!(eval(r#"duration("1d")"#), Ok(Value::Duration(one_day)));
         assert!(eval(r#"duration("abc")"#).is_err());
+    }
+
+    #[test]
+    fn duration_capital_m_is_month_and_lowercase_m_is_minute() {
+        let month = Duration(jiff::Span::new().months(1));
+        let minute = Duration(jiff::Span::new().minutes(1));
+        assert_eq!(eval(r#"duration("1M")"#), Ok(Value::Duration(month)));
+        assert_eq!(eval(r#"duration("1m")"#), Ok(Value::Duration(minute)));
+    }
+
+    #[test]
+    fn wrong_argument_type_is_type_error_but_unreadable_text_is_function_error() {
+        assert_eq!(eval("duration(1)").unwrap_err().kind, ErrorKind::TypeError);
+        assert_eq!(
+            eval("number(list(1))").unwrap_err().kind,
+            ErrorKind::TypeError
+        );
+        assert_eq!(
+            eval(r#"duration("abc")"#).unwrap_err().kind,
+            ErrorKind::FunctionError
+        );
     }
 
     #[test]
