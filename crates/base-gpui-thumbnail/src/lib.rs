@@ -501,6 +501,33 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    // แถวเต็ม cap ที่ 320x180 ต้องไม่ดัน "+N more" หลุดขอบภาพ: แถวว่าง (ไม่มีตัวอักษร)
+    // จึงมีพิกเซลสว่างในแถบล่างได้จากข้อความ footer เท่านั้น
+    #[cfg(feature = "gpui-render")]
+    #[test]
+    fn gpui_render_keeps_more_footer_visible() {
+        let mut plan = probe_plan("Title");
+        plan.rows = (0..MAX_THUMBNAIL_ROWS)
+            .map(|index| RenderRow {
+                path: format!("{index}.md"),
+                cells: BTreeMap::new(),
+            })
+            .collect();
+        plan.total_rows = MAX_THUMBNAIL_ROWS + 7;
+        let Some(image) = render_or_skip(&plan) else {
+            return;
+        };
+        let band = image.height() - 24;
+        let lit = image
+            .enumerate_pixels()
+            .filter(|(_, y, p)| *y >= band && p.0[0] > 100 && p.0[1] > 100)
+            .count();
+        assert!(
+            lit > 10,
+            "footer text missing in bottom band ({lit} lit pixels)"
+        );
+    }
+
     // รูปใน property ต้องถูกวาดเป็นรูป ไม่ใช่ข้อความ path: รูปสีแดงล้วนต้องมีพิกเซลแดงในภาพ
     #[cfg(feature = "gpui-render")]
     #[test]
@@ -517,7 +544,10 @@ mod tests {
         }];
         plan.rows[0].cells = BTreeMap::from([("cover".to_owned(), "[[red.png]]".to_owned())]);
         plan.asset_root = root.clone();
-        let Some(image) = render_or_skip(&plan) else {
+        let rendered = render_or_skip(&plan);
+        // ลบโฟลเดอร์ก่อนตรวจผล: ทั้งกรณีข้าม (host ไม่มี renderer) และกรณี assert ล้ม
+        fs::remove_dir_all(root).unwrap();
+        let Some(image) = rendered else {
             return;
         };
         let red = image
@@ -525,7 +555,6 @@ mod tests {
             .filter(|p| p.0[0] > 200 && p.0[1] < 60 && p.0[2] < 60)
             .count();
         assert!(red > 50, "expected red image pixels, got {red}");
-        fs::remove_dir_all(root).unwrap();
     }
 
     fn unique_temp_dir() -> PathBuf {

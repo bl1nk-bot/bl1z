@@ -1,6 +1,6 @@
 use crate::{RenderColumn, RenderPlan, RenderRow, ThumbnailSize};
 use anyhow::Result;
-use base_view::asset::resolve_asset;
+use base_view::asset::AssetIndex;
 use base_view::{display_property_value, DisplayContext, DisplayValue};
 use gpui::{
     div, img, prelude::*, px, rgb, size, AnyElement, App, AppContext, HeadlessAppContext, Render,
@@ -70,7 +70,12 @@ pub fn render_thumbnail(plan: &RenderPlan, dimensions: ThumbnailSize) -> Result<
     let view_plan = plan.clone();
     let window = cx.open_window(
         size(px(dimensions.width as f32), px(dimensions.height as f32)),
-        move |_window, app: &mut App| app.new(|_| ThumbnailView { plan: view_plan }),
+        move |_window, app: &mut App| {
+            app.new(|_| ThumbnailView {
+                assets: AssetIndex::new(view_plan.asset_root.clone()),
+                plan: view_plan,
+            })
+        },
     )?;
     cx.run_until_parked();
     // `Window::render_to_image` แปลง frame ที่วาดล่าสุด จึงต้องวาด frame ก่อน capture
@@ -93,6 +98,8 @@ pub fn render_thumbnail(plan: &RenderPlan, dimensions: ThumbnailSize) -> Result<
 
 struct ThumbnailView {
     plan: RenderPlan,
+    /// หารูปครั้งเดียวต่อ href และสร้างสารบัญชื่อไฟล์ครั้งเดียวต่อภาพย่อ
+    assets: AssetIndex,
 }
 
 impl Render for ThumbnailView {
@@ -109,7 +116,7 @@ impl Render for ThumbnailView {
             .plan
             .rows
             .iter()
-            .map(|row| render_row(row, &self.plan.columns, &self.plan.asset_root));
+            .map(|row| render_row(row, &self.plan.columns, &self.assets));
         // แถวที่ไม่ได้วาดเพราะ cap ต้องบอกจำนวน ไม่ให้ภาพดูเหมือนข้อมูลมีแค่นั้น
         let hidden = self.plan.total_rows.saturating_sub(self.plan.rows.len());
         let more = (hidden > 0).then(|| {
@@ -127,7 +134,17 @@ impl Render for ThumbnailView {
             .bg(rgb(BACKGROUND))
             .child(title)
             .child(column_header)
-            .children(rows)
+            // แถวกินที่ที่เหลือและถูกตัดเมื่อล้น เพื่อให้ "+N more" ยังอยู่ในภาพเสมอ
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .overflow_hidden()
+                    .children(rows),
+            )
             .children(more)
     }
 }
@@ -151,11 +168,7 @@ fn render_column_header(columns: &[RenderColumn]) -> impl IntoElement {
         .children(cells)
 }
 
-fn render_row(
-    row: &RenderRow,
-    columns: &[RenderColumn],
-    asset_root: &std::path::Path,
-) -> impl IntoElement {
+fn render_row(row: &RenderRow, columns: &[RenderColumn], assets: &AssetIndex) -> impl IntoElement {
     let cells = columns.iter().map(|column| {
         let value = row.cells.get(&column.key).cloned().unwrap_or_default();
         let display = display_property_value(&column.key, &value, DisplayContext::preview());
@@ -168,13 +181,17 @@ fn render_row(
             .text_xs()
             .text_color(rgb(0xd7dce5));
         let content: AnyElement = match display {
-            DisplayValue::Image { source } => match resolve_asset(asset_root, &source) {
-                Some(path) => img(path).h(px(24.0)).into_any_element(),
-                // หาไฟล์ไม่เจอ = บอก path พร้อมสีเตือน ไม่ใช่ช่องว่างเงียบ ๆ
-                None => div()
-                    .text_color(rgb(0xe5a050))
-                    .child(format!("missing: {source}"))
-                    .into_any_element(),
+            DisplayValue::Image { source } => match assets.resolve_image(&source) {
+                Ok(path) => {
+                    // ไฟล์มีแต่ถอดรหัสไม่ได้ = บอก path พร้อมสีเตือน ไม่ใช่ช่องว่าง
+                    let fallback = format!("unreadable: {source}");
+                    img(path)
+                        .h(px(24.0))
+                        .with_fallback(move || warning(fallback.clone()))
+                        .into_any_element()
+                }
+                // ใช้รูปไม่ได้ = บอก path และเหตุผลพร้อมสีเตือน ไม่ใช่ช่องว่างเงียบ ๆ
+                Err(error) => warning(format!("{source}: {error}")),
             },
             DisplayValue::Text(text) | DisplayValue::Source(text) => text.into_any_element(),
             DisplayValue::UnderlinedUrl { label, .. } => {
@@ -194,6 +211,14 @@ fn render_row(
         .border_b_1()
         .border_color(rgb(0x3a414d))
         .children(cells)
+}
+
+/// ข้อความเตือนในช่อง (รูปใช้ไม่ได้)
+fn warning(text: String) -> AnyElement {
+    div()
+        .text_color(rgb(0xe5a050))
+        .child(text)
+        .into_any_element()
 }
 
 /// จำนวน pixel ที่ต่างจากสีพื้นหลัง

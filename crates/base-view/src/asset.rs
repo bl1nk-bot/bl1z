@@ -1,64 +1,179 @@
-//! หาไฟล์จริงของ embed/รูปที่อ้างใน property หรือโน้ต (ไม่ผูก GPUI)
+//! หาไฟล์จริงของรูปที่อ้างใน property หรือโน้ต (ไม่ผูก GPUI)
 //!
 //! ลำดับแบบ Obsidian: path สัมพัทธ์จาก vault ก่อน แล้วค่อยหาตามชื่อไฟล์ทั้ง vault
-//! path ที่ออกนอก vault (`..`, absolute) ไม่ถูก resolve
+//! (ไฟล์ที่ตื้นสุดชนะ ไม่ดูโฟลเดอร์ซ่อนและ symlink) path ที่ออกนอก vault ทั้งทาง `..`,
+//! path เต็ม และ symlink ไม่ถูกใช้ และรูปที่ใหญ่เกิน [`MAX_IMAGE_PIXELS`] ไม่ถูกส่งไปถอดรหัส
 
+use std::collections::{HashMap, VecDeque};
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
-/// หาไฟล์ของ `href` ภายใน vault `root`
-///
-/// # Arguments
-///
-/// * `root` - โฟลเดอร์ vault
-/// * `href` - ค่าที่ได้จาก [`crate::DisplayValue::Image`] เช่น `attachments/cover.png` หรือ `cover.png`
-///
-/// # Returns
-///
-/// path ของไฟล์ หรือ `None` เมื่อไม่พบหรือ `href` พยายามออกนอก vault
-///
-/// # Examples
-///
-/// ```
-/// let root = std::env::temp_dir();
-/// assert_eq!(base_view::asset::resolve_asset(&root, "../x.png"), None);
-/// ```
-pub fn resolve_asset(root: &Path, href: &str) -> Option<PathBuf> {
-    let relative = Path::new(href);
-    if relative.is_absolute()
-        || relative
-            .components()
-            .any(|component| !matches!(component, Component::Normal(_)))
-    {
-        return None;
-    }
-    let direct = root.join(relative);
-    if direct.is_file() {
-        return Some(direct);
-    }
-    // ชื่อไฟล์อย่างเดียว (wikilink `[[cover.png]]`) หาทั้ง vault ตามลำดับชื่อเพื่อผลคงที่
-    let name = relative.file_name()?;
-    if relative.components().count() != 1 {
-        return None;
-    }
-    find_by_name(root, name)
+/// เพดานจำนวน pixel ของรูปที่ยอมให้ถอดรหัส (4096x4096 ≈ 64 MB เมื่อเป็น RGBA)
+pub const MAX_IMAGE_PIXELS: u64 = 4096 * 4096;
+
+/// เหตุที่ใช้รูปไม่ได้ ให้ผู้เรียกแสดงแทนรูป
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum AssetError {
+    #[error("ไม่พบไฟล์ใน vault")]
+    NotFound,
+    #[error("อยู่นอก vault")]
+    OutsideVault,
+    #[error("รูปใหญ่เกินไป ({width}x{height})")]
+    TooLarge { width: u64, height: u64 },
+    #[error("อ่านขนาดรูปไม่ได้: {0}")]
+    Unreadable(String),
 }
 
-fn find_by_name(dir: &Path, name: &std::ffi::OsStr) -> Option<PathBuf> {
-    let mut entries: Vec<PathBuf> = fs::read_dir(dir)
-        .ok()?
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .collect();
-    entries.sort();
-    // ไม่ตาม symlink ของโฟลเดอร์ กันวนซ้ำและกันหลุดออกนอก vault
-    let (dirs, files): (Vec<PathBuf>, Vec<PathBuf>) = entries
-        .into_iter()
-        .partition(|path| fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_dir()));
-    if let Some(found) = files
-        .into_iter()
-        .find(|path| path.file_name() == Some(name))
-    {
-        return Some(found);
+/// ตัวหารูปของ vault หนึ่ง เก็บผลไว้ใช้ซ้ำ (สร้างครั้งเดียวต่อการโหลดตาราง/ภาพย่อ)
+///
+/// สารบัญชื่อไฟล์ทั้ง vault สร้างครั้งเดียวเมื่อมีการหาตามชื่อไฟล์ครั้งแรก
+#[derive(Debug)]
+pub struct AssetIndex {
+    root: PathBuf,
+    names: OnceLock<HashMap<OsString, PathBuf>>,
+    resolved: Mutex<HashMap<String, Result<PathBuf, AssetError>>>,
+}
+
+impl AssetIndex {
+    /// ตัวหารูปของ vault `root`
+    ///
+    /// # Arguments
+    ///
+    /// * `root` - โฟลเดอร์ vault
+    ///
+    /// # Returns
+    ///
+    /// `AssetIndex` ที่ยังไม่ได้อ่านดิสก์
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let index = base_view::asset::AssetIndex::new(std::env::temp_dir());
+    /// assert!(index.resolve_image("../x.png").is_err());
+    /// ```
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self {
+            root: root.into(),
+            names: OnceLock::new(),
+            resolved: Mutex::new(HashMap::new()),
+        }
     }
-    dirs.iter().find_map(|sub| find_by_name(sub, name))
+
+    /// หาไฟล์รูปของ `href` ภายใน vault และตรวจขนาดจากหัวไฟล์ (ไม่ถอดรหัสภาพ)
+    ///
+    /// # Arguments
+    ///
+    /// * `href` - ค่าที่ได้จาก [`crate::DisplayValue::Image`] เช่น `attachments/cover.png` หรือ `cover.png`
+    ///
+    /// # Returns
+    ///
+    /// path ของไฟล์ หรือ [`AssetError`] ที่บอกว่าทำไมใช้ไม่ได้
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use base_view::asset::{AssetError, AssetIndex};
+    /// let index = AssetIndex::new(std::env::temp_dir());
+    /// assert_eq!(index.resolve_image("../x.png"), Err(AssetError::OutsideVault));
+    /// ```
+    pub fn resolve_image(&self, href: &str) -> Result<PathBuf, AssetError> {
+        if let Some(found) = self.cache().get(href) {
+            return found.clone();
+        }
+        let result = self
+            .locate(href)
+            .and_then(|path| check_size(&path).map(|()| path));
+        self.cache().insert(href.to_owned(), result.clone());
+        result
+    }
+
+    fn cache(&self) -> std::sync::MutexGuard<'_, HashMap<String, Result<PathBuf, AssetError>>> {
+        // cache เสียหายได้แค่เมื่อ thread อื่น panic ระหว่างเขียน; ใช้ค่าที่มีต่อได้
+        self.resolved
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn locate(&self, href: &str) -> Result<PathBuf, AssetError> {
+        let relative = Path::new(href);
+        if relative.is_absolute()
+            || relative
+                .components()
+                .any(|component| !matches!(component, Component::Normal(_)))
+        {
+            return Err(AssetError::OutsideVault);
+        }
+        let direct = self.root.join(relative);
+        if direct.exists() {
+            return self.confine(direct);
+        }
+        // ชื่อไฟล์อย่างเดียว (wikilink `[[cover.png]]`) หาจากสารบัญทั้ง vault
+        if relative.components().count() != 1 {
+            return Err(AssetError::NotFound);
+        }
+        self.names
+            .get_or_init(|| index_names(&self.root))
+            .get(relative.as_os_str())
+            .cloned()
+            .ok_or(AssetError::NotFound)
+    }
+
+    /// path ที่ตาม symlink แล้วต้องยังอยู่ใต้ vault และเป็นไฟล์
+    fn confine(&self, path: PathBuf) -> Result<PathBuf, AssetError> {
+        let root = fs::canonicalize(&self.root).map_err(|_| AssetError::NotFound)?;
+        let real = fs::canonicalize(&path).map_err(|_| AssetError::NotFound)?;
+        if !real.starts_with(&root) {
+            return Err(AssetError::OutsideVault);
+        }
+        if !real.is_file() {
+            return Err(AssetError::NotFound);
+        }
+        Ok(path)
+    }
+}
+
+/// ชื่อไฟล์ → path ที่ตื้นสุด (เดินทีละชั้น เรียงชื่อในชั้นเพื่อผลคงที่)
+/// ข้ามโฟลเดอร์/ไฟล์ที่ขึ้นต้นด้วย `.` และ symlink ทั้งหมด กันวนซ้ำและกันหลุดนอก vault
+fn index_names(root: &Path) -> HashMap<OsString, PathBuf> {
+    let mut names = HashMap::new();
+    let mut queue = VecDeque::from([root.to_path_buf()]);
+    while let Some(dir) = queue.pop_front() {
+        let Ok(read) = fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut entries: Vec<(PathBuf, fs::FileType)> = read
+            .filter_map(Result::ok)
+            .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
+            .filter_map(|entry| Some((entry.path(), entry.file_type().ok()?)))
+            .collect();
+        entries.sort_by(|a, b| a.0.cmp(&b.0));
+        for (path, kind) in entries {
+            if kind.is_dir() {
+                queue.push_back(path);
+            } else if kind.is_file() {
+                if let Some(name) = path.file_name() {
+                    names.entry(name.to_owned()).or_insert(path);
+                }
+            }
+        }
+    }
+    names
+}
+
+/// อ่านขนาดจากหัวไฟล์; SVG วาดตามขนาดที่แสดงจึงไม่ต้องตรวจ
+fn check_size(path: &Path) -> Result<(), AssetError> {
+    let is_svg = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"));
+    if is_svg {
+        return Ok(());
+    }
+    let size = imagesize::size(path).map_err(|error| AssetError::Unreadable(error.to_string()))?;
+    let (width, height) = (size.width as u64, size.height as u64);
+    if width.saturating_mul(height) > MAX_IMAGE_PIXELS {
+        return Err(AssetError::TooLarge { width, height });
+    }
+    Ok(())
 }

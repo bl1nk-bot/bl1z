@@ -47,7 +47,8 @@ pub struct EditorView {
     table_open: bool,
     table: Option<base_view::Table>,
     /// vault ของตาราง ใช้หาไฟล์รูปที่อ้างใน property
-    table_root: Option<PathBuf>,
+    /// ตัวหารูปของ vault ที่ตารางอ้าง (เก็บผลไว้ใช้ซ้ำทุก frame)
+    table_assets: Option<base_view::asset::AssetIndex>,
     /// กลุ่มตาม `groupBy` ของ view (ว่าง = ไม่จัดกลุ่ม)
     table_groups: Vec<base_view::RowGroup>,
     /// summary ท้ายคอลัมน์ตาม `summaries` ของ view
@@ -113,7 +114,7 @@ impl EditorView {
             search_results: Vec::new(),
             table_open: false,
             table: None,
-            table_root: None,
+            table_assets: None,
             table_groups: Vec::new(),
             table_summaries: Default::default(),
             table_labels: Vec::new(),
@@ -266,7 +267,7 @@ impl EditorView {
     /// เก็บเหตุผลที่โหลดไม่ได้ไว้ใน `table_note` — ไม่แสดงตารางว่างเงียบ ๆ
     fn load_table(&mut self) {
         self.table = None;
-        self.table_root = None;
+        self.table_assets = None;
         self.table_groups.clear();
         self.table_summaries.clear();
         self.table_labels.clear();
@@ -315,7 +316,7 @@ impl EditorView {
         if !is_base {
             match base_view::dataset::load_single(&path) {
                 Ok(table) => {
-                    self.table_root = Some(root.clone());
+                    self.table_assets = Some(base_view::asset::AssetIndex::new(root.clone()));
                     self.table = Some(table);
                 }
                 Err(error) => self.table_note = Some(format!("อ่านตารางไม่ได้: {error}")),
@@ -416,7 +417,7 @@ impl EditorView {
         if !notes.is_empty() {
             self.table_note = Some(notes.join(" · "));
         }
-        self.table_root = Some(root);
+        self.table_assets = Some(base_view::asset::AssetIndex::new(root));
         self.table = Some(table);
         self.table_labels = labels;
     }
@@ -534,7 +535,7 @@ impl EditorView {
         self.current_path = Some(key);
         self.table_open = false;
         self.table = None;
-        self.table_root = None;
+        self.table_assets = None;
         self.table_groups.clear();
         self.table_summaries.clear();
         self.table_labels.clear();
@@ -772,7 +773,7 @@ impl Render for EditorView {
             let table_body = match &self.table {
                 Some(table) => crate::table::render(
                     table,
-                    self.table_root.as_deref(),
+                    self.table_assets.as_ref(),
                     &self.table_groups,
                     &self.table_summaries,
                     &self.table_labels,
