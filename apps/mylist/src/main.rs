@@ -64,7 +64,7 @@ mod gui {
             .run(move |cx| {
                 // ธีมทั้งหมดมาจาก JSON ตาม settings.theme; ภาษาตาม settings.locale
                 gpui::component::init(cx);
-                crate::themes::init(cx, &settings);
+                let theme_problems = crate::themes::init(cx, &settings);
                 crate::keymap::bind(cx, &settings);
 
                 let i18n = mylist_core::I18n::with_builtin(locale);
@@ -84,7 +84,9 @@ mod gui {
                 // gpui 0.3: open_window คืน Task (async) แทน Result
                 // เปิดหน้าต่างหลักไม่ได้ต้องจบแอป (เดิม .expect ทำให้ crash ดัง ๆ)
                 let opening = cx.open_window(window_options, move |window, cx| {
-                    let view = cx.new(|cx| EditorView::new(window, cx, settings.clone()));
+                    let view = cx.new(|cx| {
+                        EditorView::new(window, cx, settings.clone(), theme_problems.clone())
+                    });
                     cx.new(|cx| Root::new(view, window, cx))
                 });
                 cx.spawn(async move |cx| {

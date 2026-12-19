@@ -18,10 +18,22 @@ use std::rc::Rc;
 #[folder = "themes/"]
 struct ThemeAssets;
 
-pub fn init(cx: &mut App, settings: &Settings) {
+/// ตั้งธีมตาม settings คืนปัญหาที่ผู้ใช้ต้องเห็น (โฟลเดอร์ธีมสร้างไม่ได้, ไฟล์ธีมอ่านไม่ได้)
+pub fn init(cx: &mut App, settings: &Settings) -> Vec<String> {
+    let mut problems = Vec::new();
     // สร้างโฟลเดอร์ให้ผู้ใช้วางไฟล์ธีมได้เลย
-    let _ = std::fs::create_dir_all(themes_dir());
+    if let Err(problem) = ensure_themes_dir(&themes_dir()) {
+        problems.push(problem);
+    }
+    problems.extend(LOADED.with(|cell| cell.get_or_init(load).problems.clone()));
     apply_named(cx, &settings.theme, settings.is_dark());
+    problems
+}
+
+/// สร้างโฟลเดอร์ธีมของผู้ใช้ (มีอยู่แล้ว = ผ่าน) error เป็นข้อความพร้อม path
+fn ensure_themes_dir(dir: &std::path::Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir)
+        .map_err(|error| format!("สร้างโฟลเดอร์ธีมไม่ได้: {} ({error})", dir.display()))
 }
 
 pub fn themes_dir() -> PathBuf {
@@ -58,23 +70,45 @@ struct Loaded {
     sets: Vec<ThemeSet>,
     /// ไฟล์ของผู้ใช้ที่เห็นตอนโหลด — เทียบกับตอนนี้เพื่อรู้ว่าต้องรีสตาร์ทไหม
     seen: Vec<(String, Option<std::time::SystemTime>)>,
+    /// ไฟล์ธีมที่อ่านไม่ได้ (ที่ฝังมาและของผู้ใช้) ให้แอปแสดงบนหน้าจอ
+    problems: Vec<String>,
 }
 
-/// ธีมที่ฝังมาก่อน แล้วตามด้วยไฟล์ที่ผู้ใช้วางเอง
 fn load() -> Loaded {
-    let mut sets: Vec<ThemeSet> = ThemeAssets::iter()
-        .filter_map(|file| ThemeAssets::get(file.as_ref()))
-        .filter_map(|asset| parse_set(&asset.data))
+    // ไฟล์ธีมคือ .json เท่านั้น (เหมือนโฟลเดอร์ของผู้ใช้ใน `snapshot`)
+    let bundled = ThemeAssets::iter()
+        .filter(|file| file.ends_with(".json"))
+        .filter_map(|file| {
+            let asset = ThemeAssets::get(file.as_ref())?;
+            Some((file.to_string(), asset.data.into_owned()))
+        })
         .collect();
-    let seen = snapshot(&themes_dir());
-    for (name, _) in &seen {
-        let path = themes_dir().join(name);
-        match std::fs::read(&path).ok().and_then(|b| parse_set(&b)) {
+    load_from(bundled, &themes_dir())
+}
+
+/// ธีมที่ฝังมาก่อน แล้วตามด้วยไฟล์ที่ผู้ใช้วางใน `dir` ไฟล์ที่อ่านไม่ได้ถูกบันทึกใน `problems`
+fn load_from(bundled: Vec<(String, Vec<u8>)>, dir: &std::path::Path) -> Loaded {
+    let mut sets = Vec::new();
+    let mut problems = Vec::new();
+    for (name, bytes) in bundled {
+        match parse_set(&bytes) {
             Some(set) => sets.push(set),
-            None => eprintln!("อ่านธีมไม่ได้ (ต้องเป็นไฟล์ธีม Zed): {}", path.display()),
+            None => problems.push(format!("ธีมที่ฝังมาอ่านไม่ได้: {name}")),
         }
     }
-    Loaded { sets, seen }
+    let seen = snapshot(dir);
+    for (name, _) in &seen {
+        let path = dir.join(name);
+        match std::fs::read(&path).ok().and_then(|b| parse_set(&b)) {
+            Some(set) => sets.push(set),
+            None => problems.push(format!("อ่านธีมไม่ได้ (ต้องเป็นไฟล์ธีม Zed): {}", path.display())),
+        }
+    }
+    Loaded {
+        sets,
+        seen,
+        problems,
+    }
 }
 
 thread_local! {
@@ -91,12 +125,14 @@ pub fn needs_restart() -> bool {
     LOADED.with(|cell| cell.get_or_init(load).seen != snapshot(&themes_dir()))
 }
 
-/// เปิดแอปตัวใหม่แล้วปิดตัวนี้ (ปุ่ม "Restart to load themes")
-pub fn restart(cx: &mut App) {
-    match std::env::current_exe().and_then(|exe| std::process::Command::new(exe).spawn()) {
-        Ok(_) => cx.quit(),
-        Err(err) => eprintln!("รีสตาร์ทไม่ได้: {err}"),
-    }
+/// เปิดแอปตัวใหม่แล้วปิดตัวนี้ (ปุ่ม "Restart to load themes") error ให้ผู้เรียกแสดง
+pub fn restart(cx: &mut App) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|err| format!("รีสตาร์ทไม่ได้: {err}"))?;
+    std::process::Command::new(exe)
+        .spawn()
+        .map_err(|err| format!("รีสตาร์ทไม่ได้: {err}"))?;
+    cx.quit();
+    Ok(())
 }
 
 /// ชื่อธีมทั้งหมด (เรียงตัวอักษร) สำหรับ picker
@@ -165,7 +201,7 @@ pub fn apply_named(cx: &mut App, name: &str, dark: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_set, snapshot, ThemeAssets};
+    use super::{ensure_themes_dir, load_from, parse_set, snapshot, ThemeAssets};
 
     // ธีมที่ฝังมาทุกไฟล์ต้องเป็น Zed และโหลดเป็น ThemeSet ได้จริง
     #[test]
@@ -208,5 +244,42 @@ mod tests {
         std::fs::remove_file(&file).unwrap();
         assert_eq!(before, snapshot(&dir));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ธีมที่ฝังมาหรือไฟล์ของผู้ใช้ที่อ่านไม่ได้ต้องถูกรายงานพร้อมชื่อไฟล์ ไม่หายเงียบ
+    // ส่วนไฟล์ที่ถูกต้องยังโหลดตามปกติ
+    #[test]
+    fn unreadable_themes_are_reported_by_file_name() {
+        let dir = std::env::temp_dir().join(format!("mylist-themes-bad-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("broken-user.json"), "{ not json").unwrap();
+        let good = ThemeAssets::iter().find(|f| f.ends_with(".json")).unwrap();
+        let good_bytes = ThemeAssets::get(good.as_ref()).unwrap().data.into_owned();
+        let bundled = vec![
+            (good.to_string(), good_bytes),
+            ("broken-bundled.json".to_owned(), b"{}".to_vec()),
+        ];
+        let loaded = load_from(bundled, &dir);
+        assert_eq!(loaded.sets.len(), 1);
+        assert_eq!(loaded.problems.len(), 2, "{:?}", loaded.problems);
+        assert!(loaded.problems[0].contains("broken-bundled.json"));
+        assert!(loaded.problems[1].contains("broken-user.json"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // สร้างโฟลเดอร์ธีมไม่ได้ (มีไฟล์ชื่อเดียวกันขวาง) ต้องได้ข้อความบอก path ไม่ใช่เงียบ
+    #[test]
+    fn themes_dir_failure_is_reported() {
+        let blocker =
+            std::env::temp_dir().join(format!("mylist-themes-file-{}", std::process::id()));
+        std::fs::write(&blocker, "not a folder").unwrap();
+        let problem = ensure_themes_dir(&blocker).unwrap_err();
+        assert!(
+            problem.contains(&blocker.display().to_string()),
+            "{problem}"
+        );
+        assert!(ensure_themes_dir(&std::env::temp_dir()).is_ok());
+        std::fs::remove_file(&blocker).unwrap();
     }
 }

@@ -77,7 +77,13 @@ pub struct EditorView {
 }
 
 impl EditorView {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>, settings: Settings) -> Self {
+    /// `startup_problems` = ปัญหาตอนเปิดแอป (เช่นไฟล์ธีมอ่านไม่ได้) แสดงในแถบ error
+    pub fn new(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        settings: Settings,
+        startup_problems: Vec<String>,
+    ) -> Self {
         let editor = cx.new(|cx| EditorState::new(window, cx).placeholder("Start typing…"));
         let search_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Search documents…"));
@@ -86,10 +92,14 @@ impl EditorView {
 
         let engine = CompletionEngine::new(autocomplete::default_symbols());
         let marker_file = MarkerFile::open(marker_store_path());
-        let marker_load_error = marker_file.load_error().map(|error| {
-            eprintln!("mylist: {error}");
-            error.to_owned()
-        });
+        let mut problems = startup_problems;
+        if let Some(error) = marker_file.load_error() {
+            problems.push(error.to_owned());
+        }
+        for problem in &problems {
+            eprintln!("mylist: {problem}");
+        }
+        let startup_error = (!problems.is_empty()).then(|| problems.join(" · "));
         let sub = cx.subscribe(&editor, |this, _input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 this.refresh(cx);
@@ -125,7 +135,7 @@ impl EditorView {
             view_names: Vec::new(),
             view_index: 0,
             table_note: None,
-            error: marker_load_error,
+            error: startup_error,
             table_focus: cx.focus_handle(),
             markers: Markers::default(),
             marker_file,
@@ -734,7 +744,12 @@ impl Render for EditorView {
                 .text_size(px(crate::metrics::FONT_UI))
                 .text_color(accent)
                 .child("Restart to load new themes")
-                .on_click(cx.listener(|_this, _ev, _window, cx| themes::restart(cx)))
+                .on_click(cx.listener(|this, _ev, _window, cx| {
+                    if let Err(problem) = themes::restart(cx) {
+                        this.report_error(problem);
+                        cx.notify();
+                    }
+                }))
         });
 
         let theme_panel = div()
