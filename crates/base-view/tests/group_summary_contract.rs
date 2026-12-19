@@ -4,6 +4,10 @@ use base_view::dataset::Row;
 use base_view::{group_rows, group_table, summary, GroupBy, Table};
 use std::collections::BTreeMap;
 
+fn budget() -> base_view::formula::TableBudget {
+    base_view::formula::TableBudget::new(base_view::formula::TABLE_EVAL_LIMIT)
+}
+
 fn table() -> Table {
     let row = |path: &str, status: &str, price: &str| Row {
         path: path.into(),
@@ -78,14 +82,26 @@ fn invalid_group_direction_is_rejected() {
 #[test]
 fn builtin_summaries_per_column() {
     let view = BTreeMap::from([("price".to_string(), "Sum".to_string())]);
-    let result = summary::compute(&table(), &view, &BTreeMap::new(), &BTreeMap::new());
+    let result = summary::compute(
+        &table(),
+        &view,
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        &budget(),
+    );
     assert_eq!(result.get("price").cloned(), Some(Ok("20".to_string())));
 
     let view = BTreeMap::from([
         ("price".to_string(), "Average".to_string()),
         ("status".to_string(), "Empty".to_string()),
     ]);
-    let result = summary::compute(&table(), &view, &BTreeMap::new(), &BTreeMap::new());
+    let result = summary::compute(
+        &table(),
+        &view,
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        &budget(),
+    );
     assert_eq!(result.get("price").cloned(), Some(Ok("5".to_string())));
     assert_eq!(result.get("status").cloned(), Some(Ok("1".to_string())));
 }
@@ -94,14 +110,20 @@ fn builtin_summaries_per_column() {
 fn custom_summary_formula_receives_values() {
     let custom = BTreeMap::from([("Top".to_string(), "max(values)".to_string())]);
     let view = BTreeMap::from([("price".to_string(), "Top".to_string())]);
-    let result = summary::compute(&table(), &view, &custom, &BTreeMap::new());
+    let result = summary::compute(&table(), &view, &custom, &BTreeMap::new(), &budget());
     assert_eq!(result.get("price").cloned(), Some(Ok("10".to_string())));
 }
 
 #[test]
 fn unknown_summary_name_is_an_error() {
     let view = BTreeMap::from([("price".to_string(), "Nope".to_string())]);
-    let result = summary::compute(&table(), &view, &BTreeMap::new(), &BTreeMap::new());
+    let result = summary::compute(
+        &table(),
+        &view,
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        &budget(),
+    );
     assert_eq!(
         result.get("price").cloned(),
         Some(Err(summary::SummaryError::Unknown("Nope".into())))
@@ -129,13 +151,25 @@ fn dates_table() -> Table {
 #[test]
 fn earliest_and_latest_compare_as_time() {
     let view = BTreeMap::from([("when".to_string(), "Latest".to_string())]);
-    let out = summary::compute(&dates_table(), &view, &BTreeMap::new(), &BTreeMap::new());
+    let out = summary::compute(
+        &dates_table(),
+        &view,
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        &budget(),
+    );
     assert_eq!(
         out.get("when").cloned().map(Result::unwrap),
         Some("2024-03-01T09:00:00Z".to_string())
     );
     let view = BTreeMap::from([("when".to_string(), "Earliest".to_string())]);
-    let out = summary::compute(&dates_table(), &view, &BTreeMap::new(), &BTreeMap::new());
+    let out = summary::compute(
+        &dates_table(),
+        &view,
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        &budget(),
+    );
     assert_eq!(
         out.get("when").cloned().map(Result::unwrap),
         Some("2024-02-28".to_string())
@@ -146,7 +180,13 @@ fn earliest_and_latest_compare_as_time() {
 #[test]
 fn range_of_dates_is_latest_minus_earliest() {
     let view = BTreeMap::from([("when".to_string(), "Range".to_string())]);
-    let out = summary::compute(&dates_table(), &view, &BTreeMap::new(), &BTreeMap::new());
+    let out = summary::compute(
+        &dates_table(),
+        &view,
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        &budget(),
+    );
     assert_eq!(
         out.get("when").cloned().map(Result::unwrap),
         Some("2d 9h".to_string())
@@ -158,7 +198,7 @@ fn range_of_dates_is_latest_minus_earliest() {
 fn custom_summary_values_include_empty_entries() {
     let custom = BTreeMap::from([("All".to_string(), "count(values)".to_string())]);
     let view = BTreeMap::from([("status".to_string(), "All".to_string())]);
-    let out = summary::compute(&table(), &view, &custom, &BTreeMap::new());
+    let out = summary::compute(&table(), &view, &custom, &BTreeMap::new(), &budget());
     assert_eq!(
         out.get("status").cloned().map(Result::unwrap),
         Some("4".to_string())
@@ -173,7 +213,7 @@ fn one_broken_summary_keeps_the_others() {
         ("price".to_string(), "Sum".to_string()),
         ("status".to_string(), "Bad".to_string()),
     ]);
-    let out = summary::compute(&table(), &view, &custom, &BTreeMap::new());
+    let out = summary::compute(&table(), &view, &custom, &BTreeMap::new(), &budget());
     assert_eq!(out.get("price").cloned(), Some(Ok("20".to_string())));
     assert!(matches!(
         out.get("status"),
@@ -198,7 +238,7 @@ fn custom_aggregates_skip_empty_cells() {
     ] {
         let custom = BTreeMap::from([("F".to_string(), formula.to_string())]);
         let view = BTreeMap::from([("price".to_string(), "F".to_string())]);
-        let out = summary::compute(&data, &view, &custom, &BTreeMap::new());
+        let out = summary::compute(&data, &view, &custom, &BTreeMap::new(), &budget());
         assert_eq!(
             out.get("price").cloned(),
             Some(Ok(expected.to_string())),
@@ -216,7 +256,7 @@ fn group_order_leaves_only_visible_rows_for_the_summary() {
     let groups = group_table(&mut table, &group_by(None), Some(&only_todo));
     assert_eq!(keys(&groups), vec!["todo"]);
     let view = BTreeMap::from([("price".to_string(), "Sum".to_string())]);
-    let result = summary::compute(&table, &view, &BTreeMap::new(), &BTreeMap::new());
+    let result = summary::compute(&table, &view, &BTreeMap::new(), &BTreeMap::new(), &budget());
     assert_eq!(result["price"], Ok("13".to_string()));
 }
 
@@ -288,7 +328,7 @@ fn custom_summaries_stop_at_the_total_time_limit() {
         .map(|n| (format!("c{n:02}"), "Heavy".to_string()))
         .collect();
     let started = std::time::Instant::now();
-    let out = summary::compute(&table, &view, &custom, &BTreeMap::new());
+    let out = summary::compute(&table, &view, &custom, &BTreeMap::new(), &budget());
     assert!(
         started.elapsed() < std::time::Duration::from_secs(5),
         "{:?}",
@@ -298,6 +338,75 @@ fn custom_summaries_stop_at_the_total_time_limit() {
     assert!(
         out.values()
             .any(|result| matches!(result, Err(summary::SummaryError::Timeout { .. }))),
+        "{out:?}"
+    );
+}
+
+const HEAVY: &str =
+    "range(3000).range_to_array().map(x => range(3000).range_to_array().sum()).sum()";
+
+// สูตรกับ summary ใช้งบเวลาก้อนเดียวกัน: สูตรหนักใช้งบหมดแล้ว summary ที่ตามมาต้องได้
+// error หมดเวลาทันที (ไม่ได้งบใหม่อีก 2 วินาที) และ error บอกชื่อ summary ด้วย
+#[test]
+fn summaries_share_the_budget_the_formulas_used_up() {
+    let mut table = table();
+    let budget = base_view::formula::TableBudget::new(std::time::Duration::from_millis(300));
+    let formulas = BTreeMap::from([("heavy".to_string(), HEAVY.to_string())]);
+    let formula = base_view::formula::apply(&mut table, &formulas, &[], &budget);
+    assert!(
+        matches!(
+            formula,
+            Err(base_view::formula::FormulaError::Timeout { .. })
+        ),
+        "{formula:?}"
+    );
+    let custom = BTreeMap::from([("Heavy".to_string(), HEAVY.to_string())]);
+    let view = BTreeMap::from([("price".to_string(), "Heavy".to_string())]);
+    let started = std::time::Instant::now();
+    let out = summary::compute(&table, &view, &custom, &BTreeMap::new(), &budget);
+    assert!(
+        started.elapsed() < std::time::Duration::from_millis(100),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(
+        matches!(&out["price"], Err(summary::SummaryError::Timeout { name, .. }) if name == "Heavy"),
+        "{out:?}"
+    );
+}
+
+// งบเหลือ 100ms แต่ summary ตัวเดียวหนักพอจะใช้ 250ms: ต้องหยุดตามงบที่เหลือ
+// ไม่วิ่งจนครบเพดานของตัวเอง และได้ error หมดเวลาของตาราง
+#[test]
+fn last_summary_stops_at_the_remaining_budget() {
+    let table = table();
+    let budget = base_view::formula::TableBudget::new(std::time::Duration::from_millis(100));
+    let custom = BTreeMap::from([("Heavy".to_string(), HEAVY.to_string())]);
+    let view = BTreeMap::from([("price".to_string(), "Heavy".to_string())]);
+    let started = std::time::Instant::now();
+    let out = summary::compute(&table, &view, &custom, &BTreeMap::new(), &budget);
+    assert!(
+        started.elapsed() < std::time::Duration::from_millis(200),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(
+        matches!(&out["price"], Err(summary::SummaryError::Timeout { name, .. }) if name == "Heavy"),
+        "{out:?}"
+    );
+}
+
+// summary ที่ยาวเกินเพดานความยาวสูตรของ engine (10,000 ตัวอักษร) ต้องถูกปฏิเสธ
+// ก่อนแปล ได้ error ของ summary นั้น ไม่ใช่แปลและคำนวณเสร็จ
+#[test]
+fn overlong_custom_summary_is_rejected() {
+    let long = vec!["1"; 6_000].join("+");
+    let custom = BTreeMap::from([("Long".to_string(), long)]);
+    let view = BTreeMap::from([("price".to_string(), "Long".to_string())]);
+    let out = summary::compute(&table(), &view, &custom, &BTreeMap::new(), &budget());
+    assert!(
+        matches!(&out["price"], Err(summary::SummaryError::Formula { name, message })
+            if name == "Long" && message.contains("ยาวเกิน")),
         "{out:?}"
     );
 }

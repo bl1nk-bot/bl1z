@@ -5,6 +5,10 @@ use base_view::formula::{self, FormulaError};
 use base_view::Table;
 use std::collections::BTreeMap;
 
+fn budget() -> base_view::formula::TableBudget {
+    base_view::formula::TableBudget::new(base_view::formula::TABLE_EVAL_LIMIT)
+}
+
 fn table() -> Table {
     let row = |path: &str, price: &str, qty: &str| Row {
         path: path.into(),
@@ -33,7 +37,13 @@ fn cell<'a>(table: &'a Table, index: usize, column: &str) -> Option<&'a str> {
 #[test]
 fn computes_formula_column_for_every_row() {
     let mut table = table();
-    let report = formula::apply(&mut table, &formulas(&[("total", "price * qty")]), &[]).unwrap();
+    let report = formula::apply(
+        &mut table,
+        &formulas(&[("total", "price * qty")]),
+        &[],
+        &budget(),
+    )
+    .unwrap();
     assert!(report.cell_errors.is_empty());
     assert_eq!(cell(&table, 0, "formula.total"), Some("30"));
     assert_eq!(cell(&table, 1, "formula.total"), Some("10"));
@@ -46,6 +56,7 @@ fn formula_can_use_another_formula_regardless_of_declaration_order() {
         &mut table,
         &formulas(&[("a_double", "formula.total * 2"), ("total", "price * qty")]),
         &[],
+        &budget(),
     )
     .unwrap();
     assert_eq!(cell(&table, 0, "formula.a_double"), Some("60"));
@@ -55,7 +66,13 @@ fn formula_can_use_another_formula_regardless_of_declaration_order() {
 fn row_level_error_is_reported_with_formula_and_path() {
     let mut table = table();
     table.rows[1].cells.insert("qty".into(), "many".into());
-    let report = formula::apply(&mut table, &formulas(&[("total", "price * qty")]), &[]).unwrap();
+    let report = formula::apply(
+        &mut table,
+        &formulas(&[("total", "price * qty")]),
+        &[],
+        &budget(),
+    )
+    .unwrap();
     assert_eq!(cell(&table, 0, "formula.total"), Some("30"));
     assert_eq!(cell(&table, 1, "formula.total"), Some(""));
     assert_eq!(report.cell_errors.len(), 1);
@@ -70,12 +87,13 @@ fn cycle_and_syntax_errors_fail_with_the_formula_name() {
         &mut table,
         &formulas(&[("x", "formula.y + 1"), ("y", "formula.x + 1")]),
         &[],
+        &budget(),
     );
     assert_eq!(
         cycle,
         Err(FormulaError::Cycle(vec!["x".into(), "y".into()]))
     );
-    let syntax = formula::apply(&mut table, &formulas(&[("bad", "price *")]), &[]);
+    let syntax = formula::apply(&mut table, &formulas(&[("bad", "price *")]), &[], &budget());
     assert!(matches!(syntax, Err(FormulaError::Syntax { ref name, .. }) if name == "bad"));
 }
 
@@ -91,6 +109,7 @@ fn cycle_error_lists_only_formulas_on_the_cycle() {
             ("y", "formula.x + 1"),
         ]),
         &[],
+        &budget(),
     );
     assert_eq!(
         cycle,
@@ -109,6 +128,7 @@ fn dependent_formulas_see_typed_values() {
             ("b_match", r#"formula.a_list.contains("a")"#),
         ]),
         &[],
+        &budget(),
     )
     .unwrap();
     assert_eq!(cell(&table, 0, "formula.b_match"), Some("false"));
@@ -123,6 +143,7 @@ fn formula_columns_are_added_once() {
         &mut table,
         &formulas(&[("total", "price * qty"), ("half", "price / 2")]),
         &[],
+        &budget(),
     )
     .unwrap();
     assert_eq!(
@@ -142,7 +163,13 @@ fn explicit_order_keeps_formula_columns_hidden() {
     let mut table = table();
     table.columns = vec!["price".into()];
     let order = vec!["price".to_string()];
-    formula::apply(&mut table, &formulas(&[("total", "price * qty")]), &order).unwrap();
+    formula::apply(
+        &mut table,
+        &formulas(&[("total", "price * qty")]),
+        &order,
+        &budget(),
+    )
+    .unwrap();
     assert_eq!(table.columns, vec!["price".to_string()]);
     assert_eq!(cell(&table, 0, "formula.total"), Some("30"));
 }
@@ -152,7 +179,13 @@ fn explicit_order_keeps_formula_columns_hidden() {
 fn empty_order_shows_formula_columns() {
     let mut table = table();
     table.columns = vec!["price".into(), "qty".into()];
-    formula::apply(&mut table, &formulas(&[("total", "price * qty")]), &[]).unwrap();
+    formula::apply(
+        &mut table,
+        &formulas(&[("total", "price * qty")]),
+        &[],
+        &budget(),
+    )
+    .unwrap();
     assert_eq!(
         table.columns.last().map(String::as_str),
         Some("formula.total")
@@ -164,14 +197,19 @@ fn empty_order_shows_formula_columns() {
 #[test]
 fn custom_summary_sees_formula_lists_as_lists() {
     let mut table = table();
-    let report =
-        formula::apply(&mut table, &formulas(&[("parts", r#"["ab", "c"]"#)]), &[]).unwrap();
+    let report = formula::apply(
+        &mut table,
+        &formulas(&[("parts", r#"["ab", "c"]"#)]),
+        &[],
+        &budget(),
+    )
+    .unwrap();
     let custom = BTreeMap::from([(
         "Items".to_string(),
         "sum(map(values, v => len(v)))".to_string(),
     )]);
     let view = BTreeMap::from([("formula.parts".to_string(), "Items".to_string())]);
-    let result = base_view::summary::compute(&table, &view, &custom, &report.values);
+    let result = base_view::summary::compute(&table, &view, &custom, &report.values, &budget());
     assert_eq!(result["formula.parts"], Ok("4".to_string()));
 }
 
@@ -189,7 +227,7 @@ fn whole_table_stops_at_the_total_time_limit() {
     };
     let heavy = "range(3000).range_to_array().map(x => range(3000).range_to_array().sum()).sum()";
     let started = std::time::Instant::now();
-    let result = formula::apply(&mut table, &formulas(&[("heavy", heavy)]), &[]);
+    let result = formula::apply(&mut table, &formulas(&[("heavy", heavy)]), &[], &budget());
     assert!(
         matches!(result, Err(FormulaError::Timeout { ref name, .. }) if name == "heavy"),
         "{result:?}"
@@ -216,7 +254,7 @@ fn formula_columns_follow_dependency_layers() {
     let mut table = table();
     table.columns = vec![];
     let formulas = formulas(&[("a", "price"), ("r", "formula.a * 2"), ("t", "qty")]);
-    formula::apply(&mut table, &formulas, &[]).unwrap();
+    formula::apply(&mut table, &formulas, &[], &budget()).unwrap();
     assert_eq!(table.columns, ["formula.a", "formula.t", "formula.r"]);
 }
 
@@ -236,11 +274,25 @@ fn long_formula_chain_is_ordered_quickly() {
         }],
     };
     let started = std::time::Instant::now();
-    formula::apply(&mut table, &chain, &[]).unwrap();
+    formula::apply(&mut table, &chain, &[], &budget()).unwrap();
     assert_eq!(cell(&table, 0, "formula.f2999"), Some("3000"));
     assert!(
         started.elapsed() < std::time::Duration::from_secs(2),
         "{:?}",
         started.elapsed()
+    );
+}
+
+// สูตรที่ยาวเกินเพดานความยาวของ engine (10,000 ตัวอักษร) ต้องได้ error ไวยากรณ์ก่อนแปล
+// ไม่ใช่แปลและคำนวณครบทุกแถว
+#[test]
+fn overlong_formula_is_a_syntax_error() {
+    let mut table = table();
+    let long = vec!["1"; 6_000].join("+");
+    let result = formula::apply(&mut table, &formulas(&[("long", &long)]), &[], &budget());
+    assert!(
+        matches!(result, Err(FormulaError::Syntax { ref name, ref message })
+            if name == "long" && message.contains("ยาวเกิน")),
+        "{result:?}"
     );
 }

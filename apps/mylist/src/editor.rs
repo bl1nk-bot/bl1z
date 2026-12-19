@@ -376,24 +376,27 @@ impl EditorView {
 
         // สูตรก่อน filter เพราะ filter อ้าง `formula.*` ได้
         let mut notes = Vec::new();
-        let typed = match base_view::formula::apply(&mut table, &base.formulas, &view.order) {
-            Ok(report) => {
-                if let Some(first) = report.cell_errors.first() {
-                    notes.push(format!(
-                        "สูตรคำนวณไม่ได้ {} ช่อง (เช่น `{}` ที่ {}: {})",
-                        report.cell_errors.len(),
-                        first.formula,
-                        first.path,
-                        first.message
-                    ));
+        // สูตรและ summary ของรอบนี้ใช้งบเวลาก้อนเดียวกัน
+        let budget = base_view::formula::TableBudget::new(base_view::formula::TABLE_EVAL_LIMIT);
+        let typed =
+            match base_view::formula::apply(&mut table, &base.formulas, &view.order, &budget) {
+                Ok(report) => {
+                    if let Some(first) = report.cell_errors.first() {
+                        notes.push(format!(
+                            "สูตรคำนวณไม่ได้ {} ช่อง (เช่น `{}` ที่ {}: {})",
+                            report.cell_errors.len(),
+                            first.formula,
+                            first.path,
+                            first.message
+                        ));
+                    }
+                    report.values
                 }
-                report.values
-            }
-            Err(error) => {
-                self.table_note = Some(error.to_string());
-                return;
-            }
-        };
+                Err(error) => {
+                    self.table_note = Some(error.to_string());
+                    return;
+                }
+            };
 
         for filters in [base.filters.as_ref(), view.filters.as_ref()]
             .into_iter()
@@ -414,7 +417,7 @@ impl EditorView {
                 base_view::group_table(&mut table, group_by, view.group_order.as_deref());
         }
         for (column, summary) in
-            base_view::summary::compute(&table, &view.summaries, &base.summaries, &typed)
+            base_view::summary::compute(&table, &view.summaries, &base.summaries, &typed, &budget)
         {
             match summary {
                 Ok(text) => {

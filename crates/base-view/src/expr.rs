@@ -16,6 +16,7 @@ use bl1z::{
     FunctionRegistry, Value,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::time::Duration;
 
 /// เวลาสูงสุดต่อการประเมินหนึ่งแถว: สูตรมาจากไฟล์ใน vault จึงต้องไม่ค้างแอป
 const MAX_EVAL_MS: u64 = 250;
@@ -60,6 +61,12 @@ pub struct CompiledExpr {
 /// assert!(filter.eval(&row).unwrap());
 /// ```
 pub fn compile(expression: &str) -> Result<CompiledExpr, ExprError> {
+    let config = eval_config();
+    // สูตรยาวเกินเพดานของ engine ถูกปฏิเสธก่อนแปล: ให้ engine สร้าง error ความยาว (E204)
+    // ซึ่งตรวจความยาวก่อนแตะข้อความ
+    if expression.len() > config.max_formula_length {
+        bl1z::parse_formula_with_config(expression, &config)?;
+    }
     let tokens = tokenize(expression)?;
     let (rewritten, refs) = rewrite_refs(&tokens);
     let names = tokens
@@ -182,6 +189,17 @@ impl CompiledExpr {
         row: &Row,
         known: &BTreeMap<String, Value>,
     ) -> Result<Value, ExprError> {
+        self.eval_value_within(row, known, Duration::from_millis(MAX_EVAL_MS))
+    }
+
+    /// เหมือน [`CompiledExpr::eval_value_with`] แต่ใช้เวลาได้ไม่เกิน `max_time`
+    /// (และไม่เกินเพดานต่อครั้งปกติ) ให้สูตรทั้งตารางหยุดตามงบที่เหลือ
+    pub(crate) fn eval_value_within(
+        &self,
+        row: &Row,
+        known: &BTreeMap<String, Value>,
+        max_time: Duration,
+    ) -> Result<Value, ExprError> {
         let lookup = |property: &str| {
             known.get(property).cloned().unwrap_or_else(|| {
                 cell_value(property, row.cells.get(property).map(String::as_str))
@@ -204,7 +222,7 @@ impl CompiledExpr {
             &self.ast,
             &context,
             &self.registry,
-            &eval_config(),
+            &eval_config_within(max_time),
         )?)
     }
 }
@@ -383,8 +401,16 @@ fn bracket_ref(tokens: &[Token], i: usize) -> Option<(usize, String)> {
 
 /// ขีดจำกัดเวลาคำนวณของสูตรที่ผู้ใช้เขียนใน `.base` (filter, formula, summary ใช้ร่วมกัน)
 pub(crate) fn eval_config() -> EngineConfig {
+    eval_config_within(Duration::from_millis(MAX_EVAL_MS))
+}
+
+/// ค่าตั้ง engine ที่ใช้เวลาได้ไม่เกิน `max_time` และไม่เกินเพดานต่อครั้งปกติ
+pub(crate) fn eval_config_within(max_time: Duration) -> EngineConfig {
+    // ปัดขึ้นเป็นมิลลิวินาที: engine ต้องไม่หยุดก่อนงบหมดจริง ไม่งั้นงบเหลือเศษไม่ถึง 1ms
+    // ที่ไม่มีวันถูกนับว่าหมด และทุกการประเมินหลังจากนั้นได้เพดาน 0ms
+    let max_ms = u64::try_from(max_time.as_micros().div_ceil(1000)).unwrap_or(u64::MAX);
     EngineConfig {
-        max_time_ms: Some(MAX_EVAL_MS),
+        max_time_ms: Some(max_ms.min(MAX_EVAL_MS)),
         ..EngineConfig::default()
     }
 }
