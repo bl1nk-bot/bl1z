@@ -348,10 +348,11 @@ mod tests {
             .collect()
     }
 
-    // ตาราง 10,000 แถว: ทุกแถวเป็นหนึ่งบรรทัดของ list และช่วงที่ list ขอวาด (100..130)
-    // ได้แค่ 30 บรรทัดคือแถวที่ 100 ถึง 129 ไม่ใช่ทั้งตาราง
+    // ตาราง 10,000 แถว: ทุกแถวเป็นหนึ่งบรรทัดของ list ตามลำดับ (ไม่มีกลุ่ม)
+    // ช่วงบรรทัด 100..130 จึงตรงกับแถวที่ 100 ถึง 129 พอดี (การวาดเฉพาะช่วงที่เห็น
+    // ทำโดย uniform_list ของ GPUI ซึ่งรับช่วงบรรทัดนี้)
     #[test]
-    fn visible_range_maps_to_only_those_rows() {
+    fn each_row_is_one_line_so_a_line_range_maps_to_those_rows() {
         let lines = table_lines(10_000, &[], false);
         assert_eq!(lines.len(), 10_000);
         let visible = &lines[100..130];

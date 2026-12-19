@@ -153,7 +153,10 @@ pub struct MapGraph {
 pub fn map_graph(table: &Table, root: &Path, max_nodes: usize) -> MapGraph {
     let shown = table.rows.len().min(max_nodes);
     let rows = &table.rows[..shown];
-    let keys: Vec<String> = rows.iter().map(|row| vault_key(root, &row.path)).collect();
+    let keys: Vec<String> = rows
+        .iter()
+        .map(|row| crate::dataset::row_key(root, &row.path))
+        .collect();
     let index: BTreeMap<&str, usize> = keys
         .iter()
         .enumerate()
@@ -194,28 +197,16 @@ pub fn map_graph(table: &Table, root: &Path, max_nodes: usize) -> MapGraph {
         };
         for source in sources.split(',').map(str::trim) {
             if let Some(&from) = index.get(source) {
-                if !edges.contains(&(from, target)) {
-                    edges.push((from, target));
-                }
+                edges.push((from, target));
             }
         }
     }
     edges.sort_unstable();
+    edges.dedup();
 
     MapGraph {
         nodes,
         edges,
         hidden: table.rows.len() - shown,
     }
-}
-
-/// path ของแถวแบบสัมพัทธ์กับ vault ใช้ `/` เสมอ (รูปเดียวกับ `file.inlinks`)
-fn vault_key(root: &Path, row_path: &str) -> String {
-    let path = Path::new(row_path);
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .components()
-        .map(|part| part.as_os_str().to_string_lossy())
-        .collect::<Vec<_>>()
-        .join("/")
 }

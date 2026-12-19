@@ -63,6 +63,53 @@ pub enum DisplayValue {
     },
 }
 
+impl DisplayValue {
+    /// ข้อความเดียวของค่านี้ สำหรับที่ที่วาดได้แค่ตัวอักษร (ชื่อการ์ด, รายการ, kanban)
+    ///
+    /// # Arguments
+    ///
+    /// ไม่มี
+    ///
+    /// # Returns
+    ///
+    /// ป้ายของลิงก์, รายการลิงก์คั่นด้วย ` · `, ชื่อไฟล์ของรูป หรือข้อความเดิม
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use base_view::{display_value, DisplayContext};
+    /// assert_eq!(display_value("[[a]]", DisplayContext::preview()).text(), "a");
+    /// ```
+    pub fn text(&self) -> String {
+        match self {
+            DisplayValue::Text(text) | DisplayValue::Source(text) => text.clone(),
+            DisplayValue::UnderlinedUrl { label, .. } => label.clone(),
+            DisplayValue::UnderlinedUrls { urls } => urls.join(" · "),
+            DisplayValue::Image { source } => source.clone(),
+        }
+    }
+}
+
+/// ข้อความที่ตารางแสดงของ property หนึ่ง (โหมด preview) สำหรับที่ที่วาดได้แค่ตัวอักษร
+///
+/// # Arguments
+///
+/// * `property` - ชื่อ property เช่น `related` หรือ `file.outlinks`
+/// * `value` - ค่าดิบในช่องตาราง
+///
+/// # Returns
+///
+/// ข้อความเดียวกับที่ตารางแสดง (ลิงก์ไม่มีวงเล็บ)
+///
+/// # Examples
+///
+/// ```
+/// assert_eq!(base_view::display_text("related", "[[notes/a|A]]"), "notes/a");
+/// ```
+pub fn display_text(property: &str, value: &str) -> String {
+    display_property_value(property, value, DisplayContext::preview()).text()
+}
+
 /// Resolve one property/content value using the shared display rules.
 ///
 /// Preview renders links as underlined URL-style values. Edit surfaces retain
@@ -330,6 +377,17 @@ fn is_image_path(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ที่ที่วาดได้แค่ตัวอักษร (ชื่อการ์ด, รายการ, kanban) ต้องได้ข้อความเดียวกับที่ตารางแสดง
+    // ลิงก์ `[[notes/a|A]]` = notes/a ไม่ใช่วงเล็บดิบ, ข้อความธรรมดาคงเดิม,
+    // รายการลิงก์อัตโนมัติคั่นด้วย " · " และรูปแสดงชื่อไฟล์
+    #[test]
+    fn display_text_matches_what_the_table_shows() {
+        assert_eq!(display_text("related", "[[notes/a|A]]"), "notes/a");
+        assert_eq!(display_text("status", "todo"), "todo");
+        assert_eq!(display_text("file.outlinks", "a.md, b.md"), "a.md · b.md");
+        assert_eq!(display_text("cover", "![[cover.png]]"), "cover.png");
+    }
 
     #[test]
     fn preview_uses_underlined_url_for_wikilinks() {

@@ -87,3 +87,14 @@ fn uppercase_queries_do_not_panic_and_still_match() {
     let hits = search(&data, "Japan", 10);
     assert_eq!(hits[0].document.filename, "travel.md");
 }
+
+// คำค้นที่มีตัวอักษรมีเครื่องหมาย (é) แบบไม่ติดกัน: "cfé" ต้องเจอโน้ตชื่อ café
+// (คำค้นต้องผ่านการเตรียมแบบเดียวกับข้อความที่ค้น ไม่ใช่แค่ to_lowercase)
+#[test]
+fn fuzzy_query_with_accented_letters_matches() {
+    let data = Dataset {
+        documents: vec![doc("notes/cafe.md", "", Some("café"))],
+    };
+    let hits = search(&data, "cfé", 10);
+    assert_eq!(hits.len(), 1);
+}
