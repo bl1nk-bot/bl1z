@@ -198,20 +198,23 @@ fn check_size(path: &Path) -> Result<(), AssetError> {
     Ok(())
 }
 
-/// ถอดรหัสรูปแล้วย่อให้สูงไม่เกิน `max_height` สำหรับแสดงในช่องตารางหรือการ์ด
+/// ถอดรหัสรูปแล้วย่อให้พอดีกรอบ `max_width` x `max_height` สำหรับแสดงในช่องตารางหรือการ์ด
 ///
-/// รูปเต็มขนาดอยู่ในหน่วยความจำแค่ระหว่างย่อ: ตารางหลายร้อยแถวจึงถือเฉพาะรูปเล็ก
-/// pixel ที่คืนเรียงแบบ BGRA ตามที่ GPUI วาด ใช้กับ path ที่ผ่าน [`AssetIndex::resolve_image`]
-/// แล้วเท่านั้น (ตรวจขนาดจากหัวไฟล์ก่อนถอดรหัส); SVG ไม่รองรับ (วาดตามขนาดที่แสดงอยู่แล้ว)
+/// ถอดรหัสเต็มขนาดก่อนแล้วจึงย่อ (ตัวถอดรหัสย่อระหว่างถอดไม่ได้): รูปเต็มอยู่ในหน่วยความจำ
+/// แค่ระหว่างย่อ ส่วนที่ถูกเก็บไว้วาดคือรูปเล็ก ย่อตามสัดส่วนเดิมให้ไม่เกินทั้งกว้างและสูง
+/// (รูปกว้างมากจึงไม่ค้างแถว pixel ยาวเท่ารูปจริง) และไม่ขยายรูปที่เล็กกว่ากรอบ
+/// ใช้กับ path ที่ผ่าน [`AssetIndex::resolve_image`] แล้วเท่านั้น (ตรวจขนาดจากหัวไฟล์ก่อนถอดรหัส);
+/// SVG ไม่รองรับ (วาดตามขนาดที่แสดงอยู่แล้ว)
 ///
 /// # Arguments
 ///
 /// * `path` - ไฟล์รูป
-/// * `max_height` - ความสูงสูงสุดเป็น pixel จริงของจอ (รูปเล็กกว่านี้ไม่ถูกขยาย)
+/// * `max_width` - ความกว้างสูงสุดเป็น pixel จริงของจอ
+/// * `max_height` - ความสูงสูงสุดเป็น pixel จริงของจอ
 ///
 /// # Returns
 ///
-/// รูปย่อในลำดับ BGRA หรือ [`AssetError::Unreadable`] เมื่อเปิดหรือถอดรหัสไม่ได้
+/// รูปย่อแบบ RGBA หรือ [`AssetError::Unreadable`] เมื่อเปิดหรือถอดรหัสไม่ได้
 ///
 /// # Examples
 ///
@@ -220,11 +223,15 @@ fn check_size(path: &Path) -> Result<(), AssetError> {
 /// std::fs::create_dir_all(&dir).unwrap();
 /// let path = dir.join("a.png");
 /// image::RgbaImage::new(40, 20).save(&path).unwrap();
-/// let preview = base_view::asset::decode_preview(&path, 10).unwrap();
+/// let preview = base_view::asset::decode_preview(&path, 100, 10).unwrap();
 /// assert_eq!(preview.dimensions(), (20, 10));
 /// std::fs::remove_dir_all(dir).unwrap();
 /// ```
-pub fn decode_preview(path: &Path, max_height: u32) -> Result<image::RgbaImage, AssetError> {
+pub fn decode_preview(
+    path: &Path,
+    max_width: u32,
+    max_height: u32,
+) -> Result<image::RgbaImage, AssetError> {
     use image::ImageDecoder;
     let unreadable = |error: &dyn std::fmt::Display| AssetError::Unreadable(error.to_string());
     let mut decoder = image::ImageReader::open(path)
@@ -238,19 +245,22 @@ pub fn decode_preview(path: &Path, max_height: u32) -> Result<image::RgbaImage, 
     let mut decoded =
         image::DynamicImage::from_decoder(decoder).map_err(|error| unreadable(&error))?;
     decoded.apply_orientation(orientation);
-    let height = max_height.max(1);
-    let shown = if decoded.height() > height {
-        // กว้างตามสัดส่วนเดิม ปัดขึ้นอย่างน้อย 1 pixel
-        let width = (u64::from(decoded.width()) * u64::from(height))
-            .div_ceil(u64::from(decoded.height()))
-            .max(1) as u32;
-        decoded.resize_exact(width, height, image::imageops::FilterType::Triangle)
-    } else {
-        decoded
-    };
-    let mut pixels = shown.into_rgba8();
-    for pixel in pixels.as_chunks_mut::<4>().0 {
-        pixel.swap(0, 2);
+    let (width, height) = (u64::from(decoded.width()), u64::from(decoded.height()));
+    let (box_width, box_height) = (u64::from(max_width.max(1)), u64::from(max_height.max(1)));
+    if width <= box_width && height <= box_height {
+        return Ok(decoded.into_rgba8());
     }
-    Ok(pixels)
+    // ด้านที่ชนกรอบก่อนกำหนดอัตราย่อ อีกด้านตามสัดส่วนเดิม ปัดขึ้นอย่างน้อย 1 pixel
+    let (shown_width, shown_height) = if width * box_height > box_width * height {
+        (box_width, (height * box_width).div_ceil(width).max(1))
+    } else {
+        ((width * box_height).div_ceil(height).max(1), box_height)
+    };
+    Ok(decoded
+        .resize_exact(
+            shown_width as u32,
+            shown_height as u32,
+            image::imageops::FilterType::Triangle,
+        )
+        .into_rgba8())
 }

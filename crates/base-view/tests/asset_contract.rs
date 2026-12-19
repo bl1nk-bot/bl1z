@@ -158,7 +158,6 @@ fn oversized_image_is_rejected_before_decoding() {
 }
 
 // รูป 2000x1000 ที่แสดงสูง 24 จุด: ต้องได้รูปย่อสูง 24 กว้าง 48 (สัดส่วนเดิม)
-// และ pixel เรียงแบบ BGRA ที่ GPUI ใช้ (แดงล้วน = 0,0,255,255)
 #[test]
 fn preview_is_decoded_at_the_display_height() {
     let dir = tempfile::tempdir().unwrap();
@@ -166,9 +165,10 @@ fn preview_is_decoded_at_the_display_height() {
     image::RgbaImage::from_pixel(2000, 1000, image::Rgba([255, 0, 0, 255]))
         .save(&path)
         .unwrap();
-    let preview = base_view::asset::decode_preview(&path, 24).unwrap();
+    let preview = base_view::asset::decode_preview(&path, 1000, 24).unwrap();
     assert_eq!(preview.dimensions(), (48, 24));
-    assert_eq!(preview.get_pixel(0, 0).0, [0, 0, 255, 255]);
+    // RgbaImage ต้องเป็น RGBA จริง: แดงคือ [255, 0, 0, 255] (การสลับเป็น BGRA เป็นงานของฝั่ง GPUI)
+    assert_eq!(preview.get_pixel(0, 0).0, [255, 0, 0, 255]);
 }
 
 // รูปที่เล็กกว่าความสูงที่แสดงอยู่แล้วไม่ถูกขยาย
@@ -179,8 +179,21 @@ fn small_preview_is_not_enlarged() {
     image::RgbaImage::from_pixel(10, 5, image::Rgba([0, 0, 255, 255]))
         .save(&path)
         .unwrap();
-    let preview = base_view::asset::decode_preview(&path, 24).unwrap();
+    let preview = base_view::asset::decode_preview(&path, 1000, 24).unwrap();
     assert_eq!(preview.dimensions(), (10, 5));
+}
+
+// รูปกว้างมากแต่เตี้ย (400x30) ในกรอบกว้าง 100 สูง 24: ต้องย่อให้พอดีทั้งกว้างและสูง
+// ตามสัดส่วนเดิม ได้ 100x8 ไม่ใช่ย่อแค่ความสูงจนเหลือกว้าง 320
+#[test]
+fn wide_preview_fits_the_shown_width() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wide.png");
+    image::RgbaImage::from_pixel(400, 30, image::Rgba([0, 255, 0, 255]))
+        .save(&path)
+        .unwrap();
+    let preview = base_view::asset::decode_preview(&path, 100, 24).unwrap();
+    assert_eq!(preview.dimensions(), (100, 8));
 }
 
 // ไฟล์ที่ไม่ใช่รูปจริงต้องได้ error บอกเหตุ ไม่ใช่ panic
@@ -189,5 +202,5 @@ fn broken_preview_is_an_error() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("broken.png");
     std::fs::write(&path, b"not an image").unwrap();
-    assert!(base_view::asset::decode_preview(&path, 24).is_err());
+    assert!(base_view::asset::decode_preview(&path, 1000, 24).is_err());
 }
