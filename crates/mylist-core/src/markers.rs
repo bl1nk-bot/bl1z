@@ -102,7 +102,7 @@ impl Markers {
             .or_else(|| set.iter().next_back().copied())
     }
 
-    /// รวม marker สองชุด (บรรทัดที่มีในชุดใดชุดหนึ่ง)
+    /// รวม marker สองชุด (บรรทัดที่มีในชุดใดชุดหนึ่ง, ติดดาวถ้าชุดใดติดดาว)
     fn union(&self, other: &Markers) -> Markers {
         Markers {
             bookmarks: self.bookmarks.union(&other.bookmarks).copied().collect(),
@@ -111,6 +111,7 @@ impl Markers {
                 .union(&other.breakpoints)
                 .copied()
                 .collect(),
+            starred: self.starred || other.starred,
         }
     }
 

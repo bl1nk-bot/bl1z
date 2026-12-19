@@ -178,3 +178,32 @@ fn fixed_file_merges_markers_of_the_same_file() {
     assert!(saved.is_set(MarkerKind::Bookmark, 9));
     assert!(saved.is_set(MarkerKind::Breakpoint, 5));
 }
+
+// ดาวของไฟล์ก็รวมแบบเดียวกัน: ดาวที่บันทึกไว้ในไฟล์และดาวที่เพิ่งติดตอนไฟล์เสียต้องอยู่ทั้งคู่
+#[test]
+fn fixed_file_keeps_saved_and_new_stars() {
+    let dir = unique_dir("stars");
+    let path = dir.join("markers.json");
+    fs::write(&path, b"{ broken").expect("write broken file");
+    let mut file = MarkerFile::open(&path);
+    file.store_mut().set("a.md", Markers::default());
+    let mut new_star = Markers::default();
+    new_star.set_starred(true);
+    file.store_mut().set("b.md", new_star.clone());
+    file.store_mut().set("c.md", new_star);
+
+    fs::write(
+        &path,
+        r#"{"files":{"a.md":{"bookmarks":[],"breakpoints":[],"starred":true},"c.md":{"bookmarks":[],"breakpoints":[]}}}"#,
+    )
+    .expect("user fixes the file");
+    file.save().expect("save after the file was fixed");
+
+    let reopened = MarkerFile::open(&path);
+    for name in ["a.md", "b.md", "c.md"] {
+        assert!(
+            reopened.store().get(name).expect("entry kept").is_starred(),
+            "{name} lost its star"
+        );
+    }
+}
