@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Quality gate เดียว: `just verify` และ Buildkite เรียก script นี้
 # ใช้ `--no-render` เพื่อข้าม GPUI render probe (host ที่ไม่มี graphics adapter)
-# ถ้าไม่มี /dev/dri และไม่มี DISPLAY/WAYLAND_DISPLAY จะข้าม render probe อัตโนมัติ
+# บน Linux ที่ไม่มี /dev/dri และไม่มี DISPLAY/WAYLAND_DISPLAY จะข้าม render probe อัตโนมัติ
+# probe exit 2 = renderer ใช้ไม่ได้ (ข้ามได้); exit code อื่นที่ไม่ใช่ 0 = fail
 set -euo pipefail
 run_render=1
-if [ ! -e /dev/dri ] && [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
+if [ "$(uname -s)" = Linux ] && [ ! -e /dev/dri ] && [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
     run_render=0
 fi
 for arg in "$@"; do
@@ -24,5 +25,13 @@ cargo check --workspace --all-features
 cargo test --workspace --all-features
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 if [ "$run_render" = 1 ]; then
+    set +e
     cargo run -p base-gpui-thumbnail --features gpui-render --example render_probe
+    probe_status=$?
+    set -e
+    if [ "$probe_status" = 2 ]; then
+        echo "ข้าม render probe: ไม่มี renderer/GPU adapter ที่ใช้ได้" >&2
+    elif [ "$probe_status" != 0 ]; then
+        exit "$probe_status"
+    fi
 fi
