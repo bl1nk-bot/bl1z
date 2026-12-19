@@ -384,21 +384,27 @@ impl MarkerFile {
                 });
             }
         };
-        if self.merge_on_recover {
-            // ไฟล์เสียตอนเปิดแล้วผู้ใช้แก้ให้อ่านได้: store ในหน่วยความจำเริ่มว่าง ผู้ใช้จึงไม่เคย
-            // เห็น marker เดิมของไฟล์เดียวกัน รวมสองชุดต่อไฟล์ ไม่ใช่ให้ชุดใหม่ (อาจว่าง) ทับของเดิม
-            // (ไฟล์ปกติหรือเสียทีหลังไม่รวม: store ในหน่วยความจำเป็นตัวจริง การเอา marker ออกจึงบันทึกได้)
+        // ไฟล์เสียตอนเปิดแล้วผู้ใช้แก้ให้อ่านได้: store ในหน่วยความจำเริ่มว่าง ผู้ใช้จึงไม่เคยเห็น
+        // marker เดิมของไฟล์เดียวกัน รวมสองชุดต่อไฟล์ ไม่ใช่ให้ชุดใหม่ (อาจว่าง) ทับของเดิม
+        // (ไฟล์ปกติหรือเสียทีหลังไม่รวม: store ในหน่วยความจำเป็นตัวจริง การเอา marker ออกจึงบันทึกได้)
+        // ผลรวมเข้า store หลังเขียนสำเร็จเท่านั้น: เขียนล้ม = ตัวแก้ไขยังไม่เห็น marker จากไฟล์
+        // จึงเอาออกไม่ได้ และครั้งหน้ารวมใหม่จากไฟล์
+        let merged = self.merge_on_recover.then(|| {
             let mut merged_store = on_disk;
-            for (path, markers) in std::mem::take(&mut self.store.files) {
-                let merged = match merged_store.get(&path) {
-                    Some(saved) => saved.union(&markers),
-                    None => markers,
+            for (path, markers) in &self.store.files {
+                let merged = match merged_store.get(path) {
+                    Some(saved) => saved.union(markers),
+                    None => markers.clone(),
                 };
-                merged_store.set(path, merged);
+                merged_store.set(path.clone(), merged);
             }
-            self.store = merged_store;
-        }
-        let json = self.store.to_json().map_err(MarkerFileError::Json)?;
+            merged_store
+        });
+        let json = merged
+            .as_ref()
+            .unwrap_or(&self.store)
+            .to_json()
+            .map_err(MarkerFileError::Json)?;
         if let Some(parent) = self.path.parent() {
             std::fs::create_dir_all(parent).map_err(|source| MarkerFileError::Io {
                 path: parent.to_path_buf(),
@@ -413,8 +419,98 @@ impl MarkerFile {
             }
         })?;
         // ล้างสถานะกู้คืนหลังเขียนสำเร็จเท่านั้น: เขียนล้ม = ครั้งหน้ายังรวมกับไฟล์ ไม่ทิ้ง marker เดิม
+        if let Some(merged) = merged {
+            self.store = merged;
+        }
         self.load_error = None;
         self.merge_on_recover = false;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::atomic_file::FAIL_WRITES;
+
+    fn unique_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "markers-unit-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).expect("create dir");
+        dir
+    }
+
+    fn saved_bookmarks(path: &std::path::Path) -> Vec<u32> {
+        MarkerFile::open(path)
+            .store()
+            .get("a.md")
+            .map(|markers| markers.lines(MarkerKind::Bookmark))
+            .unwrap_or_default()
+    }
+
+    // ไฟล์เสียตอนเปิด ผู้ใช้แก้ให้อ่านได้ (มี bookmark 3) แต่การเขียนล้มสองครั้ง: การรวมกับไฟล์
+    // ต้องยังค้างอยู่ การเขียนที่สำเร็จในที่สุดต้องได้ทั้ง 3 (จากไฟล์) และ 9 (ที่ตัวแก้ไขตั้ง)
+    #[test]
+    fn recovery_stays_pending_until_a_write_succeeds() {
+        let dir = unique_dir("recover-fail");
+        let path = dir.join("markers.json");
+        std::fs::write(&path, b"{ broken").expect("write broken file");
+        let mut file = MarkerFile::open(&path);
+        std::fs::write(
+            &path,
+            r#"{"files":{"a.md":{"bookmarks":[3],"breakpoints":[]}}}"#,
+        )
+        .expect("user fixes the file");
+
+        let mut open = Markers::default();
+        open.toggle(MarkerKind::Bookmark, 9);
+        FAIL_WRITES.with(|fail| fail.set(true));
+        file.save_markers("a.md", open.clone())
+            .expect_err("the write must fail");
+        file.save_markers("a.md", open.clone())
+            .expect_err("the write still fails");
+        assert!(file.load_error().is_some(), "recovery still pending");
+        FAIL_WRITES.with(|fail| fail.set(false));
+        let shown = file.save_markers("a.md", open).expect("the write succeeds");
+        assert_eq!(shown.lines(MarkerKind::Bookmark), vec![3, 9]);
+        assert_eq!(saved_bookmarks(&path), vec![3, 9]);
+        std::fs::remove_dir_all(dir).expect("clean up");
+    }
+
+    // เขียนครั้งแรกหลังกู้คืนล้ม: ตัวแก้ไขที่เปิดเอกสารใหม่ต้องยังไม่เห็น 3 จากไฟล์ (ยังไม่ได้รวม
+    // สำเร็จ) เมื่อเขียนสำเร็จแล้วผู้ใช้เอา 3 ออก การเอาออกต้องอยู่ ไม่ถูกดึง 3 กลับจากไฟล์
+    #[test]
+    fn removal_after_a_failed_recovery_write_is_kept() {
+        let dir = unique_dir("recover-removal");
+        let path = dir.join("markers.json");
+        std::fs::write(&path, b"{ broken").expect("write broken file");
+        let mut file = MarkerFile::open(&path);
+        std::fs::write(
+            &path,
+            r#"{"files":{"a.md":{"bookmarks":[3],"breakpoints":[]}}}"#,
+        )
+        .expect("user fixes the file");
+
+        let mut open = Markers::default();
+        open.toggle(MarkerKind::Bookmark, 9);
+        FAIL_WRITES.with(|fail| fail.set(true));
+        file.save_markers("a.md", open.clone())
+            .expect_err("the write must fail");
+        FAIL_WRITES.with(|fail| fail.set(false));
+        let reopened = file.store().get("a.md").cloned().unwrap_or_default();
+        assert_eq!(reopened.lines(MarkerKind::Bookmark), vec![9]);
+
+        let mut shown = file.save_markers("a.md", open).expect("the write succeeds");
+        assert_eq!(shown.lines(MarkerKind::Bookmark), vec![3, 9]);
+        shown.toggle(MarkerKind::Bookmark, 3);
+        file.save_markers("a.md", shown).expect("save the removal");
+        assert_eq!(saved_bookmarks(&path), vec![9]);
+        std::fs::remove_dir_all(dir).expect("clean up");
     }
 }

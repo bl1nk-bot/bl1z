@@ -410,3 +410,29 @@ fn overlong_custom_summary_is_rejected() {
         "{out:?}"
     );
 }
+
+// เลขจำนวนเต็มใหญ่สองค่าที่แปลงเป็น f64 แล้วเท่ากัน (9007199254740992 กับ ...993)
+// groupOrder ระบุค่าหลัง ต้องได้กลุ่มนั้นกลุ่มเดียว ไม่ใช่ทั้งสองกลุ่ม
+#[test]
+fn large_integer_groups_stay_distinct() {
+    let row = |path: &str, rank: &str| Row {
+        path: path.into(),
+        cells: BTreeMap::from([("rank".to_string(), rank.to_string())]),
+    };
+    let table = Table {
+        columns: vec!["rank".into()],
+        rows: vec![
+            row("a.md", "9007199254740992"),
+            row("b.md", "9007199254740993"),
+        ],
+    };
+    let by = GroupBy {
+        property: "rank".into(),
+        direction: None,
+    };
+    let order: Vec<serde_yaml::Value> = serde_yaml::from_str("[9007199254740993]").unwrap();
+    assert_eq!(
+        keys(&group_rows(&table, &by, Some(&order))),
+        vec!["9007199254740993"]
+    );
+}

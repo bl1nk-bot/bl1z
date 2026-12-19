@@ -700,12 +700,11 @@ fn is_external_target(target: &str) -> bool {
     }
 }
 
-/// Index vault links and fill `file.inlinks` and `file.outlink_paths`.
+/// ทำดัชนีลิงก์ในคลังแล้วเติม `file.inlinks` และ `file.outlink_paths`
 ///
-/// Link targets resolve against the linking note's folder (`./`, `../`),
-/// accept vault-absolute `/` paths, resolve extensionless links to `.md` or
-/// `.markdown`, and fall back to a bare name only when exactly one note has
-/// it. Unreadable notes are skipped instead of failing the whole load.
+/// ปลายทางลิงก์นับจากโฟลเดอร์ของโน้ตต้นทาง (`./`, `../`) รับ path แบบ `/` จาก root ของคลัง
+/// ลิงก์ที่ไม่มีนามสกุลหา `.md` หรือ `.markdown` และใช้ชื่อเปล่าเมื่อมีโน้ตชื่อนั้นไฟล์เดียว
+/// โน้ตที่อ่านไม่ได้ถูกข้าม ไม่ทำให้การโหลดทั้งหมดล้ม
 fn enrich_inlinks(root: &Path, table: &mut Table) -> Result<()> {
     let sources = collect_files(root, |path| Format::from_path(path).is_some())?;
     let known: BTreeSet<String> = sources.iter().map(|source| normalize(source)).collect();

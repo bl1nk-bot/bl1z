@@ -59,19 +59,19 @@ pub fn replace_with(
     path: &Path,
     write: impl FnOnce(&mut File) -> std::io::Result<()>,
 ) -> std::io::Result<()> {
+    #[cfg(test)]
+    if FAIL_WRITES.with(std::cell::Cell::get) {
+        return Err(std::io::Error::other("เทสต์สั่งให้การเขียนล้ม"));
+    }
     // symlink = เขียนไฟล์จริงปลายทาง (เหมือน fs::write) ไม่ให้ rename ทับตัว symlink
     let target = follow_symlink(path)?;
     let parent = match target.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
         _ => PathBuf::from("."),
     };
-    let name = target
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "file".to_owned());
     // สิทธิ์ไฟล์เดิม (เช่น 0600) ต้องอยู่ต่อ ไม่กลับเป็นค่า umask
     let mode = file_mode(&target);
-    let (temp, mut file) = create_temp(&parent, &name, next_temp_number)?;
+    let (temp, mut file) = create_temp(&parent, next_temp_number)?;
     let result = (|| {
         if let Some(mode) = mode {
             set_file_mode(&file, mode)?;
@@ -98,23 +98,25 @@ pub fn replace_with(
 }
 
 /// path จริงที่จะเขียน: symlink ตามไปยังปลายทาง (ปลายทางยังไม่มีได้ เหมือน fs::write)
-/// symlink วนกันเกิน 40 ชั้นเป็น error แบบเดียวกับระบบปฏิบัติการ
+/// ตามได้ 40 ชั้นเท่าระบบปฏิบัติการ ยังเป็น symlink หลังชั้นที่ 40 = error แบบเดียวกัน
 fn follow_symlink(path: &Path) -> std::io::Result<PathBuf> {
+    const MAX_HOPS: usize = 40;
     let mut current = path.to_path_buf();
-    for _ in 0..40 {
+    for hop in 0..=MAX_HOPS {
         match fs::symlink_metadata(&current) {
-            Ok(meta) if meta.file_type().is_symlink() => {
+            Ok(meta) if meta.file_type().is_symlink() && hop < MAX_HOPS => {
                 let link = fs::read_link(&current)?;
                 current = match current.parent() {
                     Some(parent) if link.is_relative() => parent.join(link),
                     _ => link,
                 };
             }
+            Ok(meta) if meta.file_type().is_symlink() => break,
             _ => return Ok(current),
         }
     }
     Err(std::io::Error::other(format!(
-        "symlink วนเกิน 40 ชั้น: {}",
+        "symlink วนเกิน {MAX_HOPS} ชั้น: {}",
         path.display()
     )))
 }
@@ -125,9 +127,11 @@ pub(crate) fn next_temp_number() -> u64 {
     COUNTER.fetch_add(1, Ordering::Relaxed)
 }
 
-/// ชื่อไฟล์ชั่วคราวลำดับที่ `n`: `.<ชื่อ>.<pid>-<n>.tmp`
-pub(crate) fn temp_candidate(parent: &Path, name: &str, n: u64) -> PathBuf {
-    parent.join(format!(".{name}.{}-{n}.tmp", std::process::id()))
+/// ชื่อไฟล์ชั่วคราวลำดับที่ `n`: `.mylist-<pid>-<n>.tmp`
+///
+/// ไม่ใช้ชื่อไฟล์ปลายทาง: ชื่อปลายทางยาวใกล้เพดาน 255 ตัวของระบบไฟล์ต้องยังบันทึกได้
+pub(crate) fn temp_candidate(parent: &Path, n: u64) -> PathBuf {
+    parent.join(format!(".mylist-{}-{n}.tmp", std::process::id()))
 }
 
 /// สร้างไฟล์ชั่วคราวใหม่ในโฟลเดอร์ `parent` ด้วย create_new (ไม่เปิดไฟล์ที่มีอยู่แล้ว)
@@ -138,12 +142,11 @@ pub(crate) fn temp_candidate(parent: &Path, name: &str, n: u64) -> PathBuf {
 /// path และไฟล์ที่ call นี้สร้างเอง (ลบได้โดยไม่โดนไฟล์ของคนอื่น)
 pub(crate) fn create_temp(
     parent: &Path,
-    name: &str,
     mut next: impl FnMut() -> u64,
 ) -> std::io::Result<(PathBuf, File)> {
     let mut last = None;
     for _ in 0..1000 {
-        let temp = temp_candidate(parent, name, next());
+        let temp = temp_candidate(parent, next());
         match OpenOptions::new().write(true).create_new(true).open(&temp) {
             Ok(file) => return Ok((temp, file)),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => last = Some(error),
@@ -196,6 +199,12 @@ pub(crate) fn sync_directory(_path: &Path) -> std::io::Result<()> {
 }
 
 #[cfg(test)]
+thread_local! {
+    /// เทสต์ตั้งให้การเขียนของ thread นี้ล้ม: root ข้ามสิทธิ์ไฟล์ได้ จึงจำลองด้วย chmod ไม่ได้
+    pub(crate) static FAIL_WRITES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -206,11 +215,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("atomic-temp-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        let taken = temp_candidate(&dir, "a.json", 7);
+        let taken = temp_candidate(&dir, 7);
         fs::write(&taken, b"other").unwrap();
         let mut numbers = [7, 8].into_iter();
-        let (temp, _file) = create_temp(&dir, "a.json", || numbers.next().unwrap()).unwrap();
-        assert_eq!(temp, temp_candidate(&dir, "a.json", 8));
+        let (temp, _file) = create_temp(&dir, || numbers.next().unwrap()).unwrap();
+        assert_eq!(temp, temp_candidate(&dir, 8));
         assert_eq!(fs::read(&taken).unwrap(), b"other");
         fs::remove_dir_all(&dir).unwrap();
     }
