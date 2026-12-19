@@ -55,7 +55,7 @@ pub struct FormulaReport {
 /// # Returns
 ///
 /// รายงาน error รายช่อง หรือ [`FormulaError`] เมื่อสูตร syntax ผิด อ้างกันเป็นวง
-/// หรือเวลารวมทั้งตารางเกินเพดาน
+/// หรือเวลารวมทั้งตารางเกินเพดาน; เมื่อคืน error ทุกแบบ `table` เหมือนก่อนเรียก
 ///
 /// # Examples
 ///
@@ -92,10 +92,14 @@ pub fn apply(
     let limit = std::time::Duration::from_millis(MAX_TABLE_EVAL_MS);
     // ค่าที่มีชนิดของสูตรก่อนหน้าแยกตามแถว ให้สูตรที่พึ่งกันเห็น list เป็น list
     let mut known: Vec<BTreeMap<String, Value>> = vec![BTreeMap::new(); table.rows.len()];
+    // บันทึกค่าเดิมของทุกช่องที่เขียน เพื่อคืนตารางตามเดิมเมื่อหมดเวลากลางทาง
+    // (error อื่นคืนก่อนแตะตาราง จึงต้องให้หมดเวลาทำเหมือนกัน)
+    let columns_before = table.columns.len();
+    let mut undo: Vec<(usize, String, Option<String>)> = Vec::new();
     for name in evaluation_order(&compiled)? {
         let expr = &compiled[name];
         let column = format!("formula.{name}");
-        for (row, known) in table.rows.iter_mut().zip(known.iter_mut()) {
+        for (index, (row, known)) in table.rows.iter_mut().zip(known.iter_mut()).enumerate() {
             let cell = match expr.eval_value_with(row, known) {
                 Ok(value) => {
                     let cell = value_to_cell(&value);
@@ -111,8 +115,17 @@ pub fn apply(
                     String::new()
                 }
             };
-            row.cells.insert(column.clone(), cell);
+            let previous = row.cells.insert(column.clone(), cell);
+            undo.push((index, column.clone(), previous));
             if started.elapsed() > limit {
+                for (index, column, previous) in undo.into_iter().rev() {
+                    let cells = &mut table.rows[index].cells;
+                    match previous {
+                        Some(value) => cells.insert(column, value),
+                        None => cells.remove(&column),
+                    };
+                }
+                table.columns.truncate(columns_before);
                 return Err(FormulaError::Timeout {
                     name: name.to_owned(),
                     limit_ms: MAX_TABLE_EVAL_MS,
@@ -150,8 +163,9 @@ fn evaluation_order<'a>(
         })
         .collect();
 
-    // Kahn แบบคิว: นับจำนวนสูตรที่แต่ละสูตรยังรอ แล้วปล่อยสูตรที่ไม่รอใครทีละตัว
-    // (ชื่อน้อยสุดก่อนเพื่อผลคงที่) ทำงานเป็นเส้นตรงตามจำนวนสูตรและการอ้าง
+    // Kahn ทีละชั้น: นับจำนวนสูตรที่แต่ละสูตรยังรอ ชั้นแรกคือสูตรที่ไม่รอใคร ชั้นถัดไปคือสูตร
+    // ที่รอแค่ชั้นก่อนหน้า (ในชั้นเรียงตามชื่อเพื่อผลคงที่) ลำดับนี้คือลำดับคอลัมน์ของ view
+    // ที่ไม่ระบุ order ใช้เวลา O((จำนวนสูตร + จำนวนการอ้าง) log จำนวนสูตร) จาก BTreeMap/BTreeSet
     let mut waiting: BTreeMap<&str, usize> = deps
         .iter()
         .map(|(name, used)| (*name, used.len()))
@@ -162,21 +176,25 @@ fn evaluation_order<'a>(
             users.entry(*dependency).or_default().push(*name);
         }
     }
-    let mut ready: BTreeSet<&str> = waiting
+    let mut layer: BTreeSet<&str> = waiting
         .iter()
         .filter(|(_, count)| **count == 0)
         .map(|(name, _)| *name)
         .collect();
     let mut order = Vec::with_capacity(deps.len());
-    while let Some(name) = ready.pop_first() {
-        order.push(name);
-        for user in users.get(name).into_iter().flatten() {
-            let count = waiting.get_mut(user).expect("every formula is counted");
-            *count -= 1;
-            if *count == 0 {
-                ready.insert(*user);
+    while !layer.is_empty() {
+        let mut next = BTreeSet::new();
+        for name in layer {
+            order.push(name);
+            for user in users.get(name).into_iter().flatten() {
+                let count = waiting.get_mut(user).expect("every formula is counted");
+                *count -= 1;
+                if *count == 0 {
+                    next.insert(*user);
+                }
             }
         }
+        layer = next;
     }
     if order.len() < deps.len() {
         // รายงานเฉพาะสูตรที่อยู่บนวง (สูตรที่แค่พึ่งวงไม่นับ)
