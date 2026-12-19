@@ -15,7 +15,7 @@ pub fn evaluate(
 ) -> Result<Value, FormulaError> {
     let config = EngineConfig::default();
     let mut ctx_clone = ctx.clone();
-    evaluate_impl(expr, &mut ctx_clone, registry, 0, &config, None)
+    evaluate_impl(expr, &mut ctx_clone, registry, 0, &config)
 }
 
 /// Evaluate with custom EngineConfig.
@@ -27,13 +27,52 @@ pub fn evaluate_with_config(
     registry: &FunctionRegistry,
     config: &EngineConfig,
 ) -> Result<Value, FormulaError> {
-    let start = if config.max_time_ms.is_some() {
-        Some(std::time::Instant::now())
-    } else {
-        None
-    };
+    // เส้นตายอยู่ใน thread-local เพื่อให้ lambda ที่ builtin (map, filter, ...) เรียกผ่าน
+    // apply_lambda ใช้เส้นตายเดียวกัน; สูตรซ้อนในสูตรใช้เส้นตายของสูตรนอกสุด
+    let _deadline = config.max_time_ms.map(DeadlineGuard::start);
     let mut ctx_clone = ctx.clone();
-    evaluate_impl(expr, &mut ctx_clone, registry, 0, config, start)
+    evaluate_impl(expr, &mut ctx_clone, registry, 0, config)
+}
+
+thread_local! {
+    /// เส้นตายของการประเมินที่กำลังทำใน thread นี้: (เวลาที่ต้องหยุด, max_ms ที่ตั้งไว้)
+    static DEADLINE: std::cell::Cell<Option<(std::time::Instant, u64)>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// ตั้งเส้นตายตอนเริ่มประเมิน และคืนค่าเดิมเมื่อจบ (รวมตอน error หรือ panic)
+struct DeadlineGuard {
+    previous: Option<(std::time::Instant, u64)>,
+}
+
+impl DeadlineGuard {
+    fn start(max_ms: u64) -> Self {
+        let previous = DEADLINE.get();
+        if previous.is_none() {
+            let until = std::time::Instant::now() + std::time::Duration::from_millis(max_ms);
+            DEADLINE.set(Some((until, max_ms)));
+        }
+        Self { previous }
+    }
+}
+
+impl Drop for DeadlineGuard {
+    fn drop(&mut self) {
+        DEADLINE.set(self.previous);
+    }
+}
+
+/// เลยเส้นตายแล้ว = error E304 (ไม่มีเส้นตาย = ผ่านเสมอ)
+fn check_deadline(span: Option<Span>) -> Result<(), FormulaError> {
+    match DEADLINE.get() {
+        Some((until, max_ms)) if std::time::Instant::now() > until => Err(FormulaError::new(
+            ErrorKind::EvalError,
+            "E304",
+            &format!("หมดเวลาประมวลผล ({}ms timeout exceeded)", max_ms),
+            span,
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// Evaluate with AST optimization (constant folding + simplification).
@@ -49,7 +88,7 @@ pub fn evaluate_optimized(
     let config = EngineConfig::default();
     let optimized = crate::optimizer::optimize(expr.clone());
     let mut ctx_clone = ctx.clone();
-    evaluate_impl(&optimized, &mut ctx_clone, registry, 0, &config, None)
+    evaluate_impl(&optimized, &mut ctx_clone, registry, 0, &config)
 }
 
 /// ประเมินผล SpannedExpr กับ mutable context (สำหรับ UDF registration)
@@ -59,7 +98,7 @@ pub fn evaluate_mut(
     registry: &FunctionRegistry,
 ) -> Result<Value, FormulaError> {
     let config = EngineConfig::default();
-    evaluate_impl(expr, ctx, registry, 0, &config, None)
+    evaluate_impl(expr, ctx, registry, 0, &config)
 }
 
 fn evaluate_impl(
@@ -68,7 +107,6 @@ fn evaluate_impl(
     registry: &FunctionRegistry,
     depth: usize,
     config: &EngineConfig,
-    start_time: Option<std::time::Instant>,
 ) -> Result<Value, FormulaError> {
     if depth > config.max_depth {
         return Err(FormulaError::new(
@@ -79,18 +117,8 @@ fn evaluate_impl(
         ));
     }
 
-    // Check timeout every 1000 steps (approximate via depth)
-    if let (Some(max_ms), Some(start)) = (config.max_time_ms, start_time)
-        && depth.is_multiple_of(1000)
-        && start.elapsed().as_millis() as u64 > max_ms
-    {
-        return Err(FormulaError::new(
-            ErrorKind::EvalError,
-            "E304",
-            &format!("หมดเวลาประมวลผล ({}ms timeout exceeded)", max_ms),
-            Some(expr.meta.span),
-        ));
-    }
+    // ตรวจเส้นตายทุก node (รวม body ของ lambda ที่ builtin เรียก)
+    check_deadline(Some(expr.meta.span))?;
     let span = expr.meta.span;
     match &expr.expr {
         Expr::Literal(val) => Ok(val.clone()),
@@ -103,7 +131,7 @@ fn evaluate_impl(
             )
         }),
         Expr::PropertyAccess { object, property } => {
-            let obj = evaluate_impl(object, ctx, registry, depth + 1, config, start_time)?;
+            let obj = evaluate_impl(object, ctx, registry, depth + 1, config)?;
             match obj {
                 Value::Map(map) => map.get(property).cloned().ok_or_else(|| {
                     FormulaError::new(
@@ -122,8 +150,8 @@ fn evaluate_impl(
             }
         }
         Expr::IndexAccess { object, index } => {
-            let obj = evaluate_impl(object, ctx, registry, depth + 1, config, start_time)?;
-            let idx = evaluate_impl(index, ctx, registry, depth + 1, config, start_time)?;
+            let obj = evaluate_impl(object, ctx, registry, depth + 1, config)?;
+            let idx = evaluate_impl(index, ctx, registry, depth + 1, config)?;
             match (obj, idx) {
                 (Value::Array(arr), Value::Number(n)) => {
                     if !n.is_finite() || n.fract() != 0.0 {
@@ -160,9 +188,9 @@ fn evaluate_impl(
                 )),
             }
         }
-        Expr::Grouping(inner) => evaluate_impl(inner, ctx, registry, depth + 1, config, start_time),
+        Expr::Grouping(inner) => evaluate_impl(inner, ctx, registry, depth + 1, config),
         Expr::UnaryExpr { op, expr } => {
-            let val = evaluate_impl(expr, ctx, registry, depth + 1, config, start_time)?;
+            let val = evaluate_impl(expr, ctx, registry, depth + 1, config)?;
             match op {
                 UnaryOp::Neg => {
                     if let Value::Number(n) = val {
@@ -203,8 +231,8 @@ fn evaluate_impl(
             }
         }
         Expr::BinaryExpr { left, op, right } => {
-            let l = evaluate_impl(left, ctx, registry, depth + 1, config, start_time)?;
-            let r = evaluate_impl(right, ctx, registry, depth + 1, config, start_time)?;
+            let l = evaluate_impl(left, ctx, registry, depth + 1, config)?;
+            let r = evaluate_impl(right, ctx, registry, depth + 1, config)?;
             match op {
                 BinaryOp::Add => add_values(l, r, span),
                 BinaryOp::Sub => sub_values(l, r, span),
@@ -223,14 +251,14 @@ fn evaluate_impl(
         Expr::ArrayLiteral(elements) => {
             let values: Result<Vec<Value>, _> = elements
                 .iter()
-                .map(|e| evaluate_impl(e, ctx, registry, depth + 1, config, start_time))
+                .map(|e| evaluate_impl(e, ctx, registry, depth + 1, config))
                 .collect();
             Ok(Value::Array(values?))
         }
         Expr::MapLiteral(pairs) => {
             let mut map = std::collections::HashMap::new();
             for (key, expr) in pairs {
-                let value = evaluate_impl(expr, ctx, registry, depth + 1, config, start_time)?;
+                let value = evaluate_impl(expr, ctx, registry, depth + 1, config)?;
                 map.insert(key.clone(), value);
             }
             Ok(Value::Map(map))
@@ -263,7 +291,7 @@ fn evaluate_impl(
             // Phase 10: Evaluate each expression in sequence, return last result
             let mut result = Value::Null;
             for e in exprs {
-                result = evaluate_impl(e, ctx, registry, depth + 1, config, start_time)?;
+                result = evaluate_impl(e, ctx, registry, depth + 1, config)?;
             }
             Ok(result)
         }
@@ -278,27 +306,13 @@ fn evaluate_impl(
                         Some(span),
                     ));
                 }
-                let cond = evaluate_impl(&args[0], ctx, registry, depth + 1, config, start_time)?;
+                let cond = evaluate_impl(&args[0], ctx, registry, depth + 1, config)?;
                 match cond {
                     Value::Bool(true) => {
-                        return evaluate_impl(
-                            &args[1],
-                            ctx,
-                            registry,
-                            depth + 1,
-                            config,
-                            start_time,
-                        );
+                        return evaluate_impl(&args[1], ctx, registry, depth + 1, config);
                     }
                     Value::Bool(false) => {
-                        return evaluate_impl(
-                            &args[2],
-                            ctx,
-                            registry,
-                            depth + 1,
-                            config,
-                            start_time,
-                        );
+                        return evaluate_impl(&args[2], ctx, registry, depth + 1, config);
                     }
                     _ => {
                         return Err(FormulaError::new(
@@ -315,7 +329,7 @@ fn evaluate_impl(
             if let Some(user_func) = ctx.get_function(name.as_str()).cloned() {
                 let evaluated_args: Vec<Value> = args
                     .iter()
-                    .map(|a| evaluate_impl(a, ctx, registry, depth + 1, config, start_time))
+                    .map(|a| evaluate_impl(a, ctx, registry, depth + 1, config))
                     .collect::<Result<_, _>>()?;
 
                 if user_func.params.len() != evaluated_args.len() {
@@ -337,14 +351,7 @@ fn evaluate_impl(
                 for (i, param) in user_func.params.iter().enumerate() {
                     func_ctx.set(param, evaluated_args[i].clone());
                 }
-                return evaluate_impl(
-                    &user_func.body,
-                    &mut func_ctx,
-                    registry,
-                    depth + 1,
-                    config,
-                    start_time,
-                );
+                return evaluate_impl(&user_func.body, &mut func_ctx, registry, depth + 1, config);
             }
 
             // Check if function name exists as a variable (might be a lambda)
@@ -352,16 +359,9 @@ fn evaluate_impl(
                 let func_val = ctx.get(name.as_str()).unwrap().clone();
                 let evaluated_args: Vec<Value> = args
                     .iter()
-                    .map(|a| evaluate_impl(a, ctx, registry, depth + 1, config, start_time))
+                    .map(|a| evaluate_impl(a, ctx, registry, depth + 1, config))
                     .collect::<Result<_, _>>()?;
-                return apply_lambda_impl(
-                    &func_val,
-                    &evaluated_args,
-                    registry,
-                    depth + 1,
-                    config,
-                    start_time,
-                );
+                return apply_lambda_impl(&func_val, &evaluated_args, registry, depth + 1, config);
             }
 
             let func_info = registry.find_info(name).ok_or_else(|| {
@@ -388,13 +388,16 @@ fn evaluate_impl(
             }
             let evaluated_args: Vec<Value> = args
                 .iter()
-                .map(|a| evaluate_impl(a, ctx, registry, depth + 1, config, start_time))
+                .map(|a| evaluate_impl(a, ctx, registry, depth + 1, config))
                 .collect::<Result<_, _>>()?;
             // เรียกฟังก์ชันที่ implement ด้วย FormulaError โดยตรง
-            match func_info.boxed {
+            let result = match func_info.boxed {
                 Some(f) => f.call(&evaluated_args, registry),
                 None => (func_info.call)(&evaluated_args, registry),
-            }
+            };
+            // builtin ที่วนนานเองโดยไม่เรียก lambda ต้องไม่ทำให้เลยเส้นตายแล้วยังได้ผลลัพธ์
+            check_deadline(Some(span))?;
+            result
         }
     }
 }
@@ -407,7 +410,7 @@ pub fn apply_lambda(
     registry: &FunctionRegistry,
 ) -> Result<Value, FormulaError> {
     let config = EngineConfig::default();
-    apply_lambda_impl(lambda, args, registry, 0, &config, None)
+    apply_lambda_impl(lambda, args, registry, 0, &config)
 }
 
 fn apply_lambda_impl(
@@ -416,7 +419,6 @@ fn apply_lambda_impl(
     registry: &FunctionRegistry,
     depth: usize,
     config: &EngineConfig,
-    start_time: Option<std::time::Instant>,
 ) -> Result<Value, FormulaError> {
     match lambda {
         Value::Lambda(body_expr, params, captured_vars, captured_funcs) => {
@@ -448,14 +450,7 @@ fn apply_lambda_impl(
             }
 
             // Evaluate body with the lambda context
-            evaluate_impl(
-                body_expr,
-                &mut lambda_ctx,
-                registry,
-                depth + 1,
-                config,
-                start_time,
-            )
+            evaluate_impl(body_expr, &mut lambda_ctx, registry, depth + 1, config)
         }
         _ => Err(FormulaError::new(
             ErrorKind::TypeError,

@@ -47,9 +47,9 @@ pub enum ThumbnailError {
     Formula(#[from] base_view::formula::FormulaError),
 }
 
-/// Resolve one existing Base view against linked files inside a `Vault`.
+/// ประกอบ view หนึ่งของ `.base` กับไฟล์ใน `Vault` เป็นตารางที่พร้อมวาด
 ///
-/// The function applies Base formulas, Base/view filters, column order, sort, and limit.
+/// คำนวณสูตร, ใช้ filter ของ `.base` และของ view, เลือกคอลัมน์ตาม order, เรียง และจำกัดจำนวน
 /// render เฉพาะ view ชนิด `table`; ชนิดอื่นคืน [`ThumbnailError::UnsupportedView`]
 /// แทนการ flattened เป็นตาราง
 pub fn resolve_view(
