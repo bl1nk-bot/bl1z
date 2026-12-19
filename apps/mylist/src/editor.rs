@@ -224,13 +224,17 @@ impl EditorView {
     }
 
     /// บันทึก markers ของไฟล์ปัจจุบันลง store + ไฟล์ (ไฟล์เดิมเสีย = ไม่เขียนทับ และแจ้ง error)
+    /// แล้วรับชุดหลังบันทึกกลับมาเป็นสำเนาของตัวแก้ไข
     fn persist_markers(&mut self) {
-        if let Some(key) = &self.current_path {
-            self.marker_file
-                .store_mut()
-                .set(key.clone(), self.markers.clone());
-        }
-        if let Err(error) = self.marker_file.save() {
+        let saved = match &self.current_path {
+            // เก็บชุดที่คืนมา (อาจรวมของเดิมในไฟล์ที่ผู้ใช้เพิ่งแก้) แทนสำเนาเก่า
+            Some(key) => self
+                .marker_file
+                .save_markers(key, self.markers.clone())
+                .map(|markers| self.markers = markers),
+            None => self.marker_file.save(),
+        };
+        if let Err(error) = saved {
             self.report_error(error.to_string());
         }
     }

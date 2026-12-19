@@ -10,7 +10,10 @@ pub fn sum() -> BuiltinFunction {
     BuiltinFunction {
         name: "sum".to_string(),
         arity: 1,
-        call: |args, _| Ok(Value::Number(numbers(&args[0])?.iter().sum())),
+        call: |args, _| {
+            let total = numbers(&args[0])?.try_fold(0.0, |total, item| Ok(total + item?));
+            total.map(Value::Number)
+        },
     }
 }
 
@@ -21,10 +24,8 @@ pub fn avg() -> BuiltinFunction {
         name: "avg".to_string(),
         arity: 1,
         call: |args, _| {
-            let values = non_empty_numbers("avg", &args[0])?;
-            Ok(Value::Number(
-                values.iter().sum::<f64>() / values.len() as f64,
-            ))
+            let (total, count) = reduce_numbers("avg", &args[0], |a, b| a + b)?;
+            Ok(Value::Number(total / count as f64))
         },
     }
 }
@@ -35,12 +36,7 @@ pub fn min_arr() -> BuiltinFunction {
     BuiltinFunction {
         name: "min".to_string(),
         arity: 1,
-        call: |args, _| {
-            let values = non_empty_numbers("min", &args[0])?;
-            Ok(Value::Number(
-                values.into_iter().fold(f64::INFINITY, f64::min),
-            ))
-        },
+        call: |args, _| Ok(Value::Number(reduce_numbers("min", &args[0], f64::min)?.0)),
     }
 }
 
@@ -50,12 +46,7 @@ pub fn max_arr() -> BuiltinFunction {
     BuiltinFunction {
         name: "max".to_string(),
         arity: 1,
-        call: |args, _| {
-            let values = non_empty_numbers("max", &args[0])?;
-            Ok(Value::Number(
-                values.into_iter().fold(f64::NEG_INFINITY, f64::max),
-            ))
-        },
+        call: |args, _| Ok(Value::Number(reduce_numbers("max", &args[0], f64::max)?.0)),
     }
 }
 
@@ -101,27 +92,36 @@ fn require_array(value: &Value) -> Result<&Vec<Value>, FormulaError> {
     }
 }
 
-/// ตัวเลขใน array โดยข้าม null (ช่องว่าง); สมาชิกชนิดอื่นเป็น error
-fn numbers(value: &Value) -> Result<Vec<f64>, FormulaError> {
-    require_array(value)?
+/// ตัวเลขใน array ทีละตัวโดยข้าม null (ช่องว่าง); สมาชิกชนิดอื่นเป็น error
+/// (อ่านจาก array เดิม ไม่คัดลอกทั้งคอลัมน์)
+fn numbers(
+    value: &Value,
+) -> Result<impl Iterator<Item = Result<f64, FormulaError>> + '_, FormulaError> {
+    Ok(require_array(value)?
         .iter()
         .filter(|item| !matches!(item, Value::Null))
-        .map(require_number)
-        .collect()
+        .map(require_number))
 }
 
-/// เหมือน [`numbers`] แต่ต้องมีอย่างน้อยหนึ่งตัว (min/max/avg ของชุดว่างไม่มีความหมาย)
-fn non_empty_numbers(function: &str, value: &Value) -> Result<Vec<f64>, FormulaError> {
-    let values = numbers(value)?;
-    if values.is_empty() {
-        return Err(FormulaError::new(
+/// รวมตัวเลขใน array ด้วย `step` โดยเริ่มจากตัวแรก (ไม่ตั้งค่าเริ่มที่ไม่มีใน array)
+/// คืนผลรวมกับจำนวนตัวเลข; ชุดว่างเป็น error เพราะ min/max/avg ของชุดว่างไม่มีความหมาย
+fn reduce_numbers(
+    function: &str,
+    value: &Value,
+    step: fn(f64, f64) -> f64,
+) -> Result<(f64, usize), FormulaError> {
+    let mut items = numbers(value)?;
+    let first = items.next().ok_or_else(|| {
+        FormulaError::new(
             ErrorKind::FunctionError,
             "E504",
             &format!("{function} ไม่สามารถใช้กับ array ว่าง"),
             None,
-        ));
-    }
-    Ok(values)
+        )
+    })??;
+    items.try_fold((first, 1), |(total, count), item| {
+        Ok((step(total, item?), count + 1))
+    })
 }
 
 fn require_number(value: &Value) -> Result<f64, FormulaError> {
@@ -231,6 +231,19 @@ mod tests {
         )
         .unwrap();
         assert_eq!(result, Value::Number(0.0));
+    }
+
+    // min/max ของ list ที่มีแต่ NaN ต้องได้ NaN ไม่ใช่อินฟินิตี้ที่ไม่มีใน list
+    #[test]
+    fn min_max_of_only_nan_is_nan_not_infinity() {
+        for function in [min_arr(), max_arr()] {
+            let name = function.name.clone();
+            let result = call_fn(function, vec![Value::Array(vec![Value::Number(f64::NAN)])]);
+            match result {
+                Ok(Value::Number(n)) => assert!(n.is_nan(), "{name} gave {n}"),
+                other => panic!("{name} gave {other:?}"),
+            }
+        }
     }
 
     // -- avg() tests --
