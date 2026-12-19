@@ -1,10 +1,11 @@
-use crate::{RenderColumn, RenderPlan, RenderRow, ThumbnailSize};
+use crate::{KanbanColumn, PlanLayout, RenderColumn, RenderPlan, RenderRow, ThumbnailSize};
 use anyhow::Result;
 use base_view::asset::AssetIndex;
+use base_view::layout::MapGraph;
 use base_view::{display_property_value, DisplayContext, DisplayValue};
 use gpui::{
-    div, img, prelude::*, px, rgb, size, AnyElement, App, AppContext, HeadlessAppContext, Render,
-    Window,
+    canvas, div, img, point, prelude::*, px, relative, rgb, size, AnyElement, App, AppContext,
+    HeadlessAppContext, PathBuilder, Render, Window,
 };
 use gpui_platform::current_headless_renderer;
 use gpui_wgpu::CosmicTextSystem;
@@ -104,25 +105,70 @@ struct ThumbnailView {
 
 impl Render for ThumbnailView {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let plan = &self.plan;
         let title = div()
             .flex()
             .gap_2()
             .text_sm()
             .text_color(rgb(0xffffff))
-            .child(self.plan.view_name.clone());
+            .child(plan.view_name.clone());
 
-        let column_header = render_column_header(&self.plan.columns);
-        let rows = self
-            .plan
-            .rows
-            .iter()
-            .map(|row| render_row(row, &self.plan.columns, &self.assets));
+        let body: AnyElement = match &plan.layout {
+            PlanLayout::Table => {
+                let rows = plan
+                    .rows
+                    .iter()
+                    .map(|row| render_row(row, &plan.columns, &self.assets));
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(render_column_header(&plan.columns))
+                    .children(rows)
+                    .into_any_element()
+            }
+            PlanLayout::Cards { image } => div()
+                .flex()
+                .flex_wrap()
+                .gap_2()
+                .children(
+                    plan.rows
+                        .iter()
+                        .map(|row| render_card(row, &plan.columns, image.as_deref(), &self.assets)),
+                )
+                .into_any_element(),
+            PlanLayout::List => div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .children(
+                    plan.rows
+                        .iter()
+                        .map(|row| render_list_item(row, &plan.columns)),
+                )
+                .into_any_element(),
+            PlanLayout::Kanban { columns, .. } => div()
+                .flex()
+                .gap_2()
+                .children(
+                    columns
+                        .iter()
+                        .map(|column| render_kanban_column(column, &plan.columns)),
+                )
+                .into_any_element(),
+            PlanLayout::Map { graph } => render_map(graph),
+        };
+
         // แถวที่ไม่ได้วาดเพราะ cap ต้องบอกจำนวน ไม่ให้ภาพดูเหมือนข้อมูลมีแค่นั้น
-        let hidden = self.plan.total_rows.saturating_sub(self.plan.rows.len());
+        let hidden = match &plan.layout {
+            PlanLayout::Map { graph } => graph.hidden,
+            PlanLayout::Kanban { hidden, .. } => *hidden,
+            _ => plan.total_rows.saturating_sub(plan.rows.len()),
+        };
         let more = (hidden > 0).then(|| {
             div()
                 .text_xs()
-                .text_color(rgb(0x8b93a1))
+                .text_color(rgb(MUTED))
                 .child(format!("+{hidden} more"))
         });
         div()
@@ -133,20 +179,214 @@ impl Render for ThumbnailView {
             .p_3()
             .bg(rgb(BACKGROUND))
             .child(title)
-            .child(column_header)
-            // แถวกินที่ที่เหลือและถูกตัดเมื่อล้น เพื่อให้ "+N more" ยังอยู่ในภาพเสมอ
+            // เนื้อหากินที่ที่เหลือและถูกตัดเมื่อล้น เพื่อให้ "+N more" ยังอยู่ในภาพเสมอ
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap_2()
                     .flex_1()
                     .min_h(px(0.0))
                     .overflow_hidden()
-                    .children(rows),
+                    .child(body),
             )
             .children(more)
     }
+}
+
+const MUTED: u32 = 0x8b93a1;
+const TEXT: u32 = 0xd7dce5;
+const LINE: u32 = 0x3a414d;
+const SURFACE: u32 = 0x2b313b;
+const ACCENT: u32 = 0x5fb3a1;
+
+/// ชื่อของแถว: ค่าคอลัมน์แรก ถ้าว่างใช้ชื่อไฟล์
+fn row_title(row: &RenderRow, columns: &[RenderColumn]) -> String {
+    columns
+        .first()
+        .and_then(|column| {
+            let value = row
+                .cells
+                .get(&column.key)
+                .filter(|value| !value.is_empty())?;
+            // ข้อความเดียวกับที่ตารางแสดง (ลิงก์ไม่มีวงเล็บ)
+            Some(base_view::display_text(&column.key, value))
+        })
+        .unwrap_or_else(|| {
+            std::path::Path::new(&row.path)
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+                .unwrap_or_else(|| row.path.clone())
+        })
+}
+
+fn render_card(
+    row: &RenderRow,
+    columns: &[RenderColumn],
+    image: Option<&str>,
+    assets: &AssetIndex,
+) -> impl IntoElement {
+    let cover = image
+        .and_then(|key| row.cells.get(key))
+        .filter(|value| !value.is_empty())
+        .map(|value| render_value(image.unwrap_or_default(), value, assets, 48.0));
+    let details = columns.iter().skip(1).filter_map(|column| {
+        let value = row
+            .cells
+            .get(&column.key)
+            .filter(|value| !value.is_empty())?;
+        Some(
+            div()
+                .flex()
+                .gap_1()
+                .min_w(px(0.0))
+                .truncate()
+                .text_xs()
+                .child(div().text_color(rgb(MUTED)).child(column.label.clone()))
+                .child(render_value(&column.key, value, assets, 16.0)),
+        )
+    });
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .w(px(132.0))
+        .p_2()
+        .rounded_md()
+        .bg(rgb(SURFACE))
+        .border_1()
+        .border_color(rgb(LINE))
+        .text_color(rgb(TEXT))
+        .children(cover)
+        .child(div().text_xs().truncate().child(row_title(row, columns)))
+        .children(details)
+}
+
+fn render_list_item(row: &RenderRow, columns: &[RenderColumn]) -> impl IntoElement {
+    let rest: Vec<String> = columns
+        .iter()
+        .skip(1)
+        .filter_map(|column| {
+            row.cells
+                .get(&column.key)
+                .filter(|v| !v.is_empty())
+                .map(|value| base_view::display_text(&column.key, value))
+        })
+        .collect();
+    div()
+        .flex()
+        .gap_2()
+        .min_w(px(0.0))
+        .truncate()
+        .text_xs()
+        .child(div().text_color(rgb(ACCENT)).child("•"))
+        .child(div().text_color(rgb(TEXT)).child(row_title(row, columns)))
+        .child(div().text_color(rgb(MUTED)).child(rest.join(" · ")))
+}
+
+fn render_kanban_column(column: &KanbanColumn, columns: &[RenderColumn]) -> impl IntoElement {
+    let title = if column.key.is_empty() {
+        "—".to_owned()
+    } else {
+        column.key.clone()
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .flex_1()
+        .min_w(px(0.0))
+        .p_2()
+        .rounded_md()
+        .bg(rgb(SURFACE))
+        .child(
+            div()
+                .text_xs()
+                .text_color(rgb(MUTED))
+                .child(format!("{title} ({})", column.total)),
+        )
+        .children(column.rows.iter().map(|row| {
+            div()
+                .p_1()
+                .rounded_sm()
+                .border_1()
+                .border_color(rgb(LINE))
+                .text_xs()
+                .truncate()
+                .text_color(rgb(TEXT))
+                .child(row_title(row, columns))
+        }))
+}
+
+/// ปลายทั้งสองของแต่ละเส้น; เส้นที่ชี้ไปโหนดที่ไม่มีถูกข้าม (plan มาจากภายนอกได้)
+pub(crate) fn edge_segments(
+    positions: &[(f32, f32)],
+    edges: &[(usize, usize)],
+) -> Vec<((f32, f32), (f32, f32))> {
+    edges
+        .iter()
+        .filter_map(|&(from, to)| Some((*positions.get(from)?, *positions.get(to)?)))
+        .collect()
+}
+
+/// กราฟลิงก์: เส้นวาดด้วย canvas, จุดและชื่อวางตามตำแหน่งสัดส่วนในกรอบ
+fn render_map(graph: &MapGraph) -> AnyElement {
+    let positions: Vec<(f32, f32)> = graph.nodes.iter().map(|node| (node.x, node.y)).collect();
+    let segments = edge_segments(&positions, &graph.edges);
+    let lines = canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            for &(from, to) in &segments {
+                let at = |(x, y): (f32, f32)| {
+                    point(
+                        bounds.origin.x + bounds.size.width * x,
+                        bounds.origin.y + bounds.size.height * y,
+                    )
+                };
+                let mut path = PathBuilder::stroke(px(1.5));
+                path.move_to(at(from));
+                path.line_to(at(to));
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, rgb(LINE));
+                }
+            }
+        },
+    )
+    .absolute()
+    .size_full();
+    // จุดกับชื่อวางแยกกัน: จุดกว้าง 8 เลื่อนครึ่งจุดให้ศูนย์กลางตรงปลายเส้นพอดี
+    // ส่วนชื่ออยู่ขวาของจุด ความสูงบรรทัดของชื่อจึงไม่ดันจุดออกจากเส้น
+    let nodes = graph.nodes.iter().flat_map(|node| {
+        let dot = div()
+            .absolute()
+            .left(relative(node.x))
+            .top(relative(node.y))
+            .ml(px(-4.0))
+            .mt(px(-4.0))
+            .size(px(8.0))
+            .rounded_full()
+            .bg(rgb(ACCENT));
+        let label = div()
+            .absolute()
+            .left(relative(node.x))
+            .top(relative(node.y))
+            .ml(px(8.0))
+            .mt(px(-8.0))
+            .h(px(16.0))
+            .flex()
+            .items_center()
+            .text_xs()
+            .text_color(rgb(TEXT))
+            .child(node.label.clone());
+        [dot, label]
+    });
+    div()
+        .relative()
+        .flex_1()
+        .w_full()
+        .min_h(px(60.0))
+        .child(lines)
+        .children(nodes)
+        .into_any_element()
 }
 
 fn render_column_header(columns: &[RenderColumn]) -> impl IntoElement {
@@ -156,7 +396,7 @@ fn render_column_header(columns: &[RenderColumn]) -> impl IntoElement {
             .min_w(px(0.0))
             .truncate()
             .text_xs()
-            .text_color(rgb(0x8b93a1))
+            .text_color(rgb(MUTED))
             .child(column.label.clone())
     });
     div()
@@ -164,14 +404,13 @@ fn render_column_header(columns: &[RenderColumn]) -> impl IntoElement {
         .w_full()
         .gap_2()
         .border_b_1()
-        .border_color(rgb(0x3a414d))
+        .border_color(rgb(LINE))
         .children(cells)
 }
 
 fn render_row(row: &RenderRow, columns: &[RenderColumn], assets: &AssetIndex) -> impl IntoElement {
     let cells = columns.iter().map(|column| {
         let value = row.cells.get(&column.key).cloned().unwrap_or_default();
-        let display = display_property_value(&column.key, &value, DisplayContext::preview());
         // `truncate()` ตั้งแค่ overflow/nowrap/ellipsis; flex child ยังคง min width
         // ตามเนื้อหา จนกว่าจะรีเซ็ตเป็นศูนย์
         let cell = div()
@@ -179,28 +418,8 @@ fn render_row(row: &RenderRow, columns: &[RenderColumn], assets: &AssetIndex) ->
             .min_w(px(0.0))
             .truncate()
             .text_xs()
-            .text_color(rgb(0xd7dce5));
-        let content: AnyElement = match display {
-            DisplayValue::Image { source } => match assets.resolve_image(&source) {
-                Ok(path) => {
-                    // ไฟล์มีแต่ถอดรหัสไม่ได้ = บอก path พร้อมสีเตือน ไม่ใช่ช่องว่าง
-                    let fallback = format!("unreadable: {source}");
-                    img(path)
-                        .h(px(24.0))
-                        .with_fallback(move || warning(fallback.clone()))
-                        .into_any_element()
-                }
-                // ใช้รูปไม่ได้ = บอก path และเหตุผลพร้อมสีเตือน ไม่ใช่ช่องว่างเงียบ ๆ
-                Err(error) => warning(format!("{source}: {error}")),
-            },
-            DisplayValue::Text(text) | DisplayValue::Source(text) => text.into_any_element(),
-            DisplayValue::UnderlinedUrl { label, .. } => {
-                div().underline().child(label).into_any_element()
-            }
-            DisplayValue::UnderlinedUrls { urls } => {
-                div().underline().child(urls.join(" · ")).into_any_element()
-            }
-        };
+            .text_color(rgb(TEXT));
+        let content = render_value(&column.key, &value, assets, 24.0);
         cell.child(content)
     });
 
@@ -209,8 +428,33 @@ fn render_row(row: &RenderRow, columns: &[RenderColumn], assets: &AssetIndex) ->
         .w_full()
         .gap_2()
         .border_b_1()
-        .border_color(rgb(0x3a414d))
+        .border_color(rgb(LINE))
         .children(cells)
+}
+
+/// ค่าหนึ่งช่องตามนโยบายแสดงผลของ base-view: รูปเป็นรูปสูง `image_h`, ลิงก์ขีดเส้นใต้
+fn render_value(key: &str, value: &str, assets: &AssetIndex, image_h: f32) -> AnyElement {
+    match display_property_value(key, value, DisplayContext::preview()) {
+        DisplayValue::Image { source } => match assets.resolve_image(&source) {
+            Ok(path) => {
+                // ไฟล์มีแต่ถอดรหัสไม่ได้ = บอก path พร้อมสีเตือน ไม่ใช่ช่องว่าง
+                let fallback = format!("unreadable: {source}");
+                img(path)
+                    .h(px(image_h))
+                    .with_fallback(move || warning(fallback.clone()))
+                    .into_any_element()
+            }
+            // ใช้รูปไม่ได้ = บอก path และเหตุผลพร้อมสีเตือน ไม่ใช่ช่องว่างเงียบ ๆ
+            Err(error) => warning(format!("{source}: {error}")),
+        },
+        DisplayValue::Text(text) | DisplayValue::Source(text) => text.into_any_element(),
+        DisplayValue::UnderlinedUrl { label, .. } => {
+            div().underline().child(label).into_any_element()
+        }
+        DisplayValue::UnderlinedUrls { urls } => {
+            div().underline().child(urls.join(" · ")).into_any_element()
+        }
+    }
 }
 
 /// ข้อความเตือนในช่อง (รูปใช้ไม่ได้)
@@ -231,4 +475,31 @@ pub(crate) fn non_background_pixels(image: &RgbaImage) -> usize {
         0xff,
     ];
     image.pixels().filter(|pixel| pixel.0 != background).count()
+}
+
+/// แถว y เฉลี่ยของ pixel สีจุดโหนด และแถว y เฉลี่ยของเส้น (pixel ที่ไม่ใช่พื้นหลัง
+/// ในช่วงกลางภาพแนวนอน ใต้หัวเรื่อง ซึ่งมีแต่เส้นระหว่างสองโหนด)
+#[cfg(test)]
+pub(crate) fn dot_and_line_rows(image: &RgbaImage) -> (f32, f32) {
+    let rgb_of = |color: u32| {
+        [
+            (color >> 16) as u8,
+            ((color >> 8) & 0xff) as u8,
+            (color & 0xff) as u8,
+        ]
+    };
+    let (accent, background) = (rgb_of(ACCENT), rgb_of(BACKGROUND));
+    let mean = |rows: &[f32]| rows.iter().sum::<f32>() / rows.len().max(1) as f32;
+    let (left, right) = (image.width() * 2 / 5, image.width() * 3 / 5);
+    let mut dot_rows = Vec::new();
+    let mut line_rows = Vec::new();
+    for (x, y, pixel) in image.enumerate_pixels() {
+        let rgb = [pixel.0[0], pixel.0[1], pixel.0[2]];
+        if rgb == accent {
+            dot_rows.push(y as f32);
+        } else if rgb != background && (left..right).contains(&x) && y > 40 {
+            line_rows.push(y as f32);
+        }
+    }
+    (mean(&dot_rows), mean(&line_rows))
 }

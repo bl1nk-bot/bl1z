@@ -27,3 +27,17 @@ toolbar:
 status:
   ready: Ready
   no_matches: No matches
+nav:
+  search: Search
+  agent: Agent
+  dashboard: Dashboard
+  starred: Starred
+  marks: Marks
+agent:
+  none: No agent connected. Agents connect to Mylist from outside over ACP.
+starred:
+  empty: No starred notes yet. Press Star on a note to add it here.
+  star: Star
+  needs_file: Open a note before starring it.
+view:
+  hidden: notes not shown

@@ -6,10 +6,13 @@ use crate::actions::{
     SelectPrev, ToggleBookmark, ToggleBreakpoint, ToggleFind, ToggleStar, ToggleTable,
 };
 use crate::settings::Settings;
+use crate::views::ViewModel;
 use crate::{autocomplete, icons, metrics, themes};
 
 /// จำนวนแถวที่ popup แสดง — navigation ต้องวนไม่เกินนี้
 const POPUP_ROWS: usize = 8;
+use base_view::asset::AssetIndex;
+use base_view::layout::{self, ViewKind};
 use gpui::component::input::{Editor, EditorState, Input, InputEvent, InputState, Position};
 use gpui::component::ActiveTheme;
 use gpui::prelude::*;
@@ -20,8 +23,17 @@ use gpui::{
 use mylist_core::complete::{
     cycle_index, token_prefix, word_candidates, CompletionEngine, Symbol, SymbolKind,
 };
-use mylist_core::{DocumentStore, MarkerFile, MarkerKind, Markers, SourceSpec};
-use std::path::PathBuf;
+use mylist_core::{DocumentStore, I18n, MarkerFile, MarkerKind, Markers, SourceSpec};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+/// แผงที่เปิดจากปุ่ม sidebar (เปิดได้ทีละแผง)
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SidePanel {
+    None,
+    Agent,
+    Starred,
+}
 
 #[derive(Clone)]
 struct SearchRow {
@@ -36,7 +48,7 @@ pub struct EditorView {
     suggest: Vec<Symbol>,
     open: bool,
     selected: usize,
-    starred: bool,
+    side_panel: SidePanel,
     theme_open: bool,
     search_open: bool,
     search_input: Entity<InputState>,
@@ -45,15 +57,11 @@ pub struct EditorView {
     find_replacement: Entity<InputState>,
     search_results: Vec<SearchRow>,
     table_open: bool,
-    table: Option<base_view::Table>,
-    /// ตัวหารูปของ vault ที่ตารางอ้าง (เก็บผลไว้ใช้ซ้ำทุก frame)
-    table_assets: Option<base_view::asset::AssetIndex>,
-    /// กลุ่มตาม `groupBy` ของ view: `None` = ไม่มี groupBy (แสดงทุกแถวตรง ๆ);
-    /// `Some` = แสดงตามกลุ่ม โดย `Some` ที่ว่างคือ groupOrder ซ่อนทุกกลุ่ม (ไม่มีแถว)
-    table_groups: Option<Vec<base_view::RowGroup>>,
-    /// summary ท้ายคอลัมน์ตาม `summaries` ของ view
-    table_summaries: std::collections::BTreeMap<String, String>,
-    table_labels: Vec<(String, String)>,
+    /// วิวที่เตรียมแล้ว (table, cards, list, kanban, map) ของไฟล์ใน workspace.table
+    view: Option<Rc<ViewModel>>,
+    /// ชื่อวิวทั้งหมดใน `.base` สำหรับตัวสลับวิว (ว่าง = ไม่ใช่ `.base`)
+    view_names: Vec<String>,
+    view_index: usize,
     table_note: Option<String>,
     /// error ล่าสุดที่ต้องเห็นบนหน้าจอ (ไม่ใช่ log เงียบ)
     error: ScreenError,
@@ -63,6 +71,7 @@ pub struct EditorView {
     marker_file: MarkerFile,
     current_path: Option<String>,
     settings: Settings,
+    i18n: I18n,
     _sub: Subscription,
     _search_sub: Subscription,
     _find_sub: Subscription,
@@ -105,7 +114,7 @@ impl EditorView {
             suggest: Vec::new(),
             open: false,
             selected: 0,
-            starred: false,
+            side_panel: SidePanel::None,
             theme_open: false,
             search_open: false,
             search_input,
@@ -114,17 +123,16 @@ impl EditorView {
             find_replacement,
             search_results: Vec::new(),
             table_open: false,
-            table: None,
-            table_assets: None,
-            table_groups: None,
-            table_summaries: Default::default(),
-            table_labels: Vec::new(),
+            view: None,
+            view_names: Vec::new(),
+            view_index: 0,
             table_note: None,
             error,
             table_focus: cx.focus_handle(),
             markers: Markers::default(),
             marker_file,
             current_path: None,
+            i18n: I18n::with_builtin(settings.locale.clone()),
             settings,
             _sub: sub,
             _search_sub: search_sub,
@@ -270,23 +278,29 @@ impl EditorView {
         cx.notify();
     }
 
-    /// โหลดตารางจาก settings: `.base` (view แรก) หรือ `.csv`/`.tsv`
+    /// โหลดวิวจาก settings: `.base` (วิวที่ `view_index`) หรือ `.csv`/`.tsv`
     ///
     /// เก็บเหตุผลที่โหลดไม่ได้ไว้ใน `table_note` — ไม่แสดงตารางว่างเงียบ ๆ
-    fn load_table(&mut self) {
-        self.table = None;
-        self.table_assets = None;
-        self.table_groups = None;
-        self.table_summaries.clear();
-        self.table_labels.clear();
+    fn load_view(&mut self) {
+        self.view = None;
+        self.view_names.clear();
         self.table_note = None;
+        match self.prepare_view() {
+            Ok((model, note)) => {
+                self.view = Some(Rc::new(model));
+                self.table_note = note;
+            }
+            Err(note) => self.table_note = Some(note),
+        }
+    }
 
+    /// อ่านไฟล์ตาราง แล้วเตรียมวิว คืน (วิว, ข้อความแจ้งที่ไม่ขัดการแสดง) หรือเหตุที่แสดงไม่ได้
+    fn prepare_view(&mut self) -> Result<(ViewModel, Option<String>), String> {
         let (Some(root), Some(relative)) = (
             self.settings.workspace.root.clone(),
             self.settings.workspace.table.clone(),
         ) else {
-            self.table_note = Some("ตั้ง workspace.root และ workspace.table ก่อน".to_owned());
-            return;
+            return Err("ตั้ง workspace.root และ workspace.table ก่อน".to_owned());
         };
         let relative_path = PathBuf::from(&relative);
         if relative_path.is_absolute()
@@ -294,27 +308,14 @@ impl EditorView {
                 .components()
                 .any(|component| component == std::path::Component::ParentDir)
         {
-            self.table_note = Some("workspace.table ต้องเป็น path สัมพัทธ์ภายใน root".to_owned());
-            return;
+            return Err("workspace.table ต้องเป็น path สัมพัทธ์ภายใน root".to_owned());
         }
-
-        let root = match std::fs::canonicalize(root) {
-            Ok(root) => root,
-            Err(error) => {
-                self.table_note = Some(format!("หา workspace ไม่ได้: {error}"));
-                return;
-            }
-        };
+        let root =
+            std::fs::canonicalize(root).map_err(|error| format!("หา workspace ไม่ได้: {error}"))?;
         let path = match std::fs::canonicalize(root.join(&relative_path)) {
             Ok(path) if path.starts_with(&root) => path,
-            Ok(_) => {
-                self.table_note = Some("workspace.table อยู่นอก workspace root".to_owned());
-                return;
-            }
-            Err(error) => {
-                self.table_note = Some(format!("หาไฟล์ตารางไม่ได้: {error}"));
-                return;
-            }
+            Ok(_) => return Err("workspace.table อยู่นอก workspace root".to_owned()),
+            Err(error) => return Err(format!("หาไฟล์ตารางไม่ได้: {error}")),
         };
         let is_base = path
             .extension()
@@ -322,117 +323,162 @@ impl EditorView {
             .is_some_and(|ext| ext.eq_ignore_ascii_case("base"));
 
         if !is_base {
-            match base_view::dataset::load_single(&path) {
-                Ok(table) => {
-                    self.table_assets = Some(base_view::asset::AssetIndex::new(root.clone()));
-                    self.table = Some(table);
-                }
-                Err(error) => self.table_note = Some(format!("อ่านตารางไม่ได้: {error}")),
-            }
-            return;
+            let table = base_view::dataset::load_single(&path)
+                .map_err(|error| format!("อ่านตารางไม่ได้: {error}"))?;
+            return Ok((self.view_model(ViewKind::Table, table, root), None));
         }
 
-        let source = match std::fs::read_to_string(&path) {
-            Ok(source) => source,
-            Err(error) => {
-                self.table_note = Some(format!("อ่าน .base ไม่ได้: {error}"));
-                return;
-            }
-        };
-        let base = match base_view::BaseFile::parse(&source) {
-            Ok(base) => base,
-            Err(error) => {
-                self.table_note = Some(format!(".base ไม่ถูกต้อง: {error}"));
-                return;
-            }
-        };
-        let Some(view) = base.views.first() else {
-            self.table_note = Some(".base ไม่มี view".to_owned());
-            return;
-        };
-        if view.kind != "table" {
-            self.table_note = Some(format!(
-                "view `{}` เป็นชนิด {} — ยังรองรับเฉพาะ table",
-                view.name, view.kind
-            ));
-            return;
+        let source =
+            std::fs::read_to_string(&path).map_err(|error| format!("อ่าน .base ไม่ได้: {error}"))?;
+        let base = base_view::BaseFile::parse(&source)
+            .map_err(|error| format!(".base ไม่ถูกต้อง: {error}"))?;
+        self.view_names = base.views.iter().map(|view| view.name.clone()).collect();
+        if self.view_index >= base.views.len() {
+            self.view_index = 0;
         }
+        let view = base
+            .views
+            .get(self.view_index)
+            .ok_or_else(|| ".base ไม่มี view".to_owned())?;
+        let kind = ViewKind::parse(&view.kind).map_err(|error| error.to_string())?;
 
-        let labels = base.columns(view);
-        let files = match base_view::dataset::collect_markdown(&root) {
-            Ok(files) => files,
-            Err(error) => {
-                self.table_note = Some(format!("อ่าน vault ไม่ได้: {error}"));
-                return;
-            }
-        };
-        let mut table = match base_view::dataset::load(&root, &files, &view.order) {
-            Ok(table) => table,
-            Err(error) => {
-                self.table_note = Some(format!("โหลด dataset ไม่ได้: {error}"));
-                return;
-            }
-        };
+        let files = base_view::dataset::collect_markdown(&root)
+            .map_err(|error| format!("อ่าน vault ไม่ได้: {error}"))?;
+        let mut table = base_view::dataset::load(&root, &files, &view.order)
+            .map_err(|error| format!("โหลด dataset ไม่ได้: {error}"))?;
 
         // สูตรก่อน filter เพราะ filter อ้าง `formula.*` ได้
         let mut notes = Vec::new();
         // สูตรและ summary ของรอบนี้ใช้งบเวลาก้อนเดียวกัน
         let budget = base_view::formula::TableBudget::new(base_view::formula::TABLE_EVAL_LIMIT);
-        let typed =
-            match base_view::formula::apply(&mut table, &base.formulas, &view.order, &budget) {
-                Ok(report) => {
-                    if let Some(first) = report.cell_errors.first() {
-                        notes.push(format!(
-                            "สูตรคำนวณไม่ได้ {} ช่อง (เช่น `{}` ที่ {}: {})",
-                            report.cell_errors.len(),
-                            first.formula,
-                            first.path,
-                            first.message
-                        ));
-                    }
-                    report.values
-                }
-                Err(error) => {
-                    self.table_note = Some(error.to_string());
-                    return;
-                }
-            };
-
+        let report = base_view::formula::apply(&mut table, &base.formulas, &view.order, &budget)
+            .map_err(|error| error.to_string())?;
+        if let Some(first) = report.cell_errors.first() {
+            notes.push(format!(
+                "สูตรคำนวณไม่ได้ {} ช่อง (เช่น `{}` ที่ {}: {})",
+                report.cell_errors.len(),
+                first.formula,
+                first.path,
+                first.message
+            ));
+        }
+        let typed = report.values;
         for filters in [base.filters.as_ref(), view.filters.as_ref()]
             .into_iter()
             .flatten()
         {
-            if let Err(error) = base_view::filter::apply(&mut table, filters) {
-                // filter ใช้ไม่ได้ = ไม่แสดงข้อมูล (การแสดงทั้งชุดทำให้ผู้ใช้เข้าใจผิด)
-                self.table_note = Some(format!("filter ใช้ไม่ได้: {error}"));
-                return;
-            }
+            // filter ใช้ไม่ได้ = ไม่แสดงข้อมูล (การแสดงทั้งชุดทำให้ผู้ใช้เข้าใจผิด)
+            base_view::filter::apply(&mut table, filters)
+                .map_err(|error| format!("filter ใช้ไม่ได้: {error}"))?;
         }
         base_view::apply_sort(&mut table, &view.sort);
         base_view::apply_limit(&mut table, view.limit);
 
-        // groupOrder ซ่อนบางกลุ่มได้: ตัดตารางเหลือแถวที่เห็นก่อน summary จะนับ
-        // None = ไม่มี groupBy (แสดงแถวตรง ๆ); Some(ว่าง) = กลุ่มถูกซ่อนหมด ไม่แสดงแถวเลย
-        self.table_groups = view.group_by.as_ref().map(|group_by| {
-            base_view::group_table(&mut table, group_by, view.group_order.as_deref())
-        });
-        for (column, summary) in
-            base_view::summary::compute(&table, &view.summaries, &base.summaries, &typed, &budget)
-        {
-            match summary {
-                Ok(text) => {
-                    self.table_summaries.insert(column, text);
+        let labels = base.columns(view);
+        let mut model = self.view_model(kind, table, root);
+        model.labels = labels;
+        match kind {
+            ViewKind::Table => {
+                // groupOrder ซ่อนบางกลุ่มได้: ตัดตารางเหลือแถวที่เห็นก่อน summary จะนับ
+                if let Some(group_by) = &view.group_by {
+                    model.groups = base_view::group_table(
+                        &mut model.table,
+                        group_by,
+                        view.group_order.as_deref(),
+                    );
                 }
-                Err(error) => notes.push(error.to_string()),
+                // summary ที่เสียแจ้งเป็นรายคอลัมน์ คอลัมน์อื่นยังแสดง
+                for (column, summary) in base_view::summary::compute(
+                    &model.table,
+                    &view.summaries,
+                    &base.summaries,
+                    &typed,
+                    &budget,
+                ) {
+                    match summary {
+                        Ok(text) => {
+                            model.summaries.insert(column, text);
+                        }
+                        Err(error) => notes.push(error.to_string()),
+                    }
+                }
+                // ไม่มี groupBy = แสดงแถวตรง ๆ; มี groupBy แต่กลุ่มถูกซ่อนหมด = ไม่มีแถว
+                model.lines = crate::table::table_lines(
+                    model.table.rows.len(),
+                    view.group_by.is_some().then_some(model.groups.as_slice()),
+                    !model.summaries.is_empty(),
+                );
+            }
+            ViewKind::Cards => model.card_image = layout::view_option(view, "image"),
+            ViewKind::List => {}
+            ViewKind::Kanban => {
+                model.groups =
+                    layout::kanban_columns(&model.table, view).map_err(|error| error.to_string())?
+            }
+            ViewKind::Map => {
+                if let Some(root) = model.assets.as_ref().map(AssetIndex::root) {
+                    model.graph =
+                        layout::map_graph(&model.table, root, crate::views::MAX_MAP_NODES);
+                }
             }
         }
+        let note = (!notes.is_empty()).then(|| notes.join(" · "));
+        Ok((model, note))
+    }
 
-        if !notes.is_empty() {
-            self.table_note = Some(notes.join(" · "));
+    /// วิวพื้นฐานของตาราง (ยังไม่มีกลุ่ม/สรุป)
+    fn view_model(&self, kind: ViewKind, table: base_view::Table, root: PathBuf) -> ViewModel {
+        let lines = crate::table::table_lines(table.rows.len(), None, false);
+        ViewModel {
+            kind,
+            table,
+            assets: Some(AssetIndex::new(root)),
+            labels: Vec::new(),
+            groups: Vec::new(),
+            summaries: Default::default(),
+            lines,
+            card_image: None,
+            graph: Default::default(),
+            hidden_label: self.i18n.t("view.hidden").to_owned(),
         }
-        self.table_assets = Some(base_view::asset::AssetIndex::new(root));
-        self.table = Some(table);
-        self.table_labels = labels;
+    }
+
+    /// เปิด/ปิดหน้าตาราง (Ctrl+T และปุ่ม Dashboard)
+    fn toggle_table(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.table_open = !self.table_open;
+        if self.table_open {
+            self.find_open = false;
+            self.editor.update(cx, |state, cx| state.close_search(cx));
+            self.open = false;
+            self.suggest.clear();
+            self.load_view();
+            let table_focus = self.table_focus.clone();
+            window.defer(cx, move |window, cx| {
+                table_focus.focus(window, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    /// ติด/ถอดดาวไฟล์ที่เปิดอยู่ และบันทึกลง markers.json
+    fn toggle_star(&mut self, cx: &mut Context<Self>) {
+        if self.current_path.is_none() {
+            self.report_error(self.i18n.t("starred.needs_file").to_owned(), false);
+        } else {
+            let starred = !self.markers.is_starred();
+            self.markers.set_starred(starred);
+            self.persist_markers();
+        }
+        cx.notify();
+    }
+
+    fn toggle_panel(&mut self, panel: SidePanel, cx: &mut Context<Self>) {
+        self.side_panel = if self.side_panel == panel {
+            SidePanel::None
+        } else {
+            panel
+        };
+        cx.notify();
     }
 
     /// เปิด/ปิด find bar (Ctrl+F)
@@ -525,20 +571,30 @@ impl EditorView {
         let Some(row) = self.search_results.get(index).cloned() else {
             return;
         };
+        self.open_document(&row.path, window, cx);
+    }
+
+    /// เปิดเอกสารเข้า editor และโหลด markers ของมัน (อ่านไม่ได้ = แจ้ง error ไม่เปลี่ยนเอกสาร)
+    fn open_document(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let Some(root) = self.settings.workspace.root.clone() else {
             return;
         };
         let store = DocumentStore::new(root);
         self.persist_markers();
-        let Ok(document) = store.read(&row.path) else {
-            return; // อ่านไม่ได้ = ไม่เปลี่ยนเอกสาร/identity
+        let document = match store.read(path) {
+            Ok(document) => document,
+            Err(error) => {
+                self.report_error(format!("เปิด {} ไม่ได้: {error}", path.display()), false);
+                cx.notify();
+                return;
+            }
         };
         let body = document.body;
         self.editor.update(cx, |state, cx| {
             state.set_value(body, window, cx);
             state.set_cursor_position(Position::new(0, 0), window, cx);
         });
-        let key = row.path.to_string_lossy().to_string();
+        let key = path.to_string_lossy().to_string();
         self.markers = self
             .marker_file
             .store()
@@ -547,13 +603,10 @@ impl EditorView {
             .unwrap_or_default();
         self.current_path = Some(key);
         self.table_open = false;
-        self.table = None;
-        self.table_assets = None;
-        self.table_groups = None;
-        self.table_summaries.clear();
-        self.table_labels.clear();
+        self.view = None;
         self.table_note = None;
         self.search_open = false;
+        self.side_panel = SidePanel::None;
         self.search_results.clear();
         cx.notify();
     }
@@ -598,7 +651,7 @@ impl Render for EditorView {
             )
         };
 
-        let starred = self.starred;
+        let starred = self.markers.is_starred();
         let star = if starred {
             icons::AppIcon::Star.icon(icons::IconStyle::Filled)
         } else {
@@ -783,28 +836,56 @@ impl Render for EditorView {
             .children(search_rows);
 
         let body: AnyElement = if self.table_open {
-            let table_body = match &self.table {
-                Some(table) => crate::table::render(
-                    table,
-                    self.table_assets.as_ref(),
-                    self.table_groups.as_deref(),
-                    &self.table_summaries,
-                    &self.table_labels,
-                    cx,
-                ),
+            let view_body = match &self.view {
+                Some(model) => crate::views::render(model.clone(), cx),
                 None => div()
                     .text_color(muted_fg)
                     .text_size(px(crate::metrics::FONT_UI))
                     .child("ไม่มีตาราง — ตั้ง workspace.table เป็น .base/.csv/.tsv")
                     .into_any_element(),
             };
+            // ตัวสลับวิว: หนึ่งปุ่มต่อหนึ่งวิวใน `.base` วิวที่เลือกใช้สี accent
+            let tabs: Vec<AnyElement> = self
+                .view_names
+                .iter()
+                .enumerate()
+                .map(|(index, name)| {
+                    let active = index == self.view_index;
+                    div()
+                        .id(SharedString::from(format!("view-tab-{index}")))
+                        .px(px(metrics::SPACE_SM))
+                        .py(px(metrics::SPACE_XS))
+                        .rounded(px(metrics::RADIUS_SM))
+                        .text_size(px(crate::metrics::FONT_UI))
+                        .text_color(if active { accent } else { muted_fg })
+                        .when(active, |tab| tab.bg(selection))
+                        .child(SharedString::from(name.clone()))
+                        .on_click(cx.listener(move |this, _ev, _window, cx| {
+                            this.view_index = index;
+                            this.load_view();
+                            cx.notify();
+                        }))
+                        .into_any_element()
+                })
+                .collect();
             let mut table_area = div()
                 .id("table-area")
                 .key_context("Editor")
                 .track_focus(&self.table_focus)
+                .size_full()
                 .flex()
                 .flex_col()
                 .gap(px(metrics::SPACE_SM));
+            if tabs.len() > 1 {
+                table_area = table_area.child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_shrink_0()
+                        .gap(px(metrics::SPACE_XS))
+                        .children(tabs),
+                );
+            }
             if let Some(note) = &self.table_note {
                 table_area = table_area.child(
                     div()
@@ -813,7 +894,9 @@ impl Render for EditorView {
                         .child(note.clone()),
                 );
             }
-            table_area.child(table_body).into_any_element()
+            table_area
+                .child(div().flex_1().min_h_0().child(view_body))
+                .into_any_element()
         } else {
             Editor::new(&self.editor).h_full().into_any_element()
         };
@@ -860,6 +943,8 @@ impl Render for EditorView {
 
         let mut editor_area = div()
             .flex_1()
+            .min_h_0()
+            .min_w_0()
             .relative()
             .p(px(metrics::SPACE_MD))
             .child(body);
@@ -955,16 +1040,23 @@ impl Render for EditorView {
                                 div()
                                     .text_size(px(crate::metrics::FONT_UI))
                                     .text_color(muted_fg)
-                                    .child(if starred { "Starred" } else { "Star" }),
+                                    .child(SharedString::from(
+                                        self.i18n.t("starred.star").to_owned(),
+                                    )),
                             )
                             .on_click(cx.listener(|this, _ev, _window, cx| {
-                                this.starred = !this.starred;
-                                cx.notify();
+                                this.toggle_star(cx);
                             })),
                     ),
             );
 
-        let mut main_col = div().flex_1().h_full().flex().flex_col().child(header);
+        let mut main_col = div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .flex_col()
+            .child(header);
         if let Some(error) = self.error.message() {
             main_col = main_col.child(
                 div()
@@ -983,6 +1075,77 @@ impl Render for EditorView {
         if self.search_open {
             main_col = main_col.child(search_panel);
         }
+        if self.side_panel != SidePanel::None {
+            let panel_rows: Vec<AnyElement> = match self.side_panel {
+                SidePanel::Agent => vec![div()
+                    .text_size(px(crate::metrics::FONT_UI))
+                    .text_color(muted_fg)
+                    .child(SharedString::from(self.i18n.t("agent.none").to_owned()))
+                    .into_any_element()],
+                SidePanel::Starred => {
+                    let paths = self.marker_file.store().starred_paths();
+                    if paths.is_empty() {
+                        vec![div()
+                            .text_size(px(crate::metrics::FONT_UI))
+                            .text_color(muted_fg)
+                            .child(SharedString::from(self.i18n.t("starred.empty").to_owned()))
+                            .into_any_element()]
+                    } else {
+                        paths
+                            .into_iter()
+                            .enumerate()
+                            .map(|(index, key)| {
+                                let path = PathBuf::from(key);
+                                let name = path
+                                    .file_name()
+                                    .map(|name| name.to_string_lossy().into_owned())
+                                    .unwrap_or_else(|| key.to_owned());
+                                div()
+                                    .id(SharedString::from(format!("starred-{index}")))
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(metrics::SPACE_SM))
+                                    .px(px(metrics::SPACE_SM))
+                                    .py(px(metrics::SPACE_XS))
+                                    .rounded(px(metrics::RADIUS_SM))
+                                    .child(
+                                        icons::AppIcon::Star
+                                            .icon(icons::IconStyle::Filled)
+                                            .size(px(14.))
+                                            .text_color(accent),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(crate::metrics::FONT_UI))
+                                            .child(SharedString::from(name)),
+                                    )
+                                    .on_click(cx.listener(move |this, _ev, window, cx| {
+                                        this.open_document(&path, window, cx);
+                                    }))
+                                    .into_any_element()
+                            })
+                            .collect()
+                    }
+                }
+                SidePanel::None => Vec::new(),
+            };
+            main_col = main_col.child(
+                div()
+                    .mx(px(metrics::SPACE_MD))
+                    .mb(px(metrics::SPACE_SM))
+                    .p(px(metrics::SPACE_SM))
+                    .bg(popover)
+                    .text_color(popover_fg)
+                    .border_1()
+                    .border_color(border)
+                    .rounded(px(metrics::RADIUS_MD))
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .children(panel_rows),
+            );
+        }
         if self.theme_open {
             main_col = main_col.child(theme_panel);
         }
@@ -1000,26 +1163,13 @@ impl Render for EditorView {
             .flex()
             .flex_row()
             .on_action(cx.listener(|this, _: &ToggleTable, window, cx| {
-                this.table_open = !this.table_open;
-                if this.table_open {
-                    this.find_open = false;
-                    this.editor.update(cx, |state, cx| state.close_search(cx));
-                    this.open = false;
-                    this.suggest.clear();
-                    this.load_table();
-                    let table_focus = this.table_focus.clone();
-                    window.defer(cx, move |window, cx| {
-                        table_focus.focus(window, cx);
-                    });
-                }
-                cx.notify();
+                this.toggle_table(window, cx);
             }))
             .on_action(cx.listener(|this, _: &ToggleFind, window, cx| {
                 this.toggle_find(window, cx);
             }))
             .on_action(cx.listener(|this, _: &ToggleStar, _window, cx| {
-                this.starred = !this.starred;
-                cx.notify();
+                this.toggle_star(cx);
             }))
             .on_action(cx.listener(|this, _: &AcceptCompletion, window, cx| {
                 if this.open {
@@ -1088,6 +1238,7 @@ impl Render for EditorView {
             .child(
                 div()
                     .w(px(240.))
+                    .flex_shrink_0()
                     .h_full()
                     .bg(sidebar)
                     .flex()
@@ -1104,16 +1255,51 @@ impl Render for EditorView {
                             .child(icons::app_mark().size(px(22.)).text_color(accent))
                             .child(div().text_size(px(crate::metrics::FONT_UI)).child("Mylist")),
                     )
-                    .child(nav_item(icons::AppIcon::Search, "Search", sidebar_fg))
-                    .child(nav_item(icons::AppIcon::Agent, "Agent", sidebar_fg))
-                    .child(nav_item(icons::AppIcon::Dashboard, "Dashboard", sidebar_fg))
-                    .child(nav_item(icons::AppIcon::Star, "Starred", sidebar_fg))
+                    .child(nav_item(
+                        "nav-search",
+                        icons::AppIcon::Search,
+                        self.i18n.t("nav.search"),
+                        self.search_open,
+                        (sidebar_fg, selection),
+                        cx.listener(|this, _ev, _window, cx| {
+                            this.search_open = !this.search_open;
+                            cx.notify();
+                        }),
+                    ))
+                    .child(nav_item(
+                        "nav-agent",
+                        icons::AppIcon::Agent,
+                        self.i18n.t("nav.agent"),
+                        self.side_panel == SidePanel::Agent,
+                        (sidebar_fg, selection),
+                        cx.listener(|this, _ev, _window, cx| {
+                            this.toggle_panel(SidePanel::Agent, cx)
+                        }),
+                    ))
+                    .child(nav_item(
+                        "nav-dashboard",
+                        icons::AppIcon::Dashboard,
+                        self.i18n.t("nav.dashboard"),
+                        self.table_open,
+                        (sidebar_fg, selection),
+                        cx.listener(|this, _ev, window, cx| this.toggle_table(window, cx)),
+                    ))
+                    .child(nav_item(
+                        "nav-starred",
+                        icons::AppIcon::Star,
+                        self.i18n.t("nav.starred"),
+                        self.side_panel == SidePanel::Starred,
+                        (sidebar_fg, selection),
+                        cx.listener(|this, _ev, _window, cx| {
+                            this.toggle_panel(SidePanel::Starred, cx)
+                        }),
+                    ))
                     .child(
                         div()
                             .pt(px(metrics::SPACE_MD))
                             .text_size(px(crate::metrics::FONT_UI))
                             .text_color(muted_fg)
-                            .child("Marks"),
+                            .child(SharedString::from(self.i18n.t("nav.marks").to_owned())),
                     )
                     .children(mark_rows),
             )
@@ -1161,8 +1347,17 @@ fn mark_row(
         .into_any_element()
 }
 
-fn nav_item(icon: icons::AppIcon, label: &'static str, fg: Hsla) -> impl IntoElement {
+/// ปุ่มใน sidebar: แสดงพื้นหลัง `selection` เมื่อแผงหรือหน้าของมันเปิดอยู่
+fn nav_item(
+    id: &'static str,
+    icon: icons::AppIcon,
+    label: &str,
+    active: bool,
+    (fg, selection): (Hsla, Hsla),
+    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
+) -> impl IntoElement {
     div()
+        .id(id)
         .flex()
         .flex_row()
         .items_center()
@@ -1170,13 +1365,15 @@ fn nav_item(icon: icons::AppIcon, label: &'static str, fg: Hsla) -> impl IntoEle
         .px(px(metrics::SPACE_SM))
         .py(px(metrics::SPACE_XS))
         .rounded(px(metrics::RADIUS_SM))
+        .when(active, |item| item.bg(selection))
         .child(icons::in_app(icon).size(px(16.)).text_color(fg))
         .child(
             div()
                 .text_size(px(crate::metrics::FONT_UI))
                 .text_color(fg)
-                .child(label),
+                .child(SharedString::from(label.to_owned())),
         )
+        .on_click(on_click)
 }
 
 /// ปุ่มเล็ก ๆ ของ find bar

@@ -89,6 +89,26 @@ impl AssetIndex {
         result
     }
 
+    /// โฟลเดอร์ vault ของตัวหานี้
+    ///
+    /// # Arguments
+    ///
+    /// ไม่มี
+    ///
+    /// # Returns
+    ///
+    /// path ที่ส่งให้ [`AssetIndex::new`]
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let index = base_view::asset::AssetIndex::new("/vault");
+    /// assert_eq!(index.root(), std::path::Path::new("/vault"));
+    /// ```
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     fn cache(&self) -> std::sync::MutexGuard<'_, HashMap<String, Result<PathBuf, AssetError>>> {
         // cache เสียหายได้แค่เมื่อ thread อื่น panic ระหว่างเขียน; ใช้ค่าที่มีต่อได้
         self.resolved

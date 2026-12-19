@@ -767,7 +767,8 @@ fn enrich_inlinks(root: &Path, table: &mut Table) -> Result<()> {
 }
 
 /// Vault-relative path of a row, independent of how the row path was supplied.
-fn row_key(root: &Path, row_path: &str) -> String {
+/// เป็นรูปเดียวกับค่าใน `file.inlinks` (ใช้ร่วมกับกราฟของ map view)
+pub(crate) fn row_key(root: &Path, row_path: &str) -> String {
     let file_part = row_path.split('#').next().unwrap_or(row_path);
     let path = Path::new(file_part);
     if let Ok(relative) = path.strip_prefix(root) {

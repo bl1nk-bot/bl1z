@@ -1,0 +1,121 @@
+//! contract: วิว cards, list, kanban, map มีตรรกะของตัวเองใน base-view (ไม่มี GPUI)
+//! แอปและภาพย่อแค่วาดตามผลนี้
+
+use base_view::dataset::Row;
+use base_view::layout::{self, ViewKind};
+use base_view::{BaseFile, Table};
+use std::collections::BTreeMap;
+
+fn row(path: &str, pairs: &[(&str, &str)]) -> Row {
+    Row {
+        path: path.into(),
+        cells: pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect::<BTreeMap<_, _>>(),
+    }
+}
+
+#[test]
+fn view_kind_parses_supported_types_and_rejects_unknown() {
+    for (text, kind) in [
+        ("table", ViewKind::Table),
+        ("cards", ViewKind::Cards),
+        ("list", ViewKind::List),
+        ("kanban", ViewKind::Kanban),
+        ("map", ViewKind::Map),
+    ] {
+        assert_eq!(ViewKind::parse(text).unwrap(), kind);
+    }
+    assert!(ViewKind::parse("calendar").is_err());
+}
+
+#[test]
+fn view_option_reads_extra_keys_without_note_prefix() {
+    let base = BaseFile::parse(
+        "views:\n  - type: cards\n    name: C\n    image: note.cover\n  - type: map\n    name: M\n",
+    )
+    .unwrap();
+    assert_eq!(
+        layout::view_option(&base.views[0], "image").as_deref(),
+        Some("cover")
+    );
+    assert_eq!(layout::view_option(&base.views[1], "image"), None);
+}
+
+#[test]
+fn kanban_needs_group_by() {
+    let base = BaseFile::parse(
+        "views:\n  - type: kanban\n    name: K\n    groupBy:\n      property: status\n  - type: kanban\n    name: Bad\n",
+    )
+    .unwrap();
+    let table = Table {
+        columns: vec!["status".into()],
+        rows: vec![
+            row("a.md", &[("status", "todo")]),
+            row("b.md", &[("status", "done")]),
+        ],
+    };
+    let columns = layout::kanban_columns(&table, &base.views[0]).unwrap();
+    assert_eq!(
+        columns.iter().map(|c| c.key.as_str()).collect::<Vec<_>>(),
+        ["done", "todo"]
+    );
+    assert!(layout::kanban_columns(&table, &base.views[1]).is_err());
+}
+
+/// โน้ตในวิวเป็นจุด ลิงก์ระหว่างโน้ตในวิวเป็นเส้น (จาก file.inlinks ที่ resolve แล้ว)
+/// ลิงก์จากโน้ตนอกวิวไม่มีเส้น ชื่อจุดคือ file.basename
+#[test]
+fn map_graph_draws_links_between_notes_in_view() {
+    let root = std::path::Path::new("/vault");
+    let table = Table {
+        columns: vec![],
+        rows: vec![
+            row("/vault/a.md", &[("file.basename", "a")]),
+            row(
+                "/vault/b.md",
+                &[("file.basename", "b"), ("file.inlinks", "a.md, outside.md")],
+            ),
+            row(
+                "/vault/sub/c.md",
+                &[("file.basename", "c"), ("file.inlinks", "b.md")],
+            ),
+        ],
+    };
+    let graph = layout::map_graph(&table, root, 10);
+    assert_eq!(
+        graph
+            .nodes
+            .iter()
+            .map(|n| n.label.as_str())
+            .collect::<Vec<_>>(),
+        ["a", "b", "c"]
+    );
+    assert_eq!(graph.edges, vec![(0, 1), (1, 2)]);
+    assert_eq!(graph.hidden, 0);
+}
+
+/// เกิน cap: เก็บจุดแรกตามลำดับของวิว บอกจำนวนที่ซ่อน และไม่มีเส้นไปจุดที่ซ่อน
+/// ตำแหน่งจุดอยู่ในกรอบ 0..=1 และเหมือนเดิมทุกครั้งที่คำนวณ
+#[test]
+fn map_graph_caps_nodes_with_stable_positions() {
+    let root = std::path::Path::new("/vault");
+    let table = Table {
+        columns: vec![],
+        rows: vec![
+            row("/vault/a.md", &[]),
+            row("/vault/b.md", &[("file.inlinks", "a.md")]),
+            row("/vault/c.md", &[("file.inlinks", "a.md")]),
+        ],
+    };
+    let graph = layout::map_graph(&table, root, 2);
+    assert_eq!(graph.nodes.len(), 2);
+    assert_eq!(graph.hidden, 1);
+    assert_eq!(graph.edges, vec![(0, 1)]);
+    assert_eq!(graph.nodes[0].label, "a.md");
+    for node in &graph.nodes {
+        assert!((0.0..=1.0).contains(&node.x) && (0.0..=1.0).contains(&node.y));
+    }
+    assert_eq!(graph, layout::map_graph(&table, root, 2));
+}

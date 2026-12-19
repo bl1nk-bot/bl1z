@@ -4,6 +4,7 @@
 //! adapter so the Base schema and dataset pipeline remain reusable and testable.
 
 use base_view::dataset::DatasetError;
+use base_view::layout::{self, ViewKind};
 use base_view::{apply_limit, apply_sort, BaseFile, FilterError, Table, Vault, View};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -22,8 +23,37 @@ pub struct RenderRow {
     pub cells: BTreeMap<String, String>,
 }
 
-/// Fixed-layout input produced from a Base view and its linked files.
+/// คอลัมน์หนึ่งของ kanban ในภาพย่อ
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KanbanColumn {
+    pub key: String,
+    /// แถวที่วาด (ไม่เกิน [`MAX_THUMBNAIL_ROWS`])
+    pub rows: Vec<RenderRow>,
+    /// จำนวนแถวจริงของคอลัมน์ก่อนตัดด้วย cap
+    pub total: usize,
+}
+
+/// รูปแบบการวาดตามชนิดวิวของ `.base`
+#[derive(Debug, Clone, PartialEq)]
+pub enum PlanLayout {
+    Table,
+    /// `image` = property ที่เป็นรูปหน้าการ์ด (จาก `image:` ของ view)
+    Cards {
+        image: Option<String>,
+    },
+    List,
+    Kanban {
+        columns: Vec<KanbanColumn>,
+        /// แถวที่ไม่ได้วาด รวมแถวของคอลัมน์ที่ไม่ได้วาดทั้งคอลัมน์
+        hidden: usize,
+    },
+    Map {
+        graph: base_view::layout::MapGraph,
+    },
+}
+
+/// Fixed-layout input produced from a Base view and its linked files.
+#[derive(Debug, Clone, PartialEq)]
 pub struct RenderPlan {
     pub view_name: String,
     pub columns: Vec<RenderColumn>,
@@ -35,6 +65,8 @@ pub struct RenderPlan {
     pub total_rows: usize,
     /// โฟลเดอร์ vault สำหรับหาไฟล์รูปที่อ้างใน property
     pub asset_root: PathBuf,
+    /// วาดเป็นตาราง การ์ด รายการ kanban หรือกราฟลิงก์
+    pub layout: PlanLayout,
 }
 
 /// จำนวนแถวสูงสุดที่ภาพย่อวาด: ภาพย่อเล็ก จึงไม่ต้องสร้าง element ตามขนาด vault
@@ -42,6 +74,9 @@ pub struct RenderPlan {
 /// ใช้หลัง `limit` ของ view (ได้ค่าที่น้อยกว่า) และใช้เฉพาะเส้นทางภาพย่อ
 /// loader ของ dataset เต็มไม่ถูกจำกัด
 pub const MAX_THUMBNAIL_ROWS: usize = 20;
+
+/// จำนวนคอลัมน์ kanban สูงสุดที่ภาพย่อวาด (groupBy ที่มีค่ามากไม่สร้าง element ตามจำนวนค่า)
+pub const MAX_KANBAN_COLUMNS: usize = 6;
 
 /// ความกว้าง/สูงสูงสุดของภาพย่อ (pixel)
 pub const MAX_THUMBNAIL_SIDE: u32 = 4096;
@@ -118,7 +153,9 @@ impl ThumbnailSize {
 pub enum ThumbnailError {
     #[error("Base view not found: {0}")]
     ViewNotFound(String),
-    #[error("Base view `{view}` has type `{kind}`; thumbnails render only `table` views")]
+    #[error(
+        "Base view `{view}` has type `{kind}`; thumbnails render table, cards, list, kanban, map"
+    )]
     UnsupportedView { view: String, kind: String },
     #[error("dataset resolution failed: {0}")]
     Dataset(#[from] DatasetError),
@@ -126,13 +163,15 @@ pub enum ThumbnailError {
     Filter(#[from] FilterError),
     #[error("Base formula failed: {0}")]
     Formula(#[from] base_view::formula::FormulaError),
+    #[error("Base view layout failed: {0}")]
+    Layout(#[from] base_view::layout::LayoutError),
 }
 
 /// ประกอบ view หนึ่งของ `.base` กับไฟล์ใน `Vault` เป็นตารางที่พร้อมวาด
 ///
 /// คำนวณสูตร, ใช้ filter ของ `.base` และของ view, เลือกคอลัมน์ตาม order, เรียง และจำกัดจำนวน
-/// render เฉพาะ view ชนิด `table`; ชนิดอื่นคืน [`ThumbnailError::UnsupportedView`]
-/// แทนการ flattened เป็นตาราง
+/// วิวแต่ละชนิดได้ [`PlanLayout`] ของตัวเอง ชนิดที่ไม่รู้จักคืน
+/// [`ThumbnailError::UnsupportedView`] แทนการ flattened เป็นตาราง
 pub fn resolve_view(
     base: &BaseFile,
     view_name: &str,
@@ -144,16 +183,25 @@ pub fn resolve_view(
         .iter()
         .find(|view| view.name == view_name)
         .ok_or_else(|| ThumbnailError::ViewNotFound(view_name.to_owned()))?;
-    if view.kind != "table" {
-        return Err(ThumbnailError::UnsupportedView {
-            view: view.name.clone(),
-            kind: view.kind.clone(),
-        });
-    }
+    let kind = ViewKind::parse(&view.kind).map_err(|_| ThumbnailError::UnsupportedView {
+        view: view.name.clone(),
+        kind: view.kind.clone(),
+    })?;
 
     let (table, cell_errors) = resolve_table(vault, files, base, view)?;
     let total_rows = table.rows.len();
     let columns = resolve_columns(base, view, &table);
+    let layout = match kind {
+        ViewKind::Table => PlanLayout::Table,
+        ViewKind::Cards => PlanLayout::Cards {
+            image: layout::view_option(view, "image"),
+        },
+        ViewKind::List => PlanLayout::List,
+        ViewKind::Kanban => kanban_layout(layout::kanban_columns(&table, view)?),
+        ViewKind::Map => PlanLayout::Map {
+            graph: layout::map_graph(&table, vault.root(), MAX_THUMBNAIL_ROWS),
+        },
+    };
     let rows = table
         .rows
         .into_iter()
@@ -171,6 +219,7 @@ pub fn resolve_view(
         cell_errors,
         total_rows,
         asset_root: vault.root().to_path_buf(),
+        layout,
     })
 }
 
@@ -224,6 +273,50 @@ mod gpui_renderer;
 pub use gpui_renderer::{
     is_renderer_unavailable, render_thumbnail, BACKGROUND, NO_ADAPTER, NO_RENDERER,
 };
+
+/// แบ่งเพดานแถวของภาพย่อให้คอลัมน์ kanban แบบวนทีละแถว (ทุกคอลัมน์ที่วาดได้อย่างน้อยหนึ่งแถว)
+/// วาดไม่เกิน [`MAX_KANBAN_COLUMNS`] คอลัมน์ และนับแถวที่ไม่ได้วาดทั้งหมดไว้ใน `hidden`
+fn kanban_layout(groups: Vec<base_view::RowGroup>) -> PlanLayout {
+    let total: usize = groups.iter().map(|group| group.rows.len()).sum();
+    let shown = &groups[..groups.len().min(MAX_KANBAN_COLUMNS)];
+    let mut take = vec![0usize; shown.len()];
+    let mut budget = MAX_THUMBNAIL_ROWS;
+    while budget > 0 {
+        let mut gave = false;
+        for (count, group) in take.iter_mut().zip(shown) {
+            if budget > 0 && *count < group.rows.len() {
+                *count += 1;
+                budget -= 1;
+                gave = true;
+            }
+        }
+        if !gave {
+            break;
+        }
+    }
+    let columns: Vec<KanbanColumn> = groups
+        .into_iter()
+        .zip(take)
+        .map(|(group, count)| KanbanColumn {
+            key: group.key,
+            total: group.rows.len(),
+            rows: group
+                .rows
+                .into_iter()
+                .take(count)
+                .map(|row| RenderRow {
+                    path: row.path,
+                    cells: row.cells,
+                })
+                .collect(),
+        })
+        .collect();
+    let drawn: usize = columns.iter().map(|column| column.rows.len()).sum();
+    PlanLayout::Kanban {
+        columns,
+        hidden: total - drawn,
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -330,23 +423,67 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    // วิว cards, list, kanban, map ไม่ถูกปฏิเสธและไม่ถูกลดเป็นตาราง: plan บอกชนิดของมัน
+    // kanban แบ่งคอลัมน์ตาม groupBy, map มีเส้นจากลิงก์จริง, cards รู้ว่า property ไหนเป็นรูป
     #[test]
-    fn rejects_non_table_views() {
+    fn non_table_views_resolve_with_their_own_layout() {
+        let root = unique_temp_dir();
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            root.join("a.md"),
+            "---\nstatus: todo\ncover: \"[[c.png]]\"\n---\nsee [[b]]\n",
+        )
+        .unwrap();
+        fs::write(root.join("b.md"), "---\nstatus: done\n---\n").unwrap();
         let base = base_view::BaseFile::parse(
-            "views:\n  - type: card\n    name: Cards\n    order: [title]\n",
+            "views:\n  - type: cards\n    name: C\n    image: note.cover\n  - type: list\n    name: L\n  - type: kanban\n    name: K\n    groupBy:\n      property: status\n  - type: map\n    name: M\n",
+        )
+        .unwrap();
+        let files = [PathBuf::from("a.md"), PathBuf::from("b.md")];
+        let vault = Vault::new(&root);
+        let plan = |name: &str| resolve_view(&base, name, &vault, &files).unwrap().layout;
+
+        assert_eq!(
+            plan("C"),
+            PlanLayout::Cards {
+                image: Some("cover".into())
+            }
+        );
+        assert_eq!(plan("L"), PlanLayout::List);
+        let PlanLayout::Kanban { columns, .. } = plan("K") else {
+            panic!("kanban view resolved to another layout");
+        };
+        assert_eq!(
+            columns
+                .iter()
+                .map(|c| (c.key.as_str(), c.rows.len()))
+                .collect::<Vec<_>>(),
+            [("done", 1), ("todo", 1)]
+        );
+        let PlanLayout::Map { graph } = plan("M") else {
+            panic!("map view resolved to another layout");
+        };
+        assert_eq!(graph.edges, vec![(0, 1)]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rejects_unknown_view_kinds() {
+        let base = base_view::BaseFile::parse(
+            "views:\n  - type: calendar\n    name: Cal\n    order: [title]\n",
         )
         .unwrap();
         let root = unique_temp_dir();
         fs::create_dir_all(&root).unwrap();
-        let error = resolve_view(&base, "Cards", &Vault::new(&root), &[]).unwrap_err();
+        let error = resolve_view(&base, "Cal", &Vault::new(&root), &[]).unwrap_err();
         assert_eq!(
             error.to_string(),
-            "Base view `Cards` has type `card`; thumbnails render only `table` views"
+            "Base view `Cal` has type `calendar`; thumbnails render table, cards, list, kanban, map"
         );
         assert!(matches!(
             error,
             ThumbnailError::UnsupportedView { ref view, ref kind }
-                if view == "Cards" && kind == "card"
+                if view == "Cal" && kind == "calendar"
         ));
         fs::remove_dir_all(root).unwrap();
     }
@@ -400,7 +537,83 @@ mod tests {
             cell_errors: Vec::new(),
             total_rows: 1,
             asset_root: PathBuf::new(),
+            layout: PlanLayout::Table,
         }
+    }
+
+    // kanban ที่ groupBy มีค่าต่างกัน 30 ค่า (ค่าละ 3 แถว) ต้องวาดไม่เกินเพดานทั้งภาพ:
+    // คอลัมน์ไม่เกิน MAX_KANBAN_COLUMNS, แถวรวมทุกคอลัมน์ไม่เกิน MAX_THUMBNAIL_ROWS,
+    // ทุกคอลัมน์ที่วาดมีอย่างน้อยหนึ่งแถว และจำนวนที่ซ่อนบอกครบ (90 - ที่วาด)
+    #[test]
+    fn kanban_shares_one_row_budget_and_caps_columns() {
+        let groups: Vec<base_view::RowGroup> = (0..30)
+            .map(|g| base_view::RowGroup {
+                key: format!("s{g:02}"),
+                rows: (0..3)
+                    .map(|r| base_view::Row {
+                        path: format!("{g}-{r}.md"),
+                        cells: BTreeMap::new(),
+                    })
+                    .collect(),
+            })
+            .collect();
+        let PlanLayout::Kanban { columns, hidden } = kanban_layout(groups) else {
+            panic!("kanban_layout must build a kanban layout");
+        };
+        let drawn: usize = columns.iter().map(|column| column.rows.len()).sum();
+        assert!(
+            columns.len() <= MAX_KANBAN_COLUMNS,
+            "{} columns",
+            columns.len()
+        );
+        assert!(drawn <= MAX_THUMBNAIL_ROWS, "{drawn} rows");
+        assert!(columns.iter().all(|column| !column.rows.is_empty()));
+        assert_eq!(hidden, 90 - drawn);
+    }
+
+    // แผนที่ที่เส้นชี้ไปจุดที่ไม่มี (RenderPlan สร้างจากภายนอกได้) ต้องข้ามเส้นนั้น ไม่ panic
+    #[cfg(feature = "gpui-render")]
+    #[test]
+    fn map_edges_to_missing_nodes_are_skipped() {
+        let positions = [(0.1, 0.1), (0.9, 0.9)];
+        let segments = super::gpui_renderer::edge_segments(&positions, &[(0, 1), (0, 5), (7, 1)]);
+        assert_eq!(segments, vec![((0.1, 0.1), (0.9, 0.9))]);
+    }
+
+    // จุดของโหนดในแผนที่ต้องอยู่บนปลายเส้นพอดี: สองโหนดที่ความสูงเดียวกันมีเส้นแนวนอน
+    // แถว pixel ที่เส้นผ่านต้องตรงกับกึ่งกลางแนวตั้งของจุด (คลาดได้ไม่เกิน 1.5 pixel)
+    #[cfg(feature = "gpui-render")]
+    #[test]
+    fn map_dots_sit_on_the_edge_line() {
+        let mut plan = probe_plan("Title");
+        plan.layout = PlanLayout::Map {
+            graph: base_view::layout::MapGraph {
+                nodes: vec![
+                    base_view::layout::MapNode {
+                        path: "a.md".into(),
+                        label: "alpha".into(),
+                        x: 0.2,
+                        y: 0.5,
+                    },
+                    base_view::layout::MapNode {
+                        path: "b.md".into(),
+                        label: "beta".into(),
+                        x: 0.8,
+                        y: 0.5,
+                    },
+                ],
+                edges: vec![(0, 1)],
+                hidden: 0,
+            },
+        };
+        let Some(image) = render_or_skip(&plan) else {
+            return;
+        };
+        let (dot_y, line_y) = super::gpui_renderer::dot_and_line_rows(&image);
+        assert!(
+            (dot_y - line_y).abs() <= 1.5,
+            "dot centre at y={dot_y}, line at y={line_y}"
+        );
     }
 
     #[cfg(feature = "gpui-render")]
@@ -440,6 +653,66 @@ mod tests {
             with_label.pixels().ne(other_label.pixels()),
             "column label is not painted into the image"
         );
+    }
+
+    // ทุกชนิดวิววาดได้ภาพที่ไม่ว่าง และภาพไม่เหมือนตาราง (ไม่ได้ถูกลดเป็นตาราง)
+    #[cfg(feature = "gpui-render")]
+    #[test]
+    fn gpui_render_draws_each_view_kind() {
+        let mut plan = probe_plan("Title");
+        plan.rows.push(RenderRow {
+            path: "second.md".into(),
+            cells: BTreeMap::from([("title".to_owned(), "Second".to_owned())]),
+        });
+        plan.total_rows = 2;
+        let Some(table) = render_or_skip(&plan) else {
+            return;
+        };
+        let graph = base_view::layout::MapGraph {
+            nodes: vec![
+                base_view::layout::MapNode {
+                    path: "probe.md".into(),
+                    label: "probe".into(),
+                    x: 0.2,
+                    y: 0.5,
+                },
+                base_view::layout::MapNode {
+                    path: "second.md".into(),
+                    label: "second".into(),
+                    x: 0.8,
+                    y: 0.5,
+                },
+            ],
+            edges: vec![(0, 1)],
+            hidden: 0,
+        };
+        let layouts = [
+            PlanLayout::Cards { image: None },
+            PlanLayout::List,
+            PlanLayout::Kanban {
+                columns: vec![KanbanColumn {
+                    key: "todo".into(),
+                    rows: plan.rows.clone(),
+                    total: 2,
+                }],
+                hidden: 0,
+            },
+            PlanLayout::Map { graph },
+        ];
+        for layout in layouts {
+            plan.layout = layout.clone();
+            let image =
+                render_or_skip(&plan).expect("renderer available for table but not for layout");
+            let drawn = super::gpui_renderer::non_background_pixels(&image);
+            assert!(
+                drawn > 50,
+                "{layout:?}: expected painted pixels, got {drawn}"
+            );
+            assert!(
+                image.pixels().ne(table.pixels()),
+                "{layout:?} rendered identical to table"
+            );
+        }
     }
 
     // ขนาดภาพต้องตรวจก่อนสร้างหน้าต่าง GPUI: ศูนย์หรือเกินขอบบนคืน error ที่อ่านได้

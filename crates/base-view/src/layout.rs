@@ -1,0 +1,212 @@
+//! ตรรกะของวิวแต่ละชนิด (table, cards, list, kanban, map) ที่ไม่ผูก GPUI
+//!
+//! ตัวเลือกเฉพาะวิวอ่านจากคีย์เสริมของ view ใน `.base`:
+//! cards ใช้ `image:` (property ที่เป็นรูปหน้าการ์ด), kanban ใช้ `groupBy:`
+//! map คือกราฟลิงก์ระหว่างโน้ตในวิว (issue 96) จัดตำแหน่งแบบวงกลมที่คงที่
+
+use crate::obsidian::View;
+use crate::project::{group_rows, RowGroup};
+use crate::Table;
+use std::collections::BTreeMap;
+use std::path::Path;
+
+/// ชนิดวิวที่แอปวาดได้
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewKind {
+    Table,
+    Cards,
+    List,
+    Kanban,
+    Map,
+}
+
+/// error ของการเตรียมวิว
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum LayoutError {
+    #[error("ยังไม่รองรับวิวชนิด `{0}` (รองรับ table, cards, list, kanban, map)")]
+    Unsupported(String),
+    #[error("วิว kanban `{0}` ต้องมี groupBy")]
+    MissingGroupBy(String),
+}
+
+impl ViewKind {
+    /// แปลง `type:` ของ view เป็นชนิดวิว
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - ค่า `type` ของ view
+    ///
+    /// # Returns
+    ///
+    /// ชนิดวิว หรือ [`LayoutError::Unsupported`]
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use base_view::layout::ViewKind;
+    /// assert_eq!(ViewKind::parse("cards").unwrap(), ViewKind::Cards);
+    /// assert!(ViewKind::parse("calendar").is_err());
+    /// ```
+    pub fn parse(kind: &str) -> Result<Self, LayoutError> {
+        match kind {
+            "table" => Ok(Self::Table),
+            "cards" => Ok(Self::Cards),
+            "list" => Ok(Self::List),
+            "kanban" => Ok(Self::Kanban),
+            "map" => Ok(Self::Map),
+            other => Err(LayoutError::Unsupported(other.to_owned())),
+        }
+    }
+}
+
+/// อ่านตัวเลือกเสริมของ view เป็นชื่อ property (ตัด `note.` ออก)
+///
+/// # Arguments
+///
+/// * `view` - view จาก `.base`
+/// * `key` - ชื่อคีย์เสริม เช่น `image`, `coordinates`
+///
+/// # Returns
+///
+/// ชื่อ property หรือ `None` เมื่อไม่มีคีย์หรือค่าไม่ใช่ข้อความ
+///
+/// # Examples
+///
+/// ```
+/// let base = base_view::BaseFile::parse("views:\n  - type: cards\n    name: C\n    image: note.cover\n").unwrap();
+/// assert_eq!(base_view::layout::view_option(&base.views[0], "image").as_deref(), Some("cover"));
+/// ```
+pub fn view_option(view: &View, key: &str) -> Option<String> {
+    let value = view.extra.get(key)?.as_str()?.trim();
+    let value = value.strip_prefix("note.").unwrap_or(value);
+    (!value.is_empty()).then(|| value.to_owned())
+}
+
+/// คอลัมน์ของ kanban = กลุ่มตาม `groupBy` ของ view
+///
+/// # Arguments
+///
+/// * `table` - ตารางหลัง filter/sort/limit
+/// * `view` - view ชนิด kanban
+///
+/// # Returns
+///
+/// คอลัมน์ตามลำดับ หรือ [`LayoutError::MissingGroupBy`]
+///
+/// # Examples
+///
+/// ```
+/// let base = base_view::BaseFile::parse("views:\n  - type: kanban\n    name: K\n").unwrap();
+/// let table = base_view::Table::default();
+/// assert!(base_view::layout::kanban_columns(&table, &base.views[0]).is_err());
+/// ```
+pub fn kanban_columns(table: &Table, view: &View) -> Result<Vec<RowGroup>, LayoutError> {
+    let group_by = view
+        .group_by
+        .as_ref()
+        .ok_or_else(|| LayoutError::MissingGroupBy(view.name.clone()))?;
+    Ok(group_rows(table, group_by, view.group_order.as_deref()))
+}
+
+/// โน้ตหนึ่งจุดบนวิว map ตำแหน่ง `x`, `y` อยู่ในช่วง 0..=1
+#[derive(Debug, Clone, PartialEq)]
+pub struct MapNode {
+    pub path: String,
+    pub label: String,
+    pub x: f32,
+    pub y: f32,
+}
+
+/// กราฟลิงก์ของวิว map
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MapGraph {
+    pub nodes: Vec<MapNode>,
+    /// (ต้นทาง, ปลายทาง) เป็น index ใน `nodes`
+    pub edges: Vec<(usize, usize)>,
+    /// จำนวนโน้ตที่ไม่ได้วาดเพราะเกิน cap
+    pub hidden: usize,
+}
+
+/// สร้างกราฟลิงก์จากโน้ตในวิว: จุด = แถว, เส้น = ลิงก์จาก `file.inlinks`
+///
+/// # Arguments
+///
+/// * `table` - ตารางหลัง filter/sort/limit (`file.inlinks` เป็น path สัมพัทธ์กับ vault)
+/// * `root` - vault ใช้แปลง path ของแถวเป็น path สัมพัทธ์
+/// * `max_nodes` - จำนวนจุดสูงสุด เกินแล้วเก็บแถวแรกตามลำดับวิว
+///
+/// # Returns
+///
+/// กราฟที่ตำแหน่งคงที่ทุกครั้ง (เรียงจุดเป็นวงกลมตามลำดับวิว)
+///
+/// # Examples
+///
+/// ```
+/// use base_view::{dataset::Row, Table};
+/// let table = Table { columns: vec![], rows: vec![
+///     Row { path: "/v/a.md".into(), cells: Default::default() },
+///     Row { path: "/v/b.md".into(), cells: [("file.inlinks".into(), "a.md".into())].into_iter().collect() },
+/// ] };
+/// let graph = base_view::layout::map_graph(&table, std::path::Path::new("/v"), 10);
+/// assert_eq!(graph.edges, vec![(0, 1)]);
+/// ```
+pub fn map_graph(table: &Table, root: &Path, max_nodes: usize) -> MapGraph {
+    let shown = table.rows.len().min(max_nodes);
+    let rows = &table.rows[..shown];
+    let keys: Vec<String> = rows
+        .iter()
+        .map(|row| crate::dataset::row_key(root, &row.path))
+        .collect();
+    let index: BTreeMap<&str, usize> = keys
+        .iter()
+        .enumerate()
+        .map(|(i, key)| (key.as_str(), i))
+        .collect();
+
+    let count = rows.len() as f32;
+    let nodes = rows
+        .iter()
+        .zip(&keys)
+        .enumerate()
+        .map(|(i, (row, key))| {
+            // จุดเดียววางกลาง; หลายจุดวางบนวงกลมรัศมี 0.4 เริ่มที่ด้านบน
+            let (x, y) = if rows.len() == 1 {
+                (0.5, 0.5)
+            } else {
+                let angle = std::f32::consts::TAU * i as f32 / count - std::f32::consts::FRAC_PI_2;
+                (0.5 + 0.4 * angle.cos(), 0.5 + 0.4 * angle.sin())
+            };
+            MapNode {
+                path: row.path.clone(),
+                label: row
+                    .cells
+                    .get("file.basename")
+                    .filter(|name| !name.is_empty())
+                    .cloned()
+                    .unwrap_or_else(|| key.clone()),
+                x,
+                y,
+            }
+        })
+        .collect();
+
+    let mut edges = Vec::new();
+    for (target, row) in rows.iter().enumerate() {
+        let Some(sources) = row.cells.get("file.inlinks") else {
+            continue;
+        };
+        for source in sources.split(',').map(str::trim) {
+            if let Some(&from) = index.get(source) {
+                edges.push((from, target));
+            }
+        }
+    }
+    edges.sort_unstable();
+    edges.dedup();
+
+    MapGraph {
+        nodes,
+        edges,
+        hidden: table.rows.len() - shown,
+    }
+}

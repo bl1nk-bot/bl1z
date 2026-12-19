@@ -18,9 +18,52 @@ pub enum MarkerKind {
 pub struct Markers {
     bookmarks: BTreeSet<u32>,
     breakpoints: BTreeSet<u32>,
+    /// ไฟล์ติดดาว (ไฟล์รุ่นเก่าที่ไม่มีช่องนี้ = ไม่ติดดาว)
+    #[serde(default)]
+    starred: bool,
 }
 
 impl Markers {
+    /// ติดหรือถอดดาวของไฟล์
+    ///
+    /// # Arguments
+    ///
+    /// * `starred` - true = ติดดาว
+    ///
+    /// # Returns
+    ///
+    /// ไม่มี
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let mut markers = mylist_core::Markers::default();
+    /// markers.set_starred(true);
+    /// assert!(markers.is_starred());
+    /// ```
+    pub fn set_starred(&mut self, starred: bool) {
+        self.starred = starred;
+    }
+
+    /// ไฟล์นี้ติดดาวไหม
+    ///
+    /// # Arguments
+    ///
+    /// ไม่มี
+    ///
+    /// # Returns
+    ///
+    /// true เมื่อติดดาว
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// assert!(!mylist_core::Markers::default().is_starred());
+    /// ```
+    pub fn is_starred(&self) -> bool {
+        self.starred
+    }
+
     /// สลับ marker ที่บรรทัด `line`; คืน true ถ้าตอนนี้ถูกตั้ง
     pub fn toggle(&mut self, kind: MarkerKind, line: u32) -> bool {
         let set = self.set_mut(kind);
@@ -59,7 +102,7 @@ impl Markers {
             .or_else(|| set.iter().next_back().copied())
     }
 
-    /// รวม marker สองชุด (บรรทัดที่มีในชุดใดชุดหนึ่ง)
+    /// รวม marker สองชุด (บรรทัดที่มีในชุดใดชุดหนึ่ง, ติดดาวถ้าชุดใดติดดาว)
     fn union(&self, other: &Markers) -> Markers {
         Markers {
             bookmarks: self.bookmarks.union(&other.bookmarks).copied().collect(),
@@ -68,6 +111,7 @@ impl Markers {
                 .union(&other.breakpoints)
                 .copied()
                 .collect(),
+            starred: self.starred || other.starred,
         }
     }
 
@@ -107,6 +151,30 @@ impl MarkerStore {
 
     pub fn remove(&mut self, path: &str) -> Option<Markers> {
         self.files.remove(path)
+    }
+
+    /// path ของไฟล์ที่ติดดาว เรียงตาม path
+    ///
+    /// # Arguments
+    ///
+    /// ไม่มี
+    ///
+    /// # Returns
+    ///
+    /// รายการ path
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let store = mylist_core::MarkerStore::default();
+    /// assert!(store.starred_paths().is_empty());
+    /// ```
+    pub fn starred_paths(&self) -> Vec<&str> {
+        self.files
+            .iter()
+            .filter(|(_, markers)| markers.starred)
+            .map(|(path, _)| path.as_str())
+            .collect()
     }
 
     pub fn to_json(&self) -> Result<String, serde_json::Error> {

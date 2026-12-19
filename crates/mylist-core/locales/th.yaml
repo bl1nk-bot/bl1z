@@ -27,3 +27,17 @@ toolbar:
 status:
   ready: พร้อม
   no_matches: ไม่พบรายการ
+nav:
+  search: ค้นหา
+  agent: เอเจนต์
+  dashboard: แดชบอร์ด
+  starred: ติดดาว
+  marks: เครื่องหมาย
+agent:
+  none: ยังไม่มีเอเจนต์เชื่อมต่อ เอเจนต์ต่อเข้า Mylist จากภายนอกผ่าน ACP
+starred:
+  empty: ยังไม่มีโน้ตที่ติดดาว กดติดดาวที่โน้ตเพื่อเพิ่มที่นี่
+  star: ติดดาว
+  needs_file: เปิดโน้ตก่อนจึงติดดาวได้
+view:
+  hidden: โน้ตที่ไม่ได้แสดง
