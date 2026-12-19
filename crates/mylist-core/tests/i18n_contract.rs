@@ -113,6 +113,15 @@ fn format_keeps_inserted_values_as_typed() {
     );
 }
 
+// ช่องแทนค่าที่อยู่ในวงเล็บคู่ `{{name}}` ยังต้องเติมค่า วงเล็บด้านนอกคงไว้
+#[test]
+fn placeholder_inside_extra_braces_is_filled() {
+    let mut i18n = I18n::new("en");
+    i18n.add_catalog("en", "wrapped: \"{{name}}\"\n")
+        .expect("valid yaml");
+    assert_eq!(i18n.format("wrapped", &[("name", "Ann")]), "{Ann}");
+}
+
 // ข้อความที่มี `{` ไม่มีวงเล็บปิด ต้องถูกจับได้ ไม่ใช่หายไปจากรายการช่องแทนค่า
 #[test]
 fn unclosed_placeholder_is_caught() {

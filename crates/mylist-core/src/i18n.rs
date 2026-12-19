@@ -125,6 +125,12 @@ impl I18n {
                 break;
             };
             let name = &after[..close];
+            // `{{name}}`: วงเล็บนอกเป็นตัวอักษรธรรมดา ให้เริ่มอ่านใหม่จาก `{` ตัวในสุด
+            if let Some(inner) = name.rfind('{') {
+                out.push_str(&rest[open..open + inner + 1]);
+                rest = &rest[open + inner + 1..];
+                continue;
+            }
             match args.iter().find(|(wanted, _)| *wanted == name) {
                 Some((_, value)) => out.push_str(value),
                 None => out.push_str(&rest[open..open + close + 2]),

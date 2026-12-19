@@ -3,7 +3,8 @@
 //! ข้อความ log มักมีค่าจากไฟล์ของผู้ใช้ (ชื่อธีม, path, สูตร) ซึ่งอาจมีรหัสควบคุมเทอร์มินัล
 //! จึงแปลงอักขระควบคุมเป็นตัวอักษรที่มองเห็นก่อนเขียน เทอร์มินัลไม่ทำตามรหัสในไฟล์
 
-/// บรรทัด log ที่จะเขียน: ขึ้นต้นด้วย `mylist: ` และอักขระควบคุมแสดงเป็นรหัสที่มองเห็น
+/// บรรทัด log ที่จะเขียน: ขึ้นต้นด้วย `mylist: ` และอักขระควบคุมกับตัวกลับทิศข้อความ
+/// แสดงเป็นรหัสที่มองเห็น
 ///
 /// # Arguments
 ///
@@ -11,7 +12,7 @@
 ///
 /// # Returns
 ///
-/// บรรทัดที่ไม่มีอักขระควบคุม ภาษาอื่นนอกจากอักขระควบคุมคงเดิม
+/// บรรทัดที่ไม่มีอักขระควบคุมหรือตัวกลับทิศข้อความ ตัวอักษรอื่นคงเดิม
 ///
 /// # Examples
 ///
@@ -21,7 +22,7 @@
 pub fn line(message: &str) -> String {
     let mut out = String::from("mylist: ");
     for c in message.chars() {
-        if c.is_control() {
+        if c.is_control() || is_bidi_control(c) {
             out.extend(c.escape_default());
         } else {
             out.push(c);
@@ -30,7 +31,15 @@ pub fn line(message: &str) -> String {
     out
 }
 
-/// เขียน [`line`] ของข้อความลง stderr
+/// อักขระที่สั่งเปลี่ยนทิศข้อความ (bidi) ซึ่งทำให้เทอร์มินัลเรียงบรรทัดใหม่จนอ่านผิด
+fn is_bidi_control(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+    )
+}
+
+/// เขียน [`line`] ของข้อความลง stderr (เขียนไม่ได้ = ข้ามเงียบ ๆ ไม่ panic)
 ///
 /// # Arguments
 ///
@@ -46,11 +55,23 @@ pub fn line(message: &str) -> String {
 /// mylist_core::log::write("ไฟล์ธีมอ่านไม่ได้: a.json");
 /// ```
 pub fn write(message: &str) {
-    eprintln!("{}", line(message));
+    // stderr ปิดหรือเขียนไม่ได้: ไม่ทำอะไร การเขียน log ต้องไม่ทำให้แอปล้มแทนงานเดิม
+    // (eprintln! จะ panic ในกรณีนี้)
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr().lock(), "{}", line(message));
 }
 
 #[cfg(test)]
 mod tests {
+    // ตัวกลับทิศข้อความ (bidi เช่น U+202E) ในชื่อไฟล์ต้องออกมาเป็นรหัสที่มองเห็น
+    // ไม่งั้นเทอร์มินัลจะเรียงข้อความใหม่จนอ่านชื่อไฟล์ผิด
+    #[test]
+    fn bidi_controls_are_shown_not_sent() {
+        let line = super::line("theme\u{202e}nosj.evil");
+        assert!(!line.contains('\u{202e}'), "{line:?}");
+        assert!(line.contains("\\u{202e}"), "{line:?}");
+    }
+
     // ข้อความ log ที่มีรหัสควบคุมเทอร์มินัล (ESC) ต้องออกมาเป็นตัวอักษรที่มองเห็น
     // ไม่ใช่ไบต์ควบคุมดิบที่เทอร์มินัลจะทำตาม ส่วนภาษาไทยต้องคงเดิม
     #[test]
