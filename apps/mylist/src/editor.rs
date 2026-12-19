@@ -46,10 +46,10 @@ pub struct EditorView {
     search_results: Vec<SearchRow>,
     table_open: bool,
     table: Option<base_view::Table>,
-    /// vault ของตาราง ใช้หาไฟล์รูปที่อ้างใน property
     /// ตัวหารูปของ vault ที่ตารางอ้าง (เก็บผลไว้ใช้ซ้ำทุก frame)
     table_assets: Option<base_view::asset::AssetIndex>,
-    /// กลุ่มตาม `groupBy` ของ view (ว่าง = ไม่จัดกลุ่ม)
+    /// กลุ่มตาม `groupBy` ของ view: `None` = ไม่มี groupBy (แสดงทุกแถวตรง ๆ);
+    /// `Some` = แสดงตามกลุ่ม โดย `Some` ที่ว่างคือ groupOrder ซ่อนทุกกลุ่ม (ไม่มีแถว)
     table_groups: Option<Vec<base_view::RowGroup>>,
     /// summary ท้ายคอลัมน์ตาม `summaries` ของ view
     table_summaries: std::collections::BTreeMap<String, String>,

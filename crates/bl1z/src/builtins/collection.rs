@@ -13,7 +13,8 @@ use crate::value::Value;
 ///
 /// # Returns
 ///
-/// ผลรวมเป็น Number; array ที่ไม่มีตัวเลขเลยได้ `0` (ไม่ใช่ error)
+/// ผลรวมเป็น Number; array ว่างหรือมีแต่ null ได้ `0`;
+/// สมาชิกที่ไม่ใช่ Number และไม่ใช่ null เป็น error (E501)
 ///
 /// # Examples
 ///
@@ -25,6 +26,10 @@ use crate::value::Value;
 /// }
 /// let v = call(sum(), vec![Value::Number(1.0), Value::Null, Value::Number(2.0)]);
 /// assert_eq!(v, Value::Number(3.0));
+/// assert_eq!(call(sum(), vec![Value::Null]), Value::Number(0.0));
+/// let text = vec![Value::String("a".into())];
+/// let error = (sum().call)(&[Value::Array(text)], &FunctionRegistry::new()).unwrap_err();
+/// assert_eq!(error.code, "E501");
 /// ```
 pub fn sum() -> BuiltinFunction {
     BuiltinFunction {
