@@ -350,9 +350,12 @@ impl MarkerFile {
                 source,
             })?;
         }
-        std::fs::write(&self.path, json).map_err(|source| MarkerFileError::Io {
-            path: self.path.clone(),
-            source,
+        // atomic: โปรเซสตายกลางการเขียนต้องไม่ทิ้ง markers.json ครึ่งไฟล์
+        crate::atomic_file::replace(&self.path, json.as_bytes()).map_err(|source| {
+            MarkerFileError::Io {
+                path: self.path.clone(),
+                source,
+            }
         })
     }
 }
