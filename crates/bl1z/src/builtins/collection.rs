@@ -6,6 +6,26 @@ use crate::value::Value;
 
 /// sum(array) -> Number
 /// หาผลรวมของตัวเลขใน array (ข้าม null แบบช่องว่างในสเปรดชีต)
+///
+/// # Arguments
+///
+/// * `array` - array ของ bl1z (`Value::Array`)
+///
+/// # Returns
+///
+/// ผลรวมเป็น Number; array ที่ไม่มีตัวเลขเลยได้ `0` (ไม่ใช่ error)
+///
+/// # Examples
+///
+/// ```
+/// use bl1z::builtins::collection::*;
+/// use bl1z::{FunctionRegistry, Value};
+/// fn call(f: bl1z::functions::BuiltinFunction, items: Vec<Value>) -> Value {
+///     (f.call)(&[Value::Array(items)], &FunctionRegistry::new()).unwrap()
+/// }
+/// let v = call(sum(), vec![Value::Number(1.0), Value::Null, Value::Number(2.0)]);
+/// assert_eq!(v, Value::Number(3.0));
+/// ```
 pub fn sum() -> BuiltinFunction {
     BuiltinFunction {
         name: "sum".to_string(),
@@ -19,6 +39,26 @@ pub fn sum() -> BuiltinFunction {
 
 /// avg(array) -> Number
 /// หาค่าเฉลี่ยของตัวเลขใน array (null ไม่นับเป็นสมาชิก)
+///
+/// # Arguments
+///
+/// * `array` - array ของ bl1z (`Value::Array`)
+///
+/// # Returns
+///
+/// ค่าเฉลี่ยเป็น Number; array ว่างเป็น error (E504)
+///
+/// # Examples
+///
+/// ```
+/// use bl1z::builtins::collection::*;
+/// use bl1z::{FunctionRegistry, Value};
+/// fn call(f: bl1z::functions::BuiltinFunction, items: Vec<Value>) -> Value {
+///     (f.call)(&[Value::Array(items)], &FunctionRegistry::new()).unwrap()
+/// }
+/// let v = call(avg(), vec![Value::Number(2.0), Value::Number(4.0)]);
+/// assert_eq!(v, Value::Number(3.0));
+/// ```
 pub fn avg() -> BuiltinFunction {
     BuiltinFunction {
         name: "avg".to_string(),
@@ -32,6 +72,26 @@ pub fn avg() -> BuiltinFunction {
 
 /// min(array) -> Number
 /// คืนค่าต่ำสุดใน array (ข้าม null)
+///
+/// # Arguments
+///
+/// * `array` - array ของ bl1z (`Value::Array`)
+///
+/// # Returns
+///
+/// ค่าต่ำสุดเป็น Number; array ว่างเป็น error (E504)
+///
+/// # Examples
+///
+/// ```
+/// use bl1z::builtins::collection::*;
+/// use bl1z::{FunctionRegistry, Value};
+/// fn call(f: bl1z::functions::BuiltinFunction, items: Vec<Value>) -> Value {
+///     (f.call)(&[Value::Array(items)], &FunctionRegistry::new()).unwrap()
+/// }
+/// let v = call(min_arr(), vec![Value::Number(5.0), Value::Null, Value::Number(2.0)]);
+/// assert_eq!(v, Value::Number(2.0));
+/// ```
 pub fn min_arr() -> BuiltinFunction {
     BuiltinFunction {
         name: "min".to_string(),
@@ -42,6 +102,26 @@ pub fn min_arr() -> BuiltinFunction {
 
 /// max(array) -> Number
 /// คืนค่าสูงสุดใน array (ข้าม null)
+///
+/// # Arguments
+///
+/// * `array` - array ของ bl1z (`Value::Array`)
+///
+/// # Returns
+///
+/// ค่าสูงสุดเป็น Number; array ว่างเป็น error (E504)
+///
+/// # Examples
+///
+/// ```
+/// use bl1z::builtins::collection::*;
+/// use bl1z::{FunctionRegistry, Value};
+/// fn call(f: bl1z::functions::BuiltinFunction, items: Vec<Value>) -> Value {
+///     (f.call)(&[Value::Array(items)], &FunctionRegistry::new()).unwrap()
+/// }
+/// let v = call(max_arr(), vec![Value::Number(5.0), Value::Null, Value::Number(2.0)]);
+/// assert_eq!(v, Value::Number(5.0));
+/// ```
 pub fn max_arr() -> BuiltinFunction {
     BuiltinFunction {
         name: "max".to_string(),

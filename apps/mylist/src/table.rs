@@ -17,10 +17,11 @@ const CELL_PX: f32 = 10.0;
 
 /// วาดตาราง: หัวตารางมี bg เฉพาะ, ทุก cell มีเส้นขวา, ทุกแถวมีเส้นล่าง
 ///
-/// `groups` ไม่ว่าง = แสดงหัวกลุ่มตาม `groupBy`; `summaries` = แถวสรุปท้ายตาราง
+/// `groups` = `None` แสดงแถวตรง ๆ; `Some` แสดงหัวกลุ่มตาม `groupBy` (ว่าง = ไม่มีแถวให้แสดง)
+/// `summaries` = แถวสรุปท้ายตาราง
 pub fn render(
     table: &Table,
-    groups: &[RowGroup],
+    groups: Option<&[RowGroup]>,
     summaries: &BTreeMap<String, String>,
     labels: &[(String, String)],
     cx: &App,
@@ -108,40 +109,43 @@ pub fn render(
     };
 
     let mut rows: Vec<AnyElement> = Vec::new();
-    if groups.is_empty() {
-        for (index, row) in table.rows.iter().enumerate() {
-            rows.push(render_row(format!("row-{index}"), row));
+    match groups {
+        None => {
+            for (index, row) in table.rows.iter().enumerate() {
+                rows.push(render_row(format!("row-{index}"), row));
+            }
         }
-    } else {
-        for (group_index, group) in groups.iter().enumerate() {
-            let title = if group.key.is_empty() {
-                "—".to_owned()
-            } else {
-                group.key.clone()
-            };
-            rows.push(
-                div()
-                    .flex()
-                    .items_center()
-                    .h(px(ROW_H))
-                    .px(px(CELL_PX))
-                    // ชื่อกลุ่มยาวต้องไม่ล้นทับแถวข้างล่าง (สูงคงที่ ROW_H)
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .bg(head_bg)
-                    .text_color(head_fg)
-                    .text_size(px(crate::metrics::FONT_UI))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .border_b_1()
-                    .border_color(line)
-                    .child(SharedString::from(format!(
-                        "{title} ({})",
-                        group.rows.len()
-                    )))
-                    .into_any_element(),
-            );
-            for (index, row) in group.rows.iter().enumerate() {
-                rows.push(render_row(format!("row-{group_index}-{index}"), row));
+        Some(groups) => {
+            for (group_index, group) in groups.iter().enumerate() {
+                let title = if group.key.is_empty() {
+                    "—".to_owned()
+                } else {
+                    group.key.clone()
+                };
+                rows.push(
+                    div()
+                        .flex()
+                        .items_center()
+                        .h(px(ROW_H))
+                        .px(px(CELL_PX))
+                        // ชื่อกลุ่มยาวต้องไม่ล้นทับแถวข้างล่าง (สูงคงที่ ROW_H)
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .bg(head_bg)
+                        .text_color(head_fg)
+                        .text_size(px(crate::metrics::FONT_UI))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .border_b_1()
+                        .border_color(line)
+                        .child(SharedString::from(format!(
+                            "{title} ({})",
+                            group.rows.len()
+                        )))
+                        .into_any_element(),
+                );
+                for (index, row) in group.rows.iter().enumerate() {
+                    rows.push(render_row(format!("row-{group_index}-{index}"), row));
+                }
             }
         }
     }
