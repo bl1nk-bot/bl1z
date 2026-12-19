@@ -390,6 +390,8 @@ fn evaluate_impl(
                 .iter()
                 .map(|a| evaluate_impl(a, ctx, registry, depth + 1, config))
                 .collect::<Result<_, _>>()?;
+            // lambda ที่ builtin เรียกผ่าน apply_lambda นับความลึกต่อจากจุดนี้ (ไม่เริ่มใหม่ที่ 0)
+            let _lambda_base = LambdaBaseGuard::set(depth + 1, config.max_depth);
             // เรียกฟังก์ชันที่ implement ด้วย FormulaError โดยตรง
             let result = match func_info.boxed {
                 Some(f) => f.call(&evaluated_args, registry),
@@ -409,8 +411,40 @@ pub fn apply_lambda(
     args: &[Value],
     registry: &FunctionRegistry,
 ) -> Result<Value, FormulaError> {
-    let config = EngineConfig::default();
-    apply_lambda_impl(lambda, args, registry, 0, &config)
+    // ความลึกและเพดานของ builtin ที่เรียกอยู่ (ไม่มี = เรียกนอกการประเมินสูตร เริ่มที่ 0)
+    let (depth, max_depth) = LAMBDA_BASE
+        .get()
+        .unwrap_or((0, EngineConfig::default().max_depth));
+    let config = EngineConfig {
+        max_depth,
+        ..EngineConfig::default()
+    };
+    apply_lambda_impl(lambda, args, registry, depth, &config)
+}
+
+thread_local! {
+    /// ความลึกและ max_depth ของ builtin ที่กำลังเรียกใน thread นี้ ให้ apply_lambda นับต่อ
+    static LAMBDA_BASE: std::cell::Cell<Option<(usize, usize)>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// ตั้งความลึกฐานของ lambda ระหว่างเรียก builtin และคืนค่าเดิมเมื่อจบ (รวมตอน error หรือ panic)
+struct LambdaBaseGuard {
+    previous: Option<(usize, usize)>,
+}
+
+impl LambdaBaseGuard {
+    fn set(depth: usize, max_depth: usize) -> Self {
+        Self {
+            previous: LAMBDA_BASE.replace(Some((depth, max_depth))),
+        }
+    }
+}
+
+impl Drop for LambdaBaseGuard {
+    fn drop(&mut self) {
+        LAMBDA_BASE.set(self.previous);
+    }
 }
 
 fn apply_lambda_impl(

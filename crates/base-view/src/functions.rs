@@ -51,9 +51,13 @@ pub fn register(registry: &mut FunctionRegistry) {
                 file_list(&args[0], "outlinks")
                     .iter()
                     .any(|link| link_name(link) == wanted)
-                    || file_list(&args[0], "outlink_paths")
-                        .iter()
-                        .any(|path| link_name(path) == wanted_path),
+                    || file_list(&args[0], "outlink_paths").iter().any(|path| {
+                        let path = link_name(path);
+                        // ชื่อเปล่า ("b") เทียบกับชื่อไฟล์ของ path ที่ลิงก์ชี้ไป
+                        path == wanted_path
+                            || (!wanted_path.contains('/')
+                                && path.rsplit('/').next() == Some(wanted_path))
+                    }),
             ))
         },
     });
