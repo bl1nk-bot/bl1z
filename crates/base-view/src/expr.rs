@@ -293,6 +293,7 @@ fn rewrite_refs(tokens: &[Token]) -> (Vec<Token>, Vec<(String, String)>) {
         .filter(|token| token.kind == TokenKind::Identifier)
         .map(|token| token.lexeme.as_str())
         .collect();
+    let bound = bound_names(tokens);
     let mut next_alias = 0;
     let mut refs: Vec<(String, String)> = Vec::new();
     let mut out = Vec::with_capacity(tokens.len());
@@ -319,8 +320,10 @@ fn rewrite_refs(tokens: &[Token]) -> (Vec<Token>, Vec<(String, String)>) {
         }
 
         // สะสม `ident (. ident)*` เป็นการอ้างอิงเดียว
+        // พารามิเตอร์ของ lambda/fn (`x` ใน `x => x.n`) เป็นตัวแปรภายใน: `x.n` คือ property
+        // ของค่าที่ผูกกับ x ไม่ใช่ช่อง `x.n` ของแถว จึงไม่แทนด้วย alias
         let mut end = i;
-        if tokens[i].kind == TokenKind::Identifier {
+        if tokens[i].kind == TokenKind::Identifier && !bound.contains(tokens[i].lexeme.as_str()) {
             // หยุดก่อน `.ชื่อ(` เพราะนั่นคือ method call ไม่ใช่ส่วนของชื่อ property
             while is_kind(tokens, end + 1, &TokenKind::Dot)
                 && is_kind(tokens, end + 2, &TokenKind::Identifier)
@@ -362,6 +365,46 @@ fn rewrite_refs(tokens: &[Token]) -> (Vec<Token>, Vec<(String, String)>) {
         i = end + 1;
     }
     (out, refs)
+}
+
+/// ชื่อที่ expression ผูกเป็นตัวแปรเอง: พารามิเตอร์ lambda (`x =>`, `(a, b) =>`)
+/// และพารามิเตอร์ของ `fn ชื่อ(a, b) = ...`
+fn bound_names(tokens: &[Token]) -> BTreeSet<&str> {
+    let mut bound = BTreeSet::new();
+    for (at, token) in tokens.iter().enumerate() {
+        match token.kind {
+            TokenKind::Arrow if at > 0 => match tokens[at - 1].kind {
+                TokenKind::Identifier => {
+                    bound.insert(tokens[at - 1].lexeme.as_str());
+                }
+                TokenKind::RParen => params_before(tokens, at - 1, &mut bound),
+                _ => {}
+            },
+            TokenKind::Fn => {
+                if let Some(close) = tokens[at..]
+                    .iter()
+                    .position(|token| token.kind == TokenKind::RParen)
+                {
+                    params_before(tokens, at + close, &mut bound);
+                }
+            }
+            _ => {}
+        }
+    }
+    bound
+}
+
+/// identifier ใน `( ... )` ที่ปิดตรง `close`: เดินถอยไปจนเจอวงเล็บเปิด
+fn params_before<'a>(tokens: &'a [Token], close: usize, bound: &mut BTreeSet<&'a str>) {
+    for token in tokens[..close].iter().rev() {
+        match token.kind {
+            TokenKind::LParen => break,
+            TokenKind::Identifier => {
+                bound.insert(token.lexeme.as_str());
+            }
+            _ => {}
+        }
+    }
 }
 
 /// alias ที่ไม่ชนกับ identifier ใน expression

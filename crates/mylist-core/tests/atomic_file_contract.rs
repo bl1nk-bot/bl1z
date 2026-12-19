@@ -138,3 +138,38 @@ fn concurrent_replaces_all_succeed_without_leftovers() {
         "{text}"
     );
 }
+
+// ชื่อไฟล์ 250 ตัวอักษร (ระบบไฟล์รับได้ถึง 255): บันทึกต้องสำเร็จเหมือน fs::write
+// ไม่ใช่ล้มเพราะชื่อไฟล์ชั่วคราวยาวเกิน
+#[test]
+fn replace_accepts_a_long_file_name() {
+    let dir = temp_dir("long-name");
+    let path = dir.join(format!("{}.json", "m".repeat(245)));
+    atomic_file::replace(&path, b"ok").unwrap();
+    let content = std::fs::read(&path).unwrap();
+    let names = entries(&dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(content, b"ok");
+    assert_eq!(names.len(), 1, "{names:?}");
+}
+
+// symlink ต่อกัน 40 ชั้นพอดี (ระบบปฏิบัติการตามได้ 40 ชั้น): บันทึกต้องเขียนไฟล์จริงปลายทาง
+// ไม่ใช่รายงานว่าวนเกิน
+#[cfg(unix)]
+#[test]
+fn replace_follows_a_chain_of_forty_symlinks() {
+    let dir = temp_dir("forty-links");
+    let real = dir.join("real.json");
+    std::fs::write(&real, b"old").unwrap();
+    let mut target = real.clone();
+    for n in 0..40 {
+        let link = dir.join(format!("link-{n}"));
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        target = link;
+    }
+    let result = atomic_file::replace(&target, b"new");
+    let content = std::fs::read(&real).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    result.unwrap();
+    assert_eq!(content, b"new");
+}
