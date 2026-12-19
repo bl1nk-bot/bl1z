@@ -88,3 +88,76 @@ fn sidebar_strings_exist_in_both_locales() {
     }
     assert_eq!(I18n::with_builtin("th").t("nav.starred"), "ติดดาว");
 }
+
+// ข้อความที่มีช่องแทนค่า เช่น `{file}` ต้องเติมค่าได้ และช่องที่ไม่ได้ส่งค่ามาคงไว้ให้เห็น
+#[test]
+fn format_fills_named_placeholders() {
+    let mut i18n = I18n::new("en");
+    i18n.add_catalog("en", "open_failed: \"Couldn't open {file} ({why})\"\n")
+        .expect("valid yaml");
+    assert_eq!(
+        i18n.format("open_failed", &[("file", "a.md")]),
+        "Couldn't open a.md ({why})"
+    );
+}
+
+// ค่าที่เติมลงไปแล้วต้องคงตามที่ส่งมา แม้ค่านั้นหน้าตาเหมือนช่องแทนค่าของอาร์กิวเมนต์ตัวหลัง
+#[test]
+fn format_keeps_inserted_values_as_typed() {
+    let mut i18n = I18n::new("en");
+    i18n.add_catalog("en", "moved: \"Move {a} to {b}\"\n")
+        .expect("valid yaml");
+    assert_eq!(
+        i18n.format("moved", &[("a", "{b}"), ("b", "x")]),
+        "Move {b} to x"
+    );
+}
+
+// ช่องแทนค่าที่อยู่ในวงเล็บคู่ `{{name}}` ยังต้องเติมค่า วงเล็บด้านนอกคงไว้
+#[test]
+fn placeholder_inside_extra_braces_is_filled() {
+    let mut i18n = I18n::new("en");
+    i18n.add_catalog("en", "wrapped: \"{{name}}\"\n")
+        .expect("valid yaml");
+    assert_eq!(i18n.format("wrapped", &[("name", "Ann")]), "{Ann}");
+}
+
+// ข้อความที่มี `{` ไม่มีวงเล็บปิด ต้องถูกจับได้ ไม่ใช่หายไปจากรายการช่องแทนค่า
+#[test]
+fn unclosed_placeholder_is_caught() {
+    assert_eq!(
+        placeholders("Open {file"),
+        vec!["unclosed {file".to_string()]
+    );
+}
+
+/// ชื่อช่องแทนค่า `{...}` ในข้อความ; `{` ที่ไม่มีวงเล็บปิดคืนเป็น `unclosed {...}` ให้เทสต์เห็น
+fn placeholders(text: &str) -> Vec<String> {
+    let mut names: Vec<String> = text
+        .split('{')
+        .skip(1)
+        .map(|part| match part.split_once('}') {
+            Some((name, _)) => name.to_owned(),
+            None => format!("unclosed {{{part}"),
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+// ทุกข้อความที่แอปแสดงต้องมีทั้งอังกฤษและไทย และช่องแทนค่าตรงกัน
+// (ขาดภาษาไหน = ผู้ใช้เห็นชื่อ key แทนข้อความ)
+#[test]
+fn english_and_thai_catalogs_have_the_same_keys_and_placeholders() {
+    let en = I18n::with_builtin("en");
+    let th = I18n::with_builtin("th");
+    assert_eq!(en.keys("en"), th.keys("th"));
+    for key in en.keys("en") {
+        let names = placeholders(en.t(&key));
+        assert!(
+            !names.iter().any(|name| name.starts_with("unclosed ")),
+            "{key} has an unclosed placeholder: {names:?}"
+        );
+        assert_eq!(names, placeholders(th.t(&key)), "placeholders of {key}");
+    }
+}
