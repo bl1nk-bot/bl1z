@@ -17,11 +17,11 @@ mod icons;
 #[cfg(feature = "desktop")]
 mod keymap;
 #[cfg(feature = "desktop")]
+mod metrics;
+#[cfg(feature = "desktop")]
 mod settings;
 #[cfg(feature = "desktop")]
 mod table;
-#[cfg(feature = "desktop")]
-mod theme;
 #[cfg(feature = "desktop")]
 mod themes;
 
@@ -47,7 +47,14 @@ mod gui {
     use gpui::{px, size, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions};
 
     pub fn run() {
-        let settings = crate::settings::Settings::load();
+        let settings = match crate::settings::Settings::load() {
+            Ok(settings) => settings,
+            Err(error) => {
+                // ไฟล์ตั้งค่าเสีย = หยุดพร้อมบอก path/บรรทัด ไม่ใช่รันด้วยค่าดีฟอลต์เงียบ ๆ
+                eprintln!("mylist: {error}");
+                std::process::exit(1);
+            }
+        };
         let locale = settings.locale.clone();
 
         gpui_platform::application()

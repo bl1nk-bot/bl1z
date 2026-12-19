@@ -44,7 +44,7 @@ pub fn render(table: &Table, labels: &[(String, String)], cx: &App) -> AnyElemen
             cell()
                 .bg(head_bg)
                 .text_color(head_fg)
-                .text_size(px(crate::theme::FONT_UI))
+                .text_size(px(crate::metrics::FONT_UI))
                 .gap(px(6.))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(
@@ -104,7 +104,7 @@ pub fn render(table: &Table, labels: &[(String, String)], cx: &App) -> AnyElemen
         .flex()
         .flex_col()
         .w_full()
-        .rounded(px(crate::theme::RADIUS_SM))
+        .rounded(px(crate::metrics::RADIUS_SM))
         .border_1()
         .border_color(line)
         .overflow_hidden()
@@ -153,6 +153,6 @@ fn cell() -> gpui::Div {
         .h_full()
         .px(px(CELL_PX))
         .border_r_1()
-        .text_size(px(crate::theme::FONT_CONTENT))
+        .text_size(px(crate::metrics::FONT_CONTENT))
         .overflow_hidden()
 }
