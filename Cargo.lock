@@ -789,6 +789,8 @@ dependencies = [
  "bl1z",
  "chrono",
  "csv",
+ "imagesize",
+ "jiff 1.1.1",
  "serde",
  "serde_yaml",
  "tempfile",

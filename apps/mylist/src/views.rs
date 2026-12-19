@@ -4,6 +4,7 @@
 //! ที่นี่แค่วาด สีทั้งหมดมาจากธีม
 
 use crate::table::{cell_content, TableLine, ROW_H};
+use base_view::asset::AssetIndex;
 use base_view::dataset::Row;
 use base_view::layout::{MapGraph, ViewKind};
 use base_view::{RowGroup, Table};
@@ -13,15 +14,14 @@ use gpui::{
     canvas, div, point, px, relative, uniform_list, AnyElement, App, PathBuilder, SharedString,
 };
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 /// ผลการเตรียมวิวหนึ่งตัว ใช้ร่วมกันทุกเฟรม (Rc) เพื่อให้ list วาดเฉพาะช่วงที่เห็น
 pub struct ViewModel {
     pub kind: ViewKind,
     pub table: Table,
-    /// vault ใช้หาไฟล์รูปที่อ้างใน property
-    pub root: Option<PathBuf>,
+    /// ตัวหารูปของ vault ที่อ้างใน property (เก็บผลไว้ใช้ซ้ำทุกเฟรมของวิวนี้)
+    pub assets: Option<AssetIndex>,
     pub labels: Vec<(String, String)>,
     /// กลุ่มตาม `groupBy` (table) หรือคอลัมน์ (kanban)
     pub groups: Vec<RowGroup>,
@@ -93,7 +93,7 @@ fn render_cards(model: &ViewModel, cx: &App) -> AnyElement {
                     .child(cell_content(
                         key,
                         value.clone(),
-                        model.root.as_deref(),
+                        model.assets.as_ref(),
                         120.,
                     ))
             });
@@ -114,7 +114,7 @@ fn render_cards(model: &ViewModel, cx: &App) -> AnyElement {
                     .child(cell_content(
                         column,
                         value.clone(),
-                        model.root.as_deref(),
+                        model.assets.as_ref(),
                         ROW_H - 8.0,
                     )),
             )

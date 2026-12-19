@@ -11,6 +11,7 @@ use crate::{autocomplete, icons, metrics, themes};
 
 /// จำนวนแถวที่ popup แสดง — navigation ต้องวนไม่เกินนี้
 const POPUP_ROWS: usize = 8;
+use base_view::asset::AssetIndex;
 use base_view::layout::{self, ViewKind};
 use gpui::component::input::{Editor, EditorState, Input, InputEvent, InputState, Position};
 use gpui::component::ActiveTheme;
@@ -381,9 +382,16 @@ impl EditorView {
                     model.groups =
                         base_view::group_rows(&model.table, group_by, view.group_order.as_deref());
                 }
-                match base_view::summary::compute(&model.table, &view.summaries, &base.summaries) {
-                    Ok(summaries) => model.summaries = summaries,
-                    Err(error) => notes.push(error.to_string()),
+                // summary ที่เสียแจ้งเป็นรายคอลัมน์ คอลัมน์อื่นยังแสดง
+                for (column, summary) in
+                    base_view::summary::compute(&model.table, &view.summaries, &base.summaries)
+                {
+                    match summary {
+                        Ok(text) => {
+                            model.summaries.insert(column, text);
+                        }
+                        Err(error) => notes.push(error.to_string()),
+                    }
                 }
                 model.lines = crate::table::table_lines(
                     model.table.rows.len(),
@@ -398,7 +406,7 @@ impl EditorView {
                     layout::kanban_columns(&model.table, view).map_err(|error| error.to_string())?
             }
             ViewKind::Map => {
-                if let Some(root) = model.root.as_deref() {
+                if let Some(root) = model.assets.as_ref().map(AssetIndex::root) {
                     model.graph =
                         layout::map_graph(&model.table, root, crate::views::MAX_MAP_NODES);
                 }
@@ -414,7 +422,7 @@ impl EditorView {
         ViewModel {
             kind,
             table,
-            root: Some(root),
+            assets: Some(AssetIndex::new(root)),
             labels: Vec::new(),
             groups: Vec::new(),
             summaries: Default::default(),

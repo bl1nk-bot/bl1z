@@ -47,7 +47,7 @@ pub struct RowGroup {
     pub rows: Vec<Row>,
 }
 
-/// จัดกลุ่มแถวตาม `groupBy`; ค่าที่อยู่ใน `group_order` มาก่อนตามลำดับนั้น
+/// จัดกลุ่มแถวตาม `groupBy`; มี `group_order` = แสดงเฉพาะกลุ่มที่ระบุตามลำดับนั้น
 /// ที่เหลือเรียงตาม direction (ค่าเริ่มต้น asc) และกลุ่มค่าว่างอยู่ท้ายเสมอ
 /// แถวในกลุ่มคงลำดับเดิม (หลัง sort ของ view)
 ///
@@ -55,7 +55,7 @@ pub struct RowGroup {
 ///
 /// * `table` - ตารางหลัง filter/sort/limit
 /// * `group_by` - property และ direction จาก `groupBy:` ของ view
-/// * `group_order` - ค่าจาก `groupOrder:` ที่ต้องมาก่อน
+/// * `group_order` - ค่าจาก `groupOrder:` (null = กลุ่มที่ไม่มีค่า, list ว่าง = ไม่แสดงกลุ่มใด)
 ///
 /// # Returns
 ///
@@ -77,45 +77,50 @@ pub fn group_rows(
     group_by: &GroupBy,
     group_order: Option<&[serde_yaml::Value]>,
 ) -> Vec<RowGroup> {
+    // index ของกลุ่มตาม key: จัดกลุ่มรอบเดียว ไม่สแกนกลุ่มทั้งหมดทุกแถว
     let mut groups: Vec<RowGroup> = Vec::new();
+    let mut index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     for row in &table.rows {
         let key = row
             .cells
             .get(&group_by.property)
             .map(|value| value.trim().to_owned())
             .unwrap_or_default();
-        match groups.iter_mut().find(|group| group.key == key) {
-            Some(group) => group.rows.push(row.clone()),
-            None => groups.push(RowGroup {
-                key,
-                rows: vec![row.clone()],
-            }),
+        match index.get(&key) {
+            Some(&at) => groups[at].rows.push(row.clone()),
+            None => {
+                index.insert(key.clone(), groups.len());
+                groups.push(RowGroup {
+                    key,
+                    rows: vec![row.clone()],
+                });
+            }
         }
     }
 
-    let pinned: Vec<String> = group_order
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|value| match value {
-            serde_yaml::Value::String(text) => Some(text.clone()),
-            serde_yaml::Value::Number(number) => Some(number.to_string()),
-            serde_yaml::Value::Bool(flag) => Some(flag.to_string()),
-            _ => None,
-        })
-        .collect();
+    // groupOrder (สเปก Obsidian): มีแล้วแสดงเฉพาะกลุ่มที่ระบุตามลำดับนั้น, null = กลุ่มไม่มีค่า
+    if let Some(order) = group_order {
+        let mut slots: Vec<Option<RowGroup>> = groups.into_iter().map(Some).collect();
+        return order
+            .iter()
+            .filter_map(|value| {
+                let key = match value {
+                    serde_yaml::Value::Null => String::new(),
+                    serde_yaml::Value::String(text) => text.trim().to_owned(),
+                    serde_yaml::Value::Number(number) => number.to_string(),
+                    serde_yaml::Value::Bool(flag) => flag.to_string(),
+                    _ => return None,
+                };
+                slots.get_mut(*index.get(&key)?)?.take()
+            })
+            .collect();
+    }
+
     let descending = group_by
         .direction
         .as_deref()
         .is_some_and(|direction| direction.eq_ignore_ascii_case("desc"));
-    groups.sort_by(|left, right| {
-        let rank = |key: &str| pinned.iter().position(|value| value == key);
-        match (rank(&left.key), rank(&right.key)) {
-            (Some(l), Some(r)) => l.cmp(&r),
-            (Some(_), None) => Ordering::Less,
-            (None, Some(_)) => Ordering::Greater,
-            (None, None) => compare(Some(&left.key), Some(&right.key), descending),
-        }
-    });
+    groups.sort_by(|left, right| compare(Some(&left.key), Some(&right.key), descending));
     groups
 }
 

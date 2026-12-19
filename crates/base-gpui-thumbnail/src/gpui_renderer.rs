@@ -1,6 +1,6 @@
 use crate::{KanbanColumn, PlanLayout, RenderColumn, RenderPlan, RenderRow, ThumbnailSize};
 use anyhow::Result;
-use base_view::asset::resolve_asset;
+use base_view::asset::AssetIndex;
 use base_view::layout::MapGraph;
 use base_view::{display_property_value, DisplayContext, DisplayValue};
 use gpui::{
@@ -71,7 +71,12 @@ pub fn render_thumbnail(plan: &RenderPlan, dimensions: ThumbnailSize) -> Result<
     let view_plan = plan.clone();
     let window = cx.open_window(
         size(px(dimensions.width as f32), px(dimensions.height as f32)),
-        move |_window, app: &mut App| app.new(|_| ThumbnailView { plan: view_plan }),
+        move |_window, app: &mut App| {
+            app.new(|_| ThumbnailView {
+                assets: AssetIndex::new(view_plan.asset_root.clone()),
+                plan: view_plan,
+            })
+        },
     )?;
     cx.run_until_parked();
     // `Window::render_to_image` แปลง frame ที่วาดล่าสุด จึงต้องวาด frame ก่อน capture
@@ -94,6 +99,8 @@ pub fn render_thumbnail(plan: &RenderPlan, dimensions: ThumbnailSize) -> Result<
 
 struct ThumbnailView {
     plan: RenderPlan,
+    /// หารูปครั้งเดียวต่อ href และสร้างสารบัญชื่อไฟล์ครั้งเดียวต่อภาพย่อ
+    assets: AssetIndex,
 }
 
 impl Render for ThumbnailView {
@@ -106,50 +113,51 @@ impl Render for ThumbnailView {
             .text_color(rgb(0xffffff))
             .child(plan.view_name.clone());
 
-        let body: AnyElement =
-            match &plan.layout {
-                PlanLayout::Table => {
-                    let rows = plan
-                        .rows
-                        .iter()
-                        .map(|row| render_row(row, &plan.columns, &plan.asset_root));
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .child(render_column_header(&plan.columns))
-                        .children(rows)
-                        .into_any_element()
-                }
-                PlanLayout::Cards { image } => div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .children(plan.rows.iter().map(|row| {
-                        render_card(row, &plan.columns, image.as_deref(), &plan.asset_root)
-                    }))
-                    .into_any_element(),
-                PlanLayout::List => div()
+        let body: AnyElement = match &plan.layout {
+            PlanLayout::Table => {
+                let rows = plan
+                    .rows
+                    .iter()
+                    .map(|row| render_row(row, &plan.columns, &self.assets));
+                div()
                     .flex()
                     .flex_col()
-                    .gap_1()
-                    .children(
-                        plan.rows
-                            .iter()
-                            .map(|row| render_list_item(row, &plan.columns)),
-                    )
-                    .into_any_element(),
-                PlanLayout::Kanban { columns } => div()
-                    .flex()
                     .gap_2()
-                    .children(
-                        columns
-                            .iter()
-                            .map(|column| render_kanban_column(column, &plan.columns)),
-                    )
-                    .into_any_element(),
-                PlanLayout::Map { graph } => render_map(graph),
-            };
+                    .child(render_column_header(&plan.columns))
+                    .children(rows)
+                    .into_any_element()
+            }
+            PlanLayout::Cards { image } => div()
+                .flex()
+                .flex_wrap()
+                .gap_2()
+                .children(
+                    plan.rows
+                        .iter()
+                        .map(|row| render_card(row, &plan.columns, image.as_deref(), &self.assets)),
+                )
+                .into_any_element(),
+            PlanLayout::List => div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .children(
+                    plan.rows
+                        .iter()
+                        .map(|row| render_list_item(row, &plan.columns)),
+                )
+                .into_any_element(),
+            PlanLayout::Kanban { columns } => div()
+                .flex()
+                .gap_2()
+                .children(
+                    columns
+                        .iter()
+                        .map(|column| render_kanban_column(column, &plan.columns)),
+                )
+                .into_any_element(),
+            PlanLayout::Map { graph } => render_map(graph),
+        };
 
         // แถวที่ไม่ได้วาดเพราะ cap ต้องบอกจำนวน ไม่ให้ภาพดูเหมือนข้อมูลมีแค่นั้น
         let hidden = match &plan.layout {
@@ -174,7 +182,16 @@ impl Render for ThumbnailView {
             .p_3()
             .bg(rgb(BACKGROUND))
             .child(title)
-            .child(body)
+            // เนื้อหากินที่ที่เหลือและถูกตัดเมื่อล้น เพื่อให้ "+N more" ยังอยู่ในภาพเสมอ
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .overflow_hidden()
+                    .child(body),
+            )
             .children(more)
     }
 }
@@ -204,12 +221,12 @@ fn render_card(
     row: &RenderRow,
     columns: &[RenderColumn],
     image: Option<&str>,
-    asset_root: &std::path::Path,
+    assets: &AssetIndex,
 ) -> impl IntoElement {
     let cover = image
         .and_then(|key| row.cells.get(key))
         .filter(|value| !value.is_empty())
-        .map(|value| render_value(image.unwrap_or_default(), value, asset_root, 48.0));
+        .map(|value| render_value(image.unwrap_or_default(), value, assets, 48.0));
     let details = columns.iter().skip(1).filter_map(|column| {
         let value = row
             .cells
@@ -223,7 +240,7 @@ fn render_card(
                 .truncate()
                 .text_xs()
                 .child(div().text_color(rgb(MUTED)).child(column.label.clone()))
-                .child(render_value(&column.key, value, asset_root, 16.0)),
+                .child(render_value(&column.key, value, assets, 16.0)),
         )
     });
     div()
@@ -372,11 +389,7 @@ fn render_column_header(columns: &[RenderColumn]) -> impl IntoElement {
         .children(cells)
 }
 
-fn render_row(
-    row: &RenderRow,
-    columns: &[RenderColumn],
-    asset_root: &std::path::Path,
-) -> impl IntoElement {
+fn render_row(row: &RenderRow, columns: &[RenderColumn], assets: &AssetIndex) -> impl IntoElement {
     let cells = columns.iter().map(|column| {
         let value = row.cells.get(&column.key).cloned().unwrap_or_default();
         // `truncate()` ตั้งแค่ overflow/nowrap/ellipsis; flex child ยังคง min width
@@ -387,7 +400,7 @@ fn render_row(
             .truncate()
             .text_xs()
             .text_color(rgb(TEXT));
-        let content = render_value(&column.key, &value, asset_root, 24.0);
+        let content = render_value(&column.key, &value, assets, 24.0);
         cell.child(content)
     });
 
@@ -401,15 +414,19 @@ fn render_row(
 }
 
 /// ค่าหนึ่งช่องตามนโยบายแสดงผลของ base-view: รูปเป็นรูปสูง `image_h`, ลิงก์ขีดเส้นใต้
-fn render_value(key: &str, value: &str, asset_root: &std::path::Path, image_h: f32) -> AnyElement {
+fn render_value(key: &str, value: &str, assets: &AssetIndex, image_h: f32) -> AnyElement {
     match display_property_value(key, value, DisplayContext::preview()) {
-        DisplayValue::Image { source } => match resolve_asset(asset_root, &source) {
-            Some(path) => img(path).h(px(image_h)).into_any_element(),
-            // หาไฟล์ไม่เจอ = บอก path พร้อมสีเตือน ไม่ใช่ช่องว่างเงียบ ๆ
-            None => div()
-                .text_color(rgb(0xe5a050))
-                .child(format!("missing: {source}"))
-                .into_any_element(),
+        DisplayValue::Image { source } => match assets.resolve_image(&source) {
+            Ok(path) => {
+                // ไฟล์มีแต่ถอดรหัสไม่ได้ = บอก path พร้อมสีเตือน ไม่ใช่ช่องว่าง
+                let fallback = format!("unreadable: {source}");
+                img(path)
+                    .h(px(image_h))
+                    .with_fallback(move || warning(fallback.clone()))
+                    .into_any_element()
+            }
+            // ใช้รูปไม่ได้ = บอก path และเหตุผลพร้อมสีเตือน ไม่ใช่ช่องว่างเงียบ ๆ
+            Err(error) => warning(format!("{source}: {error}")),
         },
         DisplayValue::Text(text) | DisplayValue::Source(text) => text.into_any_element(),
         DisplayValue::UnderlinedUrl { label, .. } => {
@@ -419,6 +436,14 @@ fn render_value(key: &str, value: &str, asset_root: &std::path::Path, image_h: f
             div().underline().child(urls.join(" · ")).into_any_element()
         }
     }
+}
+
+/// ข้อความเตือนในช่อง (รูปใช้ไม่ได้)
+fn warning(text: String) -> AnyElement {
+    div()
+        .text_color(rgb(0xe5a050))
+        .child(text)
+        .into_any_element()
 }
 
 /// จำนวน pixel ที่ต่างจากสีพื้นหลัง

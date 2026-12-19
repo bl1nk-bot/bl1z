@@ -4,7 +4,7 @@
 //! `foreground`, `muted_foreground` — ไม่มีสี hardcode
 
 use crate::views::ViewModel;
-use base_view::asset::resolve_asset;
+use base_view::asset::AssetIndex;
 use base_view::dataset::Row;
 use base_view::{
     display_property_value, infer_property_type, DisplayContext, DisplayValue, PropertyType,
@@ -172,6 +172,9 @@ fn render_line(model: &ViewModel, position: usize, colors: TableColors) -> AnyEl
                 .items_center()
                 .h(px(ROW_H))
                 .px(px(CELL_PX))
+                // ชื่อกลุ่มยาวต้องไม่ล้นทับบรรทัดข้างล่าง (สูงคงที่ ROW_H)
+                .overflow_hidden()
+                .whitespace_nowrap()
                 .bg(colors.head_bg)
                 .text_color(colors.head_fg)
                 .text_size(px(crate::metrics::FONT_UI))
@@ -231,7 +234,7 @@ fn render_row(model: &ViewModel, row: &Row, position: usize, colors: TableColors
             let content: AnyElement = if empty {
                 SharedString::from("—").into_any_element()
             } else {
-                cell_content(column, value, model.root.as_deref(), ROW_H - 8.0)
+                cell_content(column, value, model.assets.as_ref(), ROW_H - 8.0)
             };
             let row_hover = colors.row_hover;
             let mut el = cell()
@@ -265,18 +268,26 @@ fn render_row(model: &ViewModel, row: &Row, position: usize, colors: TableColors
 pub(crate) fn cell_content(
     column: &str,
     value: String,
-    asset_root: Option<&std::path::Path>,
+    assets: Option<&AssetIndex>,
     image_h: f32,
 ) -> AnyElement {
     match display_property_value(column, &value, DisplayContext::preview()) {
         DisplayValue::Image { source } => {
-            match asset_root.and_then(|root| resolve_asset(root, &source)) {
-                Some(path) => img(path)
-                    .h(px(image_h))
-                    .rounded(px(crate::metrics::RADIUS_SM))
-                    .into_any_element(),
-                // หาไฟล์ไม่เจอ = แสดง path ให้เห็น ไม่ซ่อน
-                None => SharedString::from(format!("⚠ {source}")).into_any_element(),
+            let resolved = assets
+                .map(|assets| assets.resolve_image(&source))
+                .unwrap_or(Err(base_view::asset::AssetError::NotFound));
+            match resolved {
+                Ok(path) => {
+                    // ไฟล์มีแต่ถอดรหัสไม่ได้ = แสดง path พร้อมเตือน ไม่ใช่ช่องว่าง
+                    let fallback = SharedString::from(format!("⚠ {source}"));
+                    img(path)
+                        .h(px(image_h))
+                        .rounded(px(crate::metrics::RADIUS_SM))
+                        .with_fallback(move || fallback.clone().into_any_element())
+                        .into_any_element()
+                }
+                // ใช้รูปไม่ได้ = แสดง path และเหตุผลให้เห็น ไม่ซ่อน
+                Err(error) => SharedString::from(format!("⚠ {source}: {error}")).into_any_element(),
             }
         }
         DisplayValue::UnderlinedUrl { label, .. } => div()

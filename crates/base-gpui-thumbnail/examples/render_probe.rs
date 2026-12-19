@@ -51,7 +51,7 @@ fn main() {
     );
     // บันทึกในโฟลเดอร์ build จริง (CARGO_TARGET_DIR ถ้าตั้งไว้) ไม่ใช่ `target/` ตายตัว
     let out_dir = std::path::PathBuf::from(
-        std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".to_owned()),
+        std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| "target".into()),
     );
     let out_path = out_dir.join("base-gpui-thumbnail-probe.png");
     if let Err(error) = std::fs::create_dir_all(&out_dir).and_then(|()| {
