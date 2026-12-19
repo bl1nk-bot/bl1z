@@ -9,6 +9,7 @@ pub mod expr;
 pub mod filter;
 pub mod formula;
 mod functions;
+pub mod layout;
 pub mod obsidian;
 pub mod project;
 pub mod property_display;
