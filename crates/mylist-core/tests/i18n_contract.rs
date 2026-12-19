@@ -88,3 +88,42 @@ fn sidebar_strings_exist_in_both_locales() {
     }
     assert_eq!(I18n::with_builtin("th").t("nav.starred"), "ติดดาว");
 }
+
+// ข้อความที่มีช่องแทนค่า เช่น `{file}` ต้องเติมค่าได้ และช่องที่ไม่ได้ส่งค่ามาคงไว้ให้เห็น
+#[test]
+fn format_fills_named_placeholders() {
+    let mut i18n = I18n::new("en");
+    i18n.add_catalog("en", "open_failed: \"Couldn't open {file} ({why})\"\n")
+        .expect("valid yaml");
+    assert_eq!(
+        i18n.format("open_failed", &[("file", "a.md")]),
+        "Couldn't open a.md ({why})"
+    );
+}
+
+/// ชื่อช่องแทนค่า `{...}` ในข้อความ
+fn placeholders(text: &str) -> Vec<String> {
+    let mut names: Vec<String> = text
+        .split('{')
+        .skip(1)
+        .filter_map(|part| part.split_once('}').map(|(name, _)| name.to_owned()))
+        .collect();
+    names.sort();
+    names
+}
+
+// ทุกข้อความที่แอปแสดงต้องมีทั้งอังกฤษและไทย และช่องแทนค่าตรงกัน
+// (ขาดภาษาไหน = ผู้ใช้เห็นชื่อ key แทนข้อความ)
+#[test]
+fn english_and_thai_catalogs_have_the_same_keys_and_placeholders() {
+    let en = I18n::with_builtin("en");
+    let th = I18n::with_builtin("th");
+    assert_eq!(en.keys("en"), th.keys("th"));
+    for key in en.keys("en") {
+        assert_eq!(
+            placeholders(en.t(&key)),
+            placeholders(th.t(&key)),
+            "placeholders of {key}"
+        );
+    }
+}

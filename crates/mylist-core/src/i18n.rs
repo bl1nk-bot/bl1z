@@ -94,6 +94,54 @@ impl I18n {
             .unwrap_or(key)
     }
 
+    /// แปล `key` แล้วเติมช่อง `{ชื่อ}` ด้วยค่าใน `args` (ช่องที่ไม่มีค่าคงไว้ตามเดิม)
+    ///
+    /// # Arguments
+    ///
+    /// * `key` - key ของข้อความ
+    /// * `args` - คู่ (ชื่อช่อง, ค่า)
+    ///
+    /// # Returns
+    ///
+    /// ข้อความที่เติมค่าแล้ว
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let mut i18n = mylist_core::I18n::new("en");
+    /// i18n.add_catalog("en", "hello: \"Hi {name}\"\n").unwrap();
+    /// assert_eq!(i18n.format("hello", &[("name", "Ann")]), "Hi Ann");
+    /// ```
+    pub fn format(&self, key: &str, args: &[(&str, &str)]) -> String {
+        args.iter()
+            .fold(self.t(key).to_owned(), |text, (name, value)| {
+                text.replace(&format!("{{{name}}}"), value)
+            })
+    }
+
+    /// key ทั้งหมดของ `locale` (เรียงแล้ว) ใช้ตรวจว่าทุกภาษามีข้อความครบ
+    ///
+    /// # Arguments
+    ///
+    /// * `locale` - รหัส locale เช่น `en`
+    ///
+    /// # Returns
+    ///
+    /// key ทั้งหมด หรือ list ว่างเมื่อไม่มี catalog ของ locale นั้น
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let i18n = mylist_core::I18n::with_builtin("en");
+    /// assert!(i18n.keys("en").contains(&"command.undo".to_string()));
+    /// ```
+    pub fn keys(&self, locale: &str) -> Vec<String> {
+        self.catalogs
+            .get(locale)
+            .map(|catalog| catalog.keys().cloned().collect())
+            .unwrap_or_default()
+    }
+
     fn lookup<'a>(&'a self, locale: &str, key: &str) -> Option<&'a str> {
         self.catalogs
             .get(locale)

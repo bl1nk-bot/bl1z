@@ -18,16 +18,22 @@ use std::rc::Rc;
 #[folder = "themes/"]
 struct ThemeAssets;
 
-/// ตั้งธีมตาม settings คืนปัญหาที่ผู้ใช้ต้องเห็น (โฟลเดอร์ธีมสร้างไม่ได้, ไฟล์ธีมอ่านไม่ได้)
-pub fn init(cx: &mut App, settings: &Settings) -> Vec<String> {
-    let mut problems = Vec::new();
+/// ตั้งธีมตาม settings
+///
+/// ธีมมีผลแค่สี ไม่กระทบเลย์เอาต์หรือการทำงาน ปัญหาของธีม (โฟลเดอร์สร้างไม่ได้,
+/// ไฟล์อ่านไม่ได้) จึงลง log พร้อมไฟล์ บรรทัด และสาเหตุ แล้วใช้ธีมที่อ่านได้/ธีมเริ่มต้นแทน
+/// ไม่ขึ้นอะไรบนพื้นที่ทำงาน; ธีมที่อ่านไม่ได้ไม่อยู่ในรายการให้เลือก
+pub fn init(cx: &mut App, settings: &Settings) {
     // สร้างโฟลเดอร์ให้ผู้ใช้วางไฟล์ธีมได้เลย
     if let Err(problem) = ensure_themes_dir(&themes_dir()) {
-        problems.push(problem);
+        eprintln!("mylist: {problem}");
     }
-    problems.extend(LOADED.with(|cell| cell.get_or_init(load).problems.clone()));
+    LOADED.with(|cell| {
+        for problem in &cell.get_or_init(load).problems {
+            eprintln!("mylist: {problem}");
+        }
+    });
     apply_named(cx, &settings.theme, settings.is_dark());
-    problems
 }
 
 /// สร้างโฟลเดอร์ธีมของผู้ใช้ (มีอยู่แล้ว = ผ่าน) error เป็นข้อความพร้อม path
@@ -40,14 +46,16 @@ pub fn themes_dir() -> PathBuf {
     Settings::config_dir().join("themes")
 }
 
-/// อ่านไฟล์ธีม Zed เป็น ThemeSet ของไลบรารี UI (ไม่ใช่ Zed → None)
+/// อ่านไฟล์ธีม Zed เป็น ThemeSet ของไลบรารี UI; อ่านไม่ได้ = สาเหตุ (JSON เสียบอกบรรทัด)
 /// ไลบรารีใช้ชื่อคีย์ของตัวเองภายใน จึงต้องจับคู่คีย์ Zed → คีย์ไลบรารีตรงนี้
-fn parse_set(bytes: &[u8]) -> Option<ThemeSet> {
-    let value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+fn parse_set(bytes: &[u8]) -> Result<ThemeSet, String> {
+    let value: serde_json::Value =
+        serde_json::from_slice(bytes).map_err(|error| format!("JSON เสีย: {error}"))?;
     if !adapter::is_theme_file(&value) {
-        return None;
+        return Err("ไม่ใช่ไฟล์ธีม Zed (schema v0.2.0)".to_owned());
     }
-    serde_json::from_value(adapter::to_theme_set(&value)).ok()
+    serde_json::from_value(adapter::to_theme_set(&value))
+        .map_err(|error| format!("ค่าในธีมไม่ถูกต้อง: {error}"))
 }
 
 /// ไฟล์ .json ในโฟลเดอร์ธีม (ชื่อ + เวลาแก้ไข เรียงแล้ว) — ใช้ดูว่าผู้ใช้เพิ่ม/ลบ/แก้ไฟล์ไหม
@@ -70,7 +78,7 @@ struct Loaded {
     sets: Vec<ThemeSet>,
     /// ไฟล์ของผู้ใช้ที่เห็นตอนโหลด — เทียบกับตอนนี้เพื่อรู้ว่าต้องรีสตาร์ทไหม
     seen: Vec<(String, Option<std::time::SystemTime>)>,
-    /// ไฟล์ธีมที่อ่านไม่ได้ (ที่ฝังมาและของผู้ใช้) ให้แอปแสดงบนหน้าจอ
+    /// ไฟล์ธีมที่อ่านไม่ได้ (ที่ฝังมาและของผู้ใช้) พร้อมสาเหตุ สำหรับ log
     problems: Vec<String>,
 }
 
@@ -92,16 +100,19 @@ fn load_from(bundled: Vec<(String, Vec<u8>)>, dir: &std::path::Path) -> Loaded {
     let mut problems = Vec::new();
     for (name, bytes) in bundled {
         match parse_set(&bytes) {
-            Some(set) => sets.push(set),
-            None => problems.push(format!("ธีมที่ฝังมาอ่านไม่ได้: {name}")),
+            Ok(set) => sets.push(set),
+            Err(why) => problems.push(format!("ธีมที่ฝังมาอ่านไม่ได้: {name}: {why}")),
         }
     }
     let seen = snapshot(dir);
     for (name, _) in &seen {
         let path = dir.join(name);
-        match std::fs::read(&path).ok().and_then(|b| parse_set(&b)) {
-            Some(set) => sets.push(set),
-            None => problems.push(format!("อ่านธีมไม่ได้ (ต้องเป็นไฟล์ธีม Zed): {}", path.display())),
+        let parsed = std::fs::read(&path)
+            .map_err(|error| error.to_string())
+            .and_then(|bytes| parse_set(&bytes));
+        match parsed {
+            Ok(set) => sets.push(set),
+            Err(why) => problems.push(format!("อ่านธีมไม่ได้: {}: {why}", path.display())),
         }
     }
     Loaded {
@@ -209,7 +220,7 @@ mod tests {
         let mut count = 0;
         for file in ThemeAssets::iter().filter(|f| f.ends_with(".json")) {
             let asset = ThemeAssets::get(file.as_ref()).unwrap();
-            let set = parse_set(&asset.data).unwrap_or_else(|| panic!("โหลดไม่ได้: {file}"));
+            let set = parse_set(&asset.data).unwrap_or_else(|why| panic!("{file}: {why}"));
             assert!(!set.themes.is_empty(), "{file}");
             count += 1;
         }
@@ -220,7 +231,7 @@ mod tests {
     #[test]
     fn non_zed_file_is_rejected() {
         let native = br#"{"name":"T","themes":[{"name":"T","mode":"dark","colors":{}}]}"#;
-        assert!(parse_set(native).is_none());
+        assert!(parse_set(native).is_err());
     }
 
     // snapshot ต้องเปลี่ยนเมื่อไฟล์ถูกเพิ่ม แก้ หรือลบ (ใช้ตัดสินว่าต้องโชว์ปุ่มรีสตาร์ท)
@@ -266,6 +277,33 @@ mod tests {
         assert!(loaded.problems[0].contains("broken-bundled.json"));
         assert!(loaded.problems[1].contains("broken-user.json"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // log ของธีมที่อ่านไม่ได้ต้องบอกไฟล์ บรรทัด และสาเหตุ ให้แก้ไฟล์ได้ตรงจุด
+    // และธีมนั้นต้องไม่อยู่ในรายการให้เลือก
+    #[test]
+    fn broken_theme_log_says_where_and_why() {
+        let dir = std::env::temp_dir().join(format!("mylist-themes-why-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("typo.json"), "{\n  \"name\": \"Typo\",\n  oops\n}").unwrap();
+        std::fs::write(dir.join("other-app.json"), r#"{"name":"T"}"#).unwrap();
+        let loaded = load_from(Vec::new(), &dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(loaded.sets.is_empty());
+        assert_eq!(loaded.problems.len(), 2, "{:?}", loaded.problems);
+        let typo = loaded
+            .problems
+            .iter()
+            .find(|p| p.contains("typo.json"))
+            .unwrap();
+        assert!(typo.contains("line 3"), "{typo}");
+        let other = loaded
+            .problems
+            .iter()
+            .find(|p| p.contains("other-app.json"))
+            .unwrap();
+        assert!(other.contains("Zed"), "{other}");
     }
 
     // สร้างโฟลเดอร์ธีมไม่ได้ (มีไฟล์ชื่อเดียวกันขวาง) ต้องได้ข้อความบอก path ไม่ใช่เงียบ

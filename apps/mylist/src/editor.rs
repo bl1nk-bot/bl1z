@@ -14,7 +14,8 @@ const POPUP_ROWS: usize = 8;
 use base_view::asset::AssetIndex;
 use base_view::layout::{self, ViewKind};
 use gpui::component::input::{Editor, EditorState, Input, InputEvent, InputState, Position};
-use gpui::component::ActiveTheme;
+use gpui::component::notification::Notification;
+use gpui::component::{ActiveTheme, WindowExt};
 use gpui::prelude::*;
 use gpui::{
     div, px, AnyElement, Context, Entity, FocusHandle, Hsla, InteractiveElement, Render,
@@ -63,8 +64,8 @@ pub struct EditorView {
     view_names: Vec<String>,
     view_index: usize,
     table_note: Option<String>,
-    /// error ล่าสุดที่ต้องเห็นบนหน้าจอ (ไม่ใช่ log เงียบ)
-    error: Option<String>,
+    /// ข้อความแจ้งที่รอแสดงเป็น notification มุมจอ (ส่งออกตอน render ถัดไป)
+    pending_notices: Vec<String>,
     table_focus: FocusHandle,
     markers: Markers,
     /// markers.json — ไฟล์เสียจะถูกล็อกไม่ให้บันทึกทับ
@@ -78,29 +79,24 @@ pub struct EditorView {
 }
 
 impl EditorView {
-    /// `startup_problems` = ปัญหาตอนเปิดแอป (เช่นไฟล์ธีมอ่านไม่ได้) แสดงในแถบ error
-    pub fn new(
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        settings: Settings,
-        startup_problems: Vec<String>,
-    ) -> Self {
-        let editor = cx.new(|cx| EditorState::new(window, cx).placeholder("Start typing…"));
+    pub fn new(window: &mut Window, cx: &mut Context<Self>, settings: Settings) -> Self {
+        let i18n = I18n::with_builtin(settings.locale.clone());
+        let text = |key: &str| SharedString::from(i18n.t(key).to_owned());
+        let editor =
+            cx.new(|cx| EditorState::new(window, cx).placeholder(text("editor.placeholder")));
         let search_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Search documents…"));
-        let find_input = cx.new(|cx| InputState::new(window, cx).placeholder("Find…"));
-        let find_replacement = cx.new(|cx| InputState::new(window, cx).placeholder("Replace…"));
+            cx.new(|cx| InputState::new(window, cx).placeholder(text("search.placeholder")));
+        let find_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(text("find.placeholder")));
+        let find_replacement =
+            cx.new(|cx| InputState::new(window, cx).placeholder(text("find.replace")));
 
         let engine = CompletionEngine::new(autocomplete::default_symbols());
         let marker_file = MarkerFile::open(marker_store_path());
-        let mut problems = startup_problems;
+        // ไฟล์ markers เสียตอนเปิด: ลง log เท่านั้น ผู้ใช้เห็นเมื่อการบันทึกครั้งถัดไปไม่สำเร็จ
         if let Some(error) = marker_file.load_error() {
-            problems.push(error.to_owned());
+            eprintln!("mylist: {error}");
         }
-        for problem in &problems {
-            eprintln!("mylist: {problem}");
-        }
-        let startup_error = (!problems.is_empty()).then(|| problems.join(" · "));
         let sub = cx.subscribe(&editor, |this, _input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 this.refresh(cx);
@@ -136,12 +132,12 @@ impl EditorView {
             view_names: Vec::new(),
             view_index: 0,
             table_note: None,
-            error: startup_error,
+            pending_notices: Vec::new(),
             table_focus: cx.focus_handle(),
             markers: Markers::default(),
             marker_file,
             current_path: None,
-            i18n: I18n::with_builtin(settings.locale.clone()),
+            i18n,
             settings,
             _sub: sub,
             _search_sub: search_sub,
@@ -239,10 +235,11 @@ impl EditorView {
         });
     }
 
-    /// รายงาน error ให้ผู้ใช้เห็น (stderr + แถบแดงในหน้าต่าง) ไม่กลืนเงียบ
-    fn report_error(&mut self, message: String) {
-        eprintln!("mylist: {message}");
-        self.error = Some(message);
+    /// งานที่ผู้ใช้สั่งแล้วไม่สำเร็จ: รายละเอียดลง log และแจ้งผู้ใช้ด้วย notification เล็ก
+    /// ที่มุมจอ (ปิดได้ หายเองได้ ไม่บังพื้นที่ทำงาน) ข้อความมาจากระบบแปล
+    fn report_failure(&mut self, key: &str, args: &[(&str, &str)], detail: &dyn std::fmt::Display) {
+        let message = logged(&self.i18n, key, args, detail);
+        self.pending_notices.push(message);
     }
 
     /// บันทึก markers ของไฟล์ปัจจุบันลง store + ไฟล์ (ไฟล์เดิมเสีย = ไม่เขียนทับ และแจ้ง error)
@@ -253,7 +250,7 @@ impl EditorView {
                 .set(key.clone(), self.markers.clone());
         }
         if let Err(error) = self.marker_file.save() {
-            self.report_error(error.to_string());
+            self.report_failure("notice.markers_save_failed", &[], &error);
         }
     }
 
@@ -272,7 +269,7 @@ impl EditorView {
     fn pick_theme(&mut self, name: String, cx: &mut Context<Self>) {
         self.settings.theme = name;
         if let Err(error) = self.settings.save() {
-            self.report_error(format!("บันทึก settings ไม่ได้: {error}"));
+            self.report_failure("notice.settings_save_failed", &[], &error);
         }
         let dark = self.settings.is_dark();
         themes::apply_named(cx, &self.settings.theme, dark);
@@ -297,12 +294,16 @@ impl EditorView {
     }
 
     /// อ่านไฟล์ตาราง แล้วเตรียมวิว คืน (วิว, ข้อความแจ้งที่ไม่ขัดการแสดง) หรือเหตุที่แสดงไม่ได้
+    ///
+    /// ข้อความที่ผู้ใช้เห็นมาจากระบบแปล; รายละเอียดเทคนิคลง log ผ่าน [`logged`]
     fn prepare_view(&mut self) -> Result<(ViewModel, Option<String>), String> {
+        let i18n = self.i18n.clone();
+        let fail = |key: &str, detail: &dyn std::fmt::Display| logged(&i18n, key, &[], detail);
         let (Some(root), Some(relative)) = (
             self.settings.workspace.root.clone(),
             self.settings.workspace.table.clone(),
         ) else {
-            return Err("ตั้ง workspace.root และ workspace.table ก่อน".to_owned());
+            return Err(i18n.t("table.not_configured").to_owned());
         };
         let relative_path = PathBuf::from(&relative);
         if relative_path.is_absolute()
@@ -310,14 +311,19 @@ impl EditorView {
                 .components()
                 .any(|component| component == std::path::Component::ParentDir)
         {
-            return Err("workspace.table ต้องเป็น path สัมพัทธ์ภายใน root".to_owned());
+            return Err(i18n.t("table.outside_root").to_owned());
         }
-        let root =
-            std::fs::canonicalize(root).map_err(|error| format!("หา workspace ไม่ได้: {error}"))?;
+        let root = std::fs::canonicalize(&root)
+            .map_err(|error| fail("table.root_missing", &format_args!("{}: {error}", root)))?;
         let path = match std::fs::canonicalize(root.join(&relative_path)) {
             Ok(path) if path.starts_with(&root) => path,
-            Ok(_) => return Err("workspace.table อยู่นอก workspace root".to_owned()),
-            Err(error) => return Err(format!("หาไฟล์ตารางไม่ได้: {error}")),
+            Ok(_) => return Err(i18n.t("table.outside_root").to_owned()),
+            Err(error) => {
+                return Err(fail(
+                    "table.file_missing",
+                    &format_args!("{}: {error}", relative_path.display()),
+                ))
+            }
         };
         let is_base = path
             .extension()
@@ -326,14 +332,22 @@ impl EditorView {
 
         if !is_base {
             let table = base_view::dataset::load_single(&path)
-                .map_err(|error| format!("อ่านตารางไม่ได้: {error}"))?;
+                .map_err(|error| fail("table.read_failed", &error))?;
             return Ok((self.view_model(ViewKind::Table, table, root), None));
         }
 
-        let source =
-            std::fs::read_to_string(&path).map_err(|error| format!("อ่าน .base ไม่ได้: {error}"))?;
-        let base = base_view::BaseFile::parse(&source)
-            .map_err(|error| format!(".base ไม่ถูกต้อง: {error}"))?;
+        let source = std::fs::read_to_string(&path).map_err(|error| {
+            fail(
+                "table.read_failed",
+                &format_args!("{}: {error}", path.display()),
+            )
+        })?;
+        let base = base_view::BaseFile::parse(&source).map_err(|error| {
+            fail(
+                "table.base_invalid",
+                &format_args!("{}: {error}", path.display()),
+            )
+        })?;
         self.view_names = base.views.iter().map(|view| view.name.clone()).collect();
         if self.view_index >= base.views.len() {
             self.view_index = 0;
@@ -341,26 +355,34 @@ impl EditorView {
         let view = base
             .views
             .get(self.view_index)
-            .ok_or_else(|| ".base ไม่มี view".to_owned())?;
-        let kind = ViewKind::parse(&view.kind).map_err(|error| error.to_string())?;
+            .ok_or_else(|| i18n.t("table.no_views").to_owned())?;
+        let kind = ViewKind::parse(&view.kind).map_err(|error| {
+            logged(
+                &i18n,
+                "table.view_unsupported",
+                &[("kind", &view.kind)],
+                &error,
+            )
+        })?;
 
         let files = base_view::dataset::collect_markdown(&root)
-            .map_err(|error| format!("อ่าน vault ไม่ได้: {error}"))?;
+            .map_err(|error| fail("table.vault_failed", &error))?;
         let mut table = base_view::dataset::load(&root, &files, &view.order)
-            .map_err(|error| format!("โหลด dataset ไม่ได้: {error}"))?;
+            .map_err(|error| fail("table.dataset_failed", &error))?;
 
         // สูตรก่อน filter เพราะ filter อ้าง `formula.*` ได้
         let mut notes = Vec::new();
         let report = base_view::formula::apply(&mut table, &base.formulas)
-            .map_err(|error| error.to_string())?;
-        if let Some(first) = report.cell_errors.first() {
-            notes.push(format!(
-                "สูตรคำนวณไม่ได้ {} ช่อง (เช่น `{}` ที่ {}: {})",
-                report.cell_errors.len(),
-                first.formula,
-                first.path,
-                first.message
-            ));
+            .map_err(|error| fail("table.formula_failed", &error))?;
+        if !report.cell_errors.is_empty() {
+            for error in &report.cell_errors {
+                eprintln!(
+                    "mylist: table.cell_errors: formula.{} @ {}: {}",
+                    error.formula, error.path, error.message
+                );
+            }
+            let count = report.cell_errors.len().to_string();
+            notes.push(i18n.format("table.cell_errors", &[("count", &count)]));
         }
         for filters in [base.filters.as_ref(), view.filters.as_ref()]
             .into_iter()
@@ -368,7 +390,7 @@ impl EditorView {
         {
             // filter ใช้ไม่ได้ = ไม่แสดงข้อมูล (การแสดงทั้งชุดทำให้ผู้ใช้เข้าใจผิด)
             base_view::filter::apply(&mut table, filters)
-                .map_err(|error| format!("filter ใช้ไม่ได้: {error}"))?;
+                .map_err(|error| fail("table.filter_failed", &error))?;
         }
         base_view::apply_sort(&mut table, &view.sort);
         base_view::apply_limit(&mut table, view.limit);
@@ -382,7 +404,8 @@ impl EditorView {
                     model.groups =
                         base_view::group_rows(&model.table, group_by, view.group_order.as_deref());
                 }
-                // summary ที่เสียแจ้งเป็นรายคอลัมน์ คอลัมน์อื่นยังแสดง
+                // summary ที่เสียแจ้งรวมครั้งเดียว (รายละเอียดราย column ลง log) คอลัมน์อื่นยังแสดง
+                let mut summary_failed = false;
                 for (column, summary) in
                     base_view::summary::compute(&model.table, &view.summaries, &base.summaries)
                 {
@@ -390,8 +413,14 @@ impl EditorView {
                         Ok(text) => {
                             model.summaries.insert(column, text);
                         }
-                        Err(error) => notes.push(error.to_string()),
+                        Err(error) => {
+                            eprintln!("mylist: table.summary_failed: {column}: {error}");
+                            summary_failed = true;
+                        }
                     }
+                }
+                if summary_failed {
+                    notes.push(i18n.t("table.summary_failed").to_owned());
                 }
                 model.lines = crate::table::table_lines(
                     model.table.rows.len(),
@@ -402,8 +431,8 @@ impl EditorView {
             ViewKind::Cards => model.card_image = layout::view_option(view, "image"),
             ViewKind::List => {}
             ViewKind::Kanban => {
-                model.groups =
-                    layout::kanban_columns(&model.table, view).map_err(|error| error.to_string())?
+                model.groups = layout::kanban_columns(&model.table, view)
+                    .map_err(|error| fail("table.kanban_failed", &error))?
             }
             ViewKind::Map => {
                 if let Some(root) = model.assets.as_ref().map(AssetIndex::root) {
@@ -453,7 +482,8 @@ impl EditorView {
     /// ติด/ถอดดาวไฟล์ที่เปิดอยู่ และบันทึกลง markers.json
     fn toggle_star(&mut self, cx: &mut Context<Self>) {
         if self.current_path.is_none() {
-            self.report_error(self.i18n.t("starred.needs_file").to_owned());
+            let message = self.i18n.t("starred.needs_file").to_owned();
+            self.pending_notices.push(message);
         } else {
             let starred = !self.markers.is_starred();
             self.markers.set_starred(starred);
@@ -574,7 +604,8 @@ impl EditorView {
         let document = match store.read(path) {
             Ok(document) => document,
             Err(error) => {
-                self.report_error(format!("เปิด {} ไม่ได้: {error}", path.display()));
+                let file = path.display().to_string();
+                self.report_failure("notice.open_failed", &[("file", &file)], &error);
                 cx.notify();
                 return;
             }
@@ -611,7 +642,16 @@ fn position_at(text: &str, byte: usize) -> Position {
 }
 
 impl Render for EditorView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // notification อยู่ใน Root ของหน้าต่าง ต้องส่งหลัง render รอบนี้จบ
+        if !self.pending_notices.is_empty() {
+            let notices = std::mem::take(&mut self.pending_notices);
+            window.defer(cx, move |window, cx| {
+                for notice in notices {
+                    window.push_notification(Notification::error(notice), cx);
+                }
+            });
+        }
         let (
             bg,
             fg,
@@ -751,10 +791,10 @@ impl Render for EditorView {
                 .rounded(px(metrics::RADIUS_SM))
                 .text_size(px(crate::metrics::FONT_UI))
                 .text_color(accent)
-                .child("Restart to load new themes")
+                .child(SharedString::from(self.i18n.t("theme.restart").to_owned()))
                 .on_click(cx.listener(|this, _ev, _window, cx| {
                     if let Err(problem) = themes::restart(cx) {
-                        this.report_error(problem);
+                        this.report_failure("notice.restart_failed", &[], &problem);
                         cx.notify();
                     }
                 }))
@@ -836,7 +876,7 @@ impl Render for EditorView {
                 None => div()
                     .text_color(muted_fg)
                     .text_size(px(crate::metrics::FONT_UI))
-                    .child("ไม่มีตาราง — ตั้ง workspace.table เป็น .base/.csv/.tsv")
+                    .child(SharedString::from(self.i18n.t("table.empty").to_owned()))
                     .into_any_element(),
             };
             // ตัวสลับวิว: หนึ่งปุ่มต่อหนึ่งวิวใน `.base` วิวที่เลือกใช้สี accent
@@ -947,103 +987,102 @@ impl Render for EditorView {
             editor_area = editor_area.child(popup);
         }
 
-        let header = div()
-            .h(px(48.))
-            .px(px(metrics::SPACE_MD))
-            .bg(bg)
-            .flex()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(metrics::SPACE_SM))
-                    .child(
-                        icons::in_app(icons::AppIcon::Document)
-                            .size(px(16.))
-                            .text_color(muted_fg),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(crate::metrics::FONT_UI))
-                            .child("Untitled"),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(metrics::SPACE_SM))
-                    .child(
-                        div()
-                            .id("search-toggle")
-                            .px(px(metrics::SPACE_SM))
-                            .py(px(metrics::SPACE_XS))
-                            .rounded(px(metrics::RADIUS_SM))
-                            .child(
-                                icons::in_app(icons::AppIcon::Search)
-                                    .size(px(16.))
-                                    .text_color(muted_fg),
-                            )
-                            .on_click(cx.listener(|this, _ev, _window, cx| {
-                                this.search_open = !this.search_open;
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        div()
-                            .id("theme-toggle")
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(metrics::SPACE_XS))
-                            .px(px(metrics::SPACE_SM))
-                            .py(px(metrics::SPACE_XS))
-                            .rounded(px(metrics::RADIUS_SM))
-                            .child(
-                                icons::in_app(icons::AppIcon::Theme)
-                                    .size(px(16.))
-                                    .text_color(muted_fg),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(crate::metrics::FONT_UI))
-                                    .text_color(muted_fg)
-                                    .child(current_theme),
-                            )
-                            .on_click(cx.listener(|this, _ev, _window, cx| {
-                                this.theme_open = !this.theme_open;
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        div()
-                            .id("star-toggle")
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(metrics::SPACE_XS))
-                            .px(px(metrics::SPACE_SM))
-                            .py(px(metrics::SPACE_XS))
-                            .rounded(px(metrics::RADIUS_SM))
-                            .child(star.size(px(18.)).text_color(star_color))
-                            .child(
-                                div()
-                                    .text_size(px(crate::metrics::FONT_UI))
-                                    .text_color(muted_fg)
-                                    .child(SharedString::from(
-                                        self.i18n.t("starred.star").to_owned(),
-                                    )),
-                            )
-                            .on_click(cx.listener(|this, _ev, _window, cx| {
-                                this.toggle_star(cx);
-                            })),
-                    ),
-            );
+        let header =
+            div()
+                .h(px(48.))
+                .px(px(metrics::SPACE_MD))
+                .bg(bg)
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(metrics::SPACE_SM))
+                        .child(
+                            icons::in_app(icons::AppIcon::Document)
+                                .size(px(16.))
+                                .text_color(muted_fg),
+                        )
+                        .child(div().text_size(px(crate::metrics::FONT_UI)).child(
+                            SharedString::from(self.i18n.t("editor.untitled").to_owned()),
+                        )),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(metrics::SPACE_SM))
+                        .child(
+                            div()
+                                .id("search-toggle")
+                                .px(px(metrics::SPACE_SM))
+                                .py(px(metrics::SPACE_XS))
+                                .rounded(px(metrics::RADIUS_SM))
+                                .child(
+                                    icons::in_app(icons::AppIcon::Search)
+                                        .size(px(16.))
+                                        .text_color(muted_fg),
+                                )
+                                .on_click(cx.listener(|this, _ev, _window, cx| {
+                                    this.search_open = !this.search_open;
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            div()
+                                .id("theme-toggle")
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(metrics::SPACE_XS))
+                                .px(px(metrics::SPACE_SM))
+                                .py(px(metrics::SPACE_XS))
+                                .rounded(px(metrics::RADIUS_SM))
+                                .child(
+                                    icons::in_app(icons::AppIcon::Theme)
+                                        .size(px(16.))
+                                        .text_color(muted_fg),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(crate::metrics::FONT_UI))
+                                        .text_color(muted_fg)
+                                        .child(current_theme),
+                                )
+                                .on_click(cx.listener(|this, _ev, _window, cx| {
+                                    this.theme_open = !this.theme_open;
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            div()
+                                .id("star-toggle")
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(metrics::SPACE_XS))
+                                .px(px(metrics::SPACE_SM))
+                                .py(px(metrics::SPACE_XS))
+                                .rounded(px(metrics::RADIUS_SM))
+                                .child(star.size(px(18.)).text_color(star_color))
+                                .child(
+                                    div()
+                                        .text_size(px(crate::metrics::FONT_UI))
+                                        .text_color(muted_fg)
+                                        .child(SharedString::from(
+                                            self.i18n.t("starred.star").to_owned(),
+                                        )),
+                                )
+                                .on_click(cx.listener(|this, _ev, _window, cx| {
+                                    this.toggle_star(cx);
+                                })),
+                        ),
+                );
 
         let mut main_col = div()
             .flex_1()
@@ -1052,21 +1091,6 @@ impl Render for EditorView {
             .flex()
             .flex_col()
             .child(header);
-        if let Some(error) = self.error.clone() {
-            main_col = main_col.child(
-                div()
-                    .mx(px(metrics::SPACE_MD))
-                    .mb(px(metrics::SPACE_SM))
-                    .p(px(metrics::SPACE_SM))
-                    .rounded(px(metrics::RADIUS_SM))
-                    .bg(popover)
-                    .border_1()
-                    .border_color(danger)
-                    .text_color(danger)
-                    .text_size(px(metrics::FONT_UI))
-                    .child(error),
-            );
-        }
         if self.search_open {
             main_col = main_col.child(search_panel);
         }
@@ -1248,7 +1272,11 @@ impl Render for EditorView {
                             .gap(px(metrics::SPACE_SM))
                             .pb(px(metrics::SPACE_MD))
                             .child(icons::app_mark().size(px(22.)).text_color(accent))
-                            .child(div().text_size(px(crate::metrics::FONT_UI)).child("Mylist")),
+                            .child(
+                                div()
+                                    .text_size(px(crate::metrics::FONT_UI))
+                                    .child(SharedString::from(self.i18n.t("app.name").to_owned())),
+                            ),
                     )
                     .child(nav_item(
                         "nav-search",
@@ -1385,6 +1413,12 @@ fn find_button(
         .child(label)
         .on_click(on_click)
         .into_any_element()
+}
+
+/// แปลข้อความแจ้งผู้ใช้ และเขียนรายละเอียดเทคนิคลง log (`key` บอกว่าแจ้งเรื่องอะไร)
+fn logged(i18n: &I18n, key: &str, args: &[(&str, &str)], detail: &dyn std::fmt::Display) -> String {
+    eprintln!("mylist: {key}: {detail}");
+    i18n.format(key, args)
 }
 
 #[cfg(test)]
