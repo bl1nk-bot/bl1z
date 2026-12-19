@@ -4,8 +4,6 @@
 # บน Linux ที่ไม่มี /dev/dri และไม่มี DISPLAY/WAYLAND_DISPLAY จะข้าม render probe อัตโนมัติ
 # probe exit 2 = renderer ใช้ไม่ได้ (ข้ามได้); exit code อื่นที่ไม่ใช่ 0 = fail
 set -euo pipefail
-# รันจาก root ของ repo เสมอ ไม่ว่าเรียกจากโฟลเดอร์ไหน (cargo และ path ใน script อ้างจาก root)
-cd "$(dirname "$0")/.."
 run_render=1
 if [ "$(uname -s)" = Linux ] && [ ! -e /dev/dri ] && [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
     run_render=0
@@ -17,6 +15,7 @@ for arg in "$@"; do
     esac
 done
 
+# รันจาก root ของ repo เสมอ ไม่ว่าเรียกจากโฟลเดอร์ไหน (cargo และ path ใน script อ้างจาก root)
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
