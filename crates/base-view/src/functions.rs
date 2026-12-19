@@ -37,18 +37,18 @@ fn parse_duration(text: &str) -> Option<jiff::Span> {
             .unwrap_or(body.len());
         let n: i64 = body[..digits].parse().ok()?;
         let n = if negative { -n } else { n };
-        let after = &body[digits..];
+        let after = body[digits..].trim_start();
         let unit_end = after
             .find(|c: char| !c.is_alphabetic())
             .unwrap_or(after.len());
         let slot = match &after[..unit_end] {
-            "y" | "year" | "years" => 0,
-            "M" | "month" | "months" => 1,
-            "w" | "week" | "weeks" => 2,
+            "y" | "yr" | "yrs" | "year" | "years" => 0,
+            "M" | "mo" | "mos" | "month" | "months" => 1,
+            "w" | "wk" | "wks" | "week" | "weeks" => 2,
             "d" | "day" | "days" => 3,
-            "h" | "hour" | "hours" => 4,
-            "m" | "minute" | "minutes" => 5,
-            "s" | "second" | "seconds" => 6,
+            "h" | "hr" | "hrs" | "hour" | "hours" => 4,
+            "m" | "min" | "mins" | "minute" | "minutes" => 5,
+            "s" | "sec" | "secs" | "second" | "seconds" => 6,
             "ms" | "millisecond" | "milliseconds" => 7,
             _ => return None,
         };
@@ -216,6 +216,27 @@ mod tests {
             let err = eval(&format!(r#"duration("{text}")"#)).unwrap_err();
             assert_eq!(err.kind, ErrorKind::FunctionError, "{text}");
         }
+    }
+
+    #[test]
+    fn space_between_number_and_unit_is_allowed() {
+        let want = |text: &str| eval(&format!(r#"duration("{text}")"#));
+        assert_eq!(want("2 hours"), want("2h"));
+        assert_eq!(want("1 M"), want("1M"));
+        assert_eq!(want("3 days 2 hours"), want("3d 2h"));
+        assert!(want("2 hours").is_ok());
+    }
+
+    #[test]
+    fn short_spellings_from_the_old_friendly_parser_still_work() {
+        let want = |text: &str| eval(&format!(r#"duration("{text}")"#));
+        assert_eq!(want("1 mo"), want("1 month"));
+        assert_eq!(want("2 min"), want("2 minutes"));
+        assert_eq!(want("3 sec"), want("3 seconds"));
+        assert_eq!(want("1 yr"), want("1 year"));
+        assert_eq!(want("1 wk"), want("1 week"));
+        assert_eq!(want("2 hr"), want("2 hours"));
+        assert!(want("1 mo").is_ok());
     }
 
     #[test]
