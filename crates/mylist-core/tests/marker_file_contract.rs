@@ -205,3 +205,57 @@ fn file_broken_after_open_is_never_overwritten() {
     assert!(error.to_string().contains("markers.json"), "{error}");
     assert_eq!(fs::read(&path).expect("read back"), broken);
 }
+
+// ไฟล์เสียตอนเปิด ผู้ใช้แก้ให้อ่านได้ (มี bookmark 3) แต่การเขียนครั้งแรกล้ม (ชื่อไฟล์ยาวจน
+// ไฟล์ชั่วคราวสร้างไม่ได้): การรวมกับไฟล์ต้องยังค้างอยู่ บันทึกครั้งถัดไปที่ตัวแก้ไขส่งชุดเดิม
+// (ไม่มี 3) ต้องยังรวม bookmark 3 เข้ามา ไม่ใช่ทิ้งไป
+#[test]
+fn recovery_stays_pending_until_a_write_succeeds() {
+    let dir = unique_dir("recover-fail");
+    // ชื่อ 250 ตัวอ่านได้ แต่ชื่อไฟล์ชั่วคราว (ยาวกว่า 255) สร้างไม่ได้ = เขียนล้มแม้เป็น root
+    let path = dir.join(&format!("{}.json", "m".repeat(245)));
+    fs::write(&path, b"{ broken").expect("write broken file");
+    let mut file = MarkerFile::open(&path);
+    fs::write(
+        &path,
+        r#"{"files":{"a.md":{"bookmarks":[3],"breakpoints":[]}}}"#,
+    )
+    .expect("user fixes the file");
+
+    let mut open = Markers::default();
+    open.toggle(MarkerKind::Bookmark, 9);
+    file.save_markers("a.md", open.clone())
+        .expect_err("the write must fail");
+    assert!(file.load_error().is_some(), "recovery still pending");
+    file.save_markers("a.md", open)
+        .expect_err("the write still fails");
+    let held = file.store().get("a.md").cloned().expect("a.md held");
+    assert_eq!(held.lines(MarkerKind::Bookmark), vec![3, 9]);
+}
+
+// ไฟล์เปิดได้ปกติ (bookmark 3) ผู้ใช้เอา 3 ออกตอนไฟล์เสียชั่วคราว แล้วไฟล์กลับมาเหมือนเดิม:
+// การบันทึกครั้งถัดไปต้องเก็บการเอาออกไว้ ไม่ดึง 3 กลับมาจากไฟล์
+#[test]
+fn removal_made_while_file_was_broken_is_kept() {
+    let dir = unique_dir("broken-removal");
+    let path = dir.join("markers.json");
+    let original = r#"{"files":{"a.md":{"bookmarks":[3],"breakpoints":[]}}}"#;
+    fs::write(&path, original).expect("write valid file");
+    let mut file = MarkerFile::open(&path);
+    let mut open = file.store().get("a.md").cloned().expect("a.md");
+    open.toggle(MarkerKind::Bookmark, 3);
+
+    fs::write(&path, b"{ broken for a moment").expect("file breaks");
+    file.save_markers("a.md", open.clone())
+        .expect_err("broken file is not overwritten");
+    fs::write(&path, original).expect("file comes back");
+    file.save_markers("a.md", open)
+        .expect("save after it came back");
+
+    let saved = MarkerFile::open(&path)
+        .store()
+        .get("a.md")
+        .cloned()
+        .unwrap_or_default();
+    assert!(saved.lines(MarkerKind::Bookmark).is_empty(), "{saved:?}");
+}

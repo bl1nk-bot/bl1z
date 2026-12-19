@@ -3,6 +3,7 @@
 //! crate นี้ไม่มี UI, windowing, renderer หรือ ownership ของ asset โดยตั้งใจ
 //! แต่ละโมดูลโดเมนจะถูกเพิ่มทีละเฟสพร้อม contract test
 
+pub mod atomic_file;
 pub mod complete;
 mod document_store;
 pub mod i18n;

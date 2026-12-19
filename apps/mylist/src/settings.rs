@@ -145,7 +145,8 @@ impl Settings {
             std::fs::create_dir_all(parent)?;
         }
         let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        std::fs::write(path, text)
+        // atomic: ปิดแอปหรือไฟดับกลางการเขียนต้องไม่ทิ้ง settings.json ครึ่งไฟล์ (issue 89)
+        mylist_core::atomic_file::replace(&path, text.as_bytes())
     }
 
     pub fn is_dark(&self) -> bool {
