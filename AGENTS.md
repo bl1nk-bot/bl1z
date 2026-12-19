@@ -13,7 +13,7 @@
 - core crates ห้ามมี GPUI / window / renderer; GUI อยู่ที่ `apps/mylist` และปิดหลัง feature `desktop`
 - search เป็น Query capability ตาม ADR-0001 ไม่ใช่ semantics แยก
 - local-first: แอปห้ามพึ่ง cloud service (เช่น mgrep); ใช้ capability ใน repo
-- ธีมใช้ชื่อคีย์และไฟล์ตามรูปแบบ Zed (schema v0.2.0) เพื่อให้ผู้ใช้ Zed ใช้ธีมของตนได้เลย (VSCode ยังไม่รองรับ); ตัวแปลงอยู่ที่ `mylist-core::zed_theme`
+- ธีมใช้ชื่อคีย์และไฟล์ตามรูปแบบ Zed (schema v0.2.0) เพื่อให้ผู้ใช้ Zed ใช้ธีมของตนได้เลย (VSCode ยังไม่รองรับ)
 - ปลั๊กอินมี 2 ชั้น core กับ external ตามนิยามใน `GLOSSARY.md`
 - **import เป็น core เท่านั้น** ห้ามเปิดให้ปลั๊กอินภายนอกทำ import (ตัวเดียวพังคือแอปตาย และเป็นทางเดียวที่ดึงลูกค้ามา); ยังไม่เริ่มเขียน importer จนกว่าเจ้าของสั่ง
 - วิว (บอร์ด ปฏิทิน แกลเลอรี) เป็นสินค้าของเรา ปลั๊กอินภายนอกไม่วาดวิว ปรับได้แค่ไฟล์ตั้งค่าวิว

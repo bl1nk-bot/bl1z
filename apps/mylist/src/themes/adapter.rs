@@ -1,7 +1,7 @@
 //! จับคู่คีย์ธีม Zed (schema v0.2.0) เป็นคีย์ภายในของไลบรารี UI (ThemeSet)
 //!
 //! ไฟล์ธีมของแอปเป็นรูปแบบ Zed ล้วน ๆ ที่นี่เป็นแค่ขั้นอ่านก่อนส่งให้ไลบรารี (ธีม VSCode ยังไม่รองรับ)
-//! ฟังก์ชันที่นี่เป็น JSON → JSON ล้วน ไม่แตะ GPUI (ตามกติกา core crate)
+//! ผลลัพธ์มีรูปร่างตามที่ไลบรารี UI ต้องการ จึงอยู่ฝั่งแอป ไม่ใช่ core
 //! สีที่ Zed ไม่มีให้ จะถูกข้าม — ไลบรารี UI คำนวณค่าตั้งต้นให้เอง
 
 use serde_json::{json, Map, Value};
@@ -97,7 +97,7 @@ const HIGHLIGHT_KEYS: &[&str] = &[
 ];
 
 /// ไฟล์นี้เป็นธีมของ Zed ไหม (มี `style` + `appearance` ในธีมแรก)
-pub fn is_zed(v: &Value) -> bool {
+pub fn is_theme_file(v: &Value) -> bool {
     v.get("themes")
         .and_then(Value::as_array)
         .and_then(|t| t.first())
@@ -105,7 +105,7 @@ pub fn is_zed(v: &Value) -> bool {
 }
 
 /// แปลงทั้งไฟล์ (หลายธีมในไฟล์เดียว) เป็นรูปแบบ ThemeSet ของแอป
-pub fn convert(zed: &Value) -> Value {
+pub fn to_theme_set(zed: &Value) -> Value {
     let themes: Vec<Value> = zed
         .get("themes")
         .and_then(Value::as_array)
@@ -180,13 +180,13 @@ mod tests {
 
     #[test]
     fn detects_zed_but_not_native() {
-        assert!(is_zed(&sample()));
-        assert!(!is_zed(&json!({"themes": [{"name": "x", "mode": "dark", "colors": {}}]})));
+        assert!(is_theme_file(&sample()));
+        assert!(!is_theme_file(&json!({"themes": [{"name": "x", "mode": "dark", "colors": {}}]})));
     }
 
     #[test]
     fn maps_colors_and_falls_back_to_background() {
-        let out = convert(&sample());
+        let out = to_theme_set(&sample());
         let colors = &out["themes"][0]["colors"];
         assert_eq!(colors["background"], "#111111ff");
         assert_eq!(colors["foreground"], "#eeeeeeff");
@@ -206,7 +206,7 @@ mod tests {
         style["terminal.ansi.bright_red"] = json!("#ff5555ff");
         style["text.accent"] = json!("#00ff00ff");
         style["link_text.hover"] = json!("#0000ffff");
-        let colors = &convert(&z)["themes"][0]["colors"];
+        let colors = &to_theme_set(&z)["themes"][0]["colors"];
         assert_eq!(colors["background"], "#333333ff");
         assert_eq!(colors["base.red.light"], "#ff5555ff");
         assert_eq!(colors["primary.background"], "#00ff00ff");
@@ -217,12 +217,12 @@ mod tests {
     fn primary_falls_back_to_first_accent() {
         let mut z = sample();
         z["themes"][0]["style"]["accents"] = json!(["#00ff00ff", "#0000ffff"]);
-        assert_eq!(convert(&z)["themes"][0]["colors"]["primary.background"], "#00ff00ff");
+        assert_eq!(to_theme_set(&z)["themes"][0]["colors"]["primary.background"], "#00ff00ff");
     }
 
     #[test]
     fn passes_syntax_through_and_skips_missing() {
-        let out = convert(&sample());
+        let out = to_theme_set(&sample());
         assert_eq!(out["themes"][0]["highlight"]["syntax"]["comment"]["color"], "#888888ff");
         assert!(out["themes"][0]["colors"].get("title_bar.background").is_none());
     }

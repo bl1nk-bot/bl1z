@@ -21,7 +21,7 @@ mod settings;
 #[cfg(feature = "desktop")]
 mod table;
 #[cfg(feature = "desktop")]
-mod theme;
+mod metrics;
 #[cfg(feature = "desktop")]
 mod themes;
 
