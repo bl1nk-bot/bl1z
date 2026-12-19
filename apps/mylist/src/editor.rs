@@ -46,7 +46,8 @@ pub struct EditorView {
     search_results: Vec<SearchRow>,
     table_open: bool,
     table: Option<base_view::Table>,
-    /// กลุ่มตาม `groupBy` ของ view (ว่าง = ไม่จัดกลุ่ม)
+    /// กลุ่มตาม `groupBy` ของ view: `None` = ไม่มี groupBy (แสดงทุกแถวตรง ๆ);
+    /// `Some` = แสดงตามกลุ่ม โดย `Some` ที่ว่างคือ groupOrder ซ่อนทุกกลุ่ม (ไม่มีแถว)
     table_groups: Option<Vec<base_view::RowGroup>>,
     /// summary ท้ายคอลัมน์ตาม `summaries` ของ view
     table_summaries: std::collections::BTreeMap<String, String>,
