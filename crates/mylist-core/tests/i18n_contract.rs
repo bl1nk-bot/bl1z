@@ -101,12 +101,36 @@ fn format_fills_named_placeholders() {
     );
 }
 
-/// ชื่อช่องแทนค่า `{...}` ในข้อความ
+// ค่าที่เติมลงไปแล้วต้องคงตามที่ส่งมา แม้ค่านั้นหน้าตาเหมือนช่องแทนค่าของอาร์กิวเมนต์ตัวหลัง
+#[test]
+fn format_keeps_inserted_values_as_typed() {
+    let mut i18n = I18n::new("en");
+    i18n.add_catalog("en", "moved: \"Move {a} to {b}\"\n")
+        .expect("valid yaml");
+    assert_eq!(
+        i18n.format("moved", &[("a", "{b}"), ("b", "x")]),
+        "Move {b} to x"
+    );
+}
+
+// ข้อความที่มี `{` ไม่มีวงเล็บปิด ต้องถูกจับได้ ไม่ใช่หายไปจากรายการช่องแทนค่า
+#[test]
+fn unclosed_placeholder_is_caught() {
+    assert_eq!(
+        placeholders("Open {file"),
+        vec!["unclosed {file".to_string()]
+    );
+}
+
+/// ชื่อช่องแทนค่า `{...}` ในข้อความ; `{` ที่ไม่มีวงเล็บปิดคืนเป็น `unclosed {...}` ให้เทสต์เห็น
 fn placeholders(text: &str) -> Vec<String> {
     let mut names: Vec<String> = text
         .split('{')
         .skip(1)
-        .filter_map(|part| part.split_once('}').map(|(name, _)| name.to_owned()))
+        .map(|part| match part.split_once('}') {
+            Some((name, _)) => name.to_owned(),
+            None => format!("unclosed {{{part}"),
+        })
         .collect();
     names.sort();
     names
@@ -120,10 +144,11 @@ fn english_and_thai_catalogs_have_the_same_keys_and_placeholders() {
     let th = I18n::with_builtin("th");
     assert_eq!(en.keys("en"), th.keys("th"));
     for key in en.keys("en") {
-        assert_eq!(
-            placeholders(en.t(&key)),
-            placeholders(th.t(&key)),
-            "placeholders of {key}"
+        let names = placeholders(en.t(&key));
+        assert!(
+            !names.iter().any(|name| name.starts_with("unclosed ")),
+            "{key} has an unclosed placeholder: {names:?}"
         );
+        assert_eq!(names, placeholders(th.t(&key)), "placeholders of {key}");
     }
 }

@@ -7,6 +7,7 @@ pub mod atomic_file;
 pub mod complete;
 mod document_store;
 pub mod i18n;
+pub mod log;
 pub mod markers;
 mod migration;
 pub mod search;

@@ -96,7 +96,7 @@ impl EditorView {
         let marker_file = MarkerFile::open(marker_store_path());
         // ไฟล์ markers เสียตอนเปิด: ลง log เท่านั้น ผู้ใช้เห็นเมื่อการบันทึกครั้งถัดไปไม่สำเร็จ
         if let Some(error) = marker_file.load_error() {
-            eprintln!("mylist: {error}");
+            mylist_core::log::write(error);
         }
         let sub = cx.subscribe(&editor, |this, _input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
@@ -381,10 +381,10 @@ impl EditorView {
             .map_err(|error| fail("table.formula_failed", &error))?;
         if !report.cell_errors.is_empty() {
             for error in &report.cell_errors {
-                eprintln!(
-                    "mylist: table.cell_errors: formula.{} @ {}: {}",
+                mylist_core::log::write(&format!(
+                    "table.cell_errors: formula.{} @ {}: {}",
                     error.formula, error.path, error.message
-                );
+                ));
             }
             let count = report.cell_errors.len().to_string();
             notes.push(i18n.format("table.cell_errors", &[("count", &count)]));
@@ -419,7 +419,9 @@ impl EditorView {
                             model.summaries.insert(column, text);
                         }
                         Err(error) => {
-                            eprintln!("mylist: table.summary_failed: {column}: {error}");
+                            mylist_core::log::write(&format!(
+                                "table.summary_failed: {column}: {error}"
+                            ));
                             summary_failed = true;
                         }
                     }
@@ -1408,7 +1410,7 @@ fn find_button(
 
 /// แปลข้อความแจ้งผู้ใช้ และเขียนรายละเอียดเทคนิคลง log (`key` บอกว่าแจ้งเรื่องอะไร)
 fn logged(i18n: &I18n, key: &str, args: &[(&str, &str)], detail: &dyn std::fmt::Display) -> String {
-    eprintln!("mylist: {key}: {detail}");
+    mylist_core::log::write(&format!("{key}: {detail}"));
     i18n.format(key, args)
 }
 

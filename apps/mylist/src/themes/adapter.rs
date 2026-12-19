@@ -231,7 +231,19 @@ pub fn to_theme_set(zed: &Value) -> (Value, Vec<String>) {
         .and_then(Value::as_array)
         .map(|list| {
             list.iter()
-                .map(|theme| convert_theme(theme, &mut problems))
+                .enumerate()
+                .filter_map(|(index, theme)| {
+                    // รายการที่ไม่ใช่ธีม (ไม่ใช่ object ที่มี `style`) ข้ามและรายงาน
+                    // ไม่ปล่อยให้กลายเป็นธีม "Untitled" ในตัวเลือกธีม
+                    if theme.get("style").and_then(Value::as_object).is_none() {
+                        problems.push(format!(
+                            "รายการธีมลำดับที่ {} ในไฟล์ไม่ใช่ธีม (ไม่มี `style`) จึงข้าม",
+                            index + 1
+                        ));
+                        return None;
+                    }
+                    Some(convert_theme(theme, &mut problems))
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -261,42 +273,42 @@ fn convert_theme(theme: &Value, problems: &mut Vec<String>) -> Value {
         .to_owned();
     let mut report = |what: String| problems.push(format!("ธีม `{name}`: {what} ใช้ค่าธีมเริ่มต้นแทน"));
 
-    // คีย์ Zed ที่มีค่าแต่ไม่ใช่สี รายงานครั้งเดียวต่อคีย์
+    // คีย์ Zed ที่มีค่าแต่ไม่ใช่สี รายงานครั้งเดียวต่อคีย์ (ทุกที่ที่อ่านสีใช้ตัวนี้)
     let mut bad = std::collections::BTreeSet::new();
+    let mut color_at = |label: &str, value: Option<&Value>| match value {
+        Some(Value::String(color)) if is_color(color) => Some(color.clone()),
+        Some(Value::Null) | None => None,
+        Some(other) => {
+            bad.insert(format!("`{label}` = {other}"));
+            None
+        }
+    };
     let mut colors = Map::new();
     for (target, sources) in COLOR_MAP {
-        let found = sources.iter().find_map(|key| match style.get(*key) {
-            Some(Value::String(color)) if is_color(color) => Some(color.clone()),
-            Some(Value::Null) | None => None,
-            Some(other) => {
-                bad.insert(format!("`{key}` = {other}"));
-                None
-            }
-        });
-        if let Some(color) = found {
+        if let Some(color) = sources
+            .iter()
+            .find_map(|key| color_at(key, style.get(*key)))
+        {
             colors.insert((*target).into(), json!(color));
         }
     }
-    for entry in bad {
-        report(format!("คีย์ {entry} ไม่ใช่สี"));
-    }
     // Zed ไม่มีคีย์ accent เดี่ยว มีแต่ `accents` (อาร์เรย์) — ใช้สีแรกเป็น primary ถ้ายังไม่มี
     if !colors.contains_key("primary.background") {
-        if let Some(color) = style
-            .get("accents")
-            .and_then(|a| a.get(0))
-            .and_then(Value::as_str)
-        {
+        let first = style.get("accents").and_then(|a| a.get(0));
+        if let Some(color) = color_at("accents[0]", first) {
             colors.insert("primary.background".into(), json!(color));
         }
     }
     // เคอร์เซอร์/สีเลือกข้อความ มาจากผู้เล่นคนแรก
     if let Some(player) = style.get("players").and_then(|p| p.get(0)) {
         for (target, field) in [("caret", "cursor"), ("selection.background", "selection")] {
-            if let Some(color) = player.get(field).and_then(Value::as_str) {
+            if let Some(color) = color_at(&format!("players[0].{field}"), player.get(field)) {
                 colors.insert(target.into(), json!(color));
             }
         }
+    }
+    for entry in bad {
+        report(format!("คีย์ {entry} ไม่ใช่สี"));
     }
 
     // highlight: เก็บเฉพาะค่าที่ไลบรารีอ่านได้ ทีละคีย์ (syntax ทีละรายการ)
@@ -307,7 +319,11 @@ fn convert_theme(theme: &Value, problems: &mut Vec<String>) -> Value {
         };
         if *key == "syntax" {
             let mut syntax = Map::new();
-            for (scope, entry) in value.as_object().into_iter().flatten() {
+            let Some(entries) = value.as_object() else {
+                report(format!("คีย์ `syntax` = {value} ไม่ใช่ object อ่านไม่ได้"));
+                continue;
+            };
+            for (scope, entry) in entries {
                 let candidate = json!({ "syntax": { scope: entry } });
                 if highlight_parses(&candidate) {
                     syntax.insert(scope.clone(), entry.clone());
@@ -383,6 +399,57 @@ mod tests {
                 }
             }]
         })
+    }
+
+    // ไฟล์ที่รายการธีมตัวที่สองไม่ใช่ธีม (เป็นข้อความเฉย ๆ) ต้องได้ธีมเดียว
+    // และรายงานบอกว่ารายการลำดับที่ 2 ไม่ใช่ธีม ไม่ใช่กลายเป็นธีม "Untitled" ให้เลือก
+    #[test]
+    fn entry_that_is_not_a_theme_is_skipped_and_reported() {
+        let mut zed = sample();
+        zed["themes"]
+            .as_array_mut()
+            .expect("themes")
+            .push(json!("oops"));
+        let (out, problems) = to_theme_set(&zed);
+        assert_eq!(out["themes"].as_array().expect("themes").len(), 1);
+        assert!(
+            problems.iter().any(|p| p.contains("ลำดับที่ 2")),
+            "{problems:?}"
+        );
+    }
+
+    // สีใน `accents` และ `players` ที่ไม่ใช่สีต้องถูกรายงานและไม่ถูกใช้ เหมือนคีย์สีอื่น
+    #[test]
+    fn accents_and_players_that_are_not_colors_are_reported() {
+        let mut zed = sample();
+        let style = &mut zed["themes"][0]["style"];
+        style["accents"] = json!(["not-a-color"]);
+        style["players"] = json!([{"cursor": "nope", "selection": "#ff000033"}]);
+        let (out, problems) = to_theme_set(&zed);
+        let colors = &out["themes"][0]["colors"];
+        assert!(colors.get("primary.background").is_none(), "{colors}");
+        assert!(colors.get("caret").is_none(), "{colors}");
+        assert_eq!(colors["selection.background"], "#ff000033");
+        assert!(
+            problems.iter().any(|p| p.contains("accents")),
+            "{problems:?}"
+        );
+        assert!(
+            problems.iter().any(|p| p.contains("players")),
+            "{problems:?}"
+        );
+    }
+
+    // `syntax` ที่ไม่ใช่ object ต้องถูกรายงาน ไม่ใช่กลายเป็น object ว่างเงียบ ๆ
+    #[test]
+    fn syntax_that_is_not_an_object_is_reported() {
+        let mut zed = sample();
+        zed["themes"][0]["style"]["syntax"] = json!("bad");
+        let (_, problems) = to_theme_set(&zed);
+        assert!(
+            problems.iter().any(|p| p.contains("syntax")),
+            "{problems:?}"
+        );
     }
 
     #[test]

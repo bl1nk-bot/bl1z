@@ -113,10 +113,27 @@ impl I18n {
     /// assert_eq!(i18n.format("hello", &[("name", "Ann")]), "Hi Ann");
     /// ```
     pub fn format(&self, key: &str, args: &[(&str, &str)]) -> String {
-        args.iter()
-            .fold(self.t(key).to_owned(), |text, (name, value)| {
-                text.replace(&format!("{{{name}}}"), value)
-            })
+        // อ่านข้อความแปลรอบเดียวจากซ้ายไปขวา ค่าที่เติมแล้วไม่ถูกอ่านซ้ำ
+        // (ค่าที่หน้าตาเหมือน `{ชื่อ}` จึงคงตามที่ส่งมา)
+        let mut out = String::new();
+        let mut rest = self.t(key);
+        while let Some(open) = rest.find('{') {
+            out.push_str(&rest[..open]);
+            let after = &rest[open + 1..];
+            let Some(close) = after.find('}') else {
+                rest = &rest[open..];
+                break;
+            };
+            let name = &after[..close];
+            match args.iter().find(|(wanted, _)| *wanted == name) {
+                Some((_, value)) => out.push_str(value),
+                None => out.push_str(&rest[open..open + close + 2]),
+            }
+            rest = &after[close + 1..];
+        }
+        // ส่วนที่เหลือ รวม `{` ที่ไม่มีวงเล็บปิด คงไว้ตามเดิม
+        out.push_str(rest);
+        out
     }
 
     /// key ทั้งหมดของ `locale` (เรียงแล้ว) ใช้ตรวจว่าทุกภาษามีข้อความครบ

@@ -26,11 +26,11 @@ struct ThemeAssets;
 pub fn init(cx: &mut App, settings: &Settings) {
     // สร้างโฟลเดอร์ให้ผู้ใช้วางไฟล์ธีมได้เลย
     if let Err(problem) = ensure_themes_dir(&themes_dir()) {
-        eprintln!("mylist: {problem}");
+        mylist_core::log::write(&problem);
     }
     LOADED.with(|cell| {
         for problem in &cell.get_or_init(load).problems {
-            eprintln!("mylist: {problem}");
+            mylist_core::log::write(problem);
         }
     });
     apply_named(cx, &settings.theme, settings.is_dark());

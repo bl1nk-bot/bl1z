@@ -88,11 +88,11 @@ pub fn replace_with(
     // rename สำเร็จ = ไฟล์ใหม่อยู่ที่ปลายทางแล้ว; sync โฟลเดอร์เป็นแค่ความทนไฟดับ
     // ล้มตรงนี้ไม่ใช่ "บันทึกไม่สำเร็จ" จึงบันทึกลง log แทนคืน error
     if let Err(error) = sync_directory(&parent) {
-        eprintln!(
+        crate::log::write(&format!(
             "atomic_file: sync โฟลเดอร์ {} ไม่สำเร็จหลังบันทึก {}: {error}",
             parent.display(),
             target.display()
-        );
+        ));
     }
     Ok(())
 }
