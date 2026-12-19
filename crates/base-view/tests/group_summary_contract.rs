@@ -322,8 +322,7 @@ fn numeric_group_order_keeps_every_group_with_that_value() {
 #[test]
 fn custom_summaries_stop_at_the_total_time_limit() {
     let table = table();
-    let heavy = "range(3000).range_to_array().map(x => range(3000).range_to_array().sum()).sum()";
-    let custom = BTreeMap::from([("Heavy".to_string(), heavy.to_string())]);
+    let custom = BTreeMap::from([("Heavy".to_string(), HEAVY.to_string())]);
     let view: BTreeMap<String, String> = (0..40)
         .map(|n| (format!("c{n:02}"), "Heavy".to_string()))
         .collect();
@@ -435,4 +434,26 @@ fn large_integer_groups_stay_distinct() {
         keys(&group_rows(&table, &by, Some(&order))),
         vec!["9007199254740993"]
     );
+}
+
+// งบเวลาหมดแล้ว: summary built-in (เช่น Sum) ต้องได้ error หมดเวลาเหมือน summary ที่นิยามเอง
+// ไม่ใช่ไล่ทุกแถวต่อไป (ไฟล์ .base ใส่ summary ได้ไม่จำกัดจำนวน)
+#[test]
+fn builtin_summaries_respect_the_spent_budget() {
+    let budget = base_view::formula::TableBudget::new(std::time::Duration::ZERO);
+    let view = BTreeMap::from([("price".to_string(), "Sum".to_string())]);
+    let out = summary::compute(&table(), &view, &BTreeMap::new(), &BTreeMap::new(), &budget);
+    assert!(
+        matches!(&out["price"], Err(summary::SummaryError::Timeout { name, .. }) if name == "Sum"),
+        "{out:?}"
+    );
+}
+
+// งบเวลาไม่จำกัด (Duration::MAX) ต้องสร้างได้โดยไม่ล้ม และคำนวณได้ตามปกติ
+#[test]
+fn unlimited_budget_does_not_panic() {
+    let budget = base_view::formula::TableBudget::new(std::time::Duration::MAX);
+    let view = BTreeMap::from([("price".to_string(), "Sum".to_string())]);
+    let out = summary::compute(&table(), &view, &BTreeMap::new(), &BTreeMap::new(), &budget);
+    assert_eq!(out["price"], Ok("20".to_string()));
 }

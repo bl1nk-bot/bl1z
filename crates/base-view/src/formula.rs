@@ -19,7 +19,8 @@ pub const TABLE_EVAL_LIMIT: Duration = Duration::from_secs(2);
 /// [`apply`] และ [`crate::summary::compute`] ใช้ร่วมกัน
 #[derive(Debug, Clone, Copy)]
 pub struct TableBudget {
-    deadline: Instant,
+    /// None = ไม่มีวันหมด (limit ไกลเกินกว่าที่นาฬิกาเครื่องนับถึง เช่น Duration::MAX)
+    deadline: Option<Instant>,
     limit: Duration,
 }
 
@@ -43,7 +44,7 @@ impl TableBudget {
     /// ```
     pub fn new(limit: Duration) -> Self {
         Self {
-            deadline: Instant::now() + limit,
+            deadline: Instant::now().checked_add(limit),
             limit,
         }
     }
@@ -67,7 +68,10 @@ impl TableBudget {
 
     /// เวลาที่ยังเหลือ (ศูนย์เมื่อหมดแล้ว) ใช้เป็นเพดานของการประเมินครั้งถัดไป
     pub(crate) fn remaining(&self) -> Duration {
-        self.deadline.saturating_duration_since(Instant::now())
+        match self.deadline {
+            Some(deadline) => deadline.saturating_duration_since(Instant::now()),
+            None => Duration::MAX,
+        }
     }
 
     /// ใช้เวลาหมดงบแล้วหรือยัง
