@@ -292,6 +292,43 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    // สูตรที่คำนวณไม่ได้แค่บางแถว: แถวนั้นได้ช่องว่าง และมีรายการใน cell_errors
+    #[test]
+    fn formula_failing_on_one_row_is_reported_per_cell() {
+        let root = unique_temp_dir();
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("a.md"), "---\nwhen: 2024-01-15\n---\n").unwrap();
+        fs::write(root.join("b.md"), "---\nwhen: nope\n---\n").unwrap();
+        let base = base_view::BaseFile::parse(
+            "formulas:\n  y: year(when)\nviews:\n  - type: table\n    name: T\n    order: [file.name, formula.y]\n    sort:\n      - property: file.name\n        direction: ASC\n",
+        )
+        .unwrap();
+        let files = [PathBuf::from("a.md"), PathBuf::from("b.md")];
+        let plan = resolve_view(&base, "T", &Vault::new(&root), &files).unwrap();
+        assert_eq!(plan.rows[0].cells["formula.y"], "2024");
+        assert_eq!(plan.rows[1].cells["formula.y"], "");
+        assert_eq!(plan.cell_errors.len(), 1);
+        assert_eq!(plan.cell_errors[0].formula, "y");
+        assert_eq!(plan.cell_errors[0].path, "b.md");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    // สูตรที่ syntax ผิดทั้งสูตร = ThumbnailError::Formula ไม่ใช่ตารางที่ช่องว่างเงียบ ๆ
+    #[test]
+    fn formula_syntax_error_fails_the_view() {
+        let root = unique_temp_dir();
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("a.md"), "---\nprice: 10\n---\n").unwrap();
+        let base = base_view::BaseFile::parse(
+            "formulas:\n  broken: price *\nviews:\n  - type: table\n    name: T\n",
+        )
+        .unwrap();
+        let error =
+            resolve_view(&base, "T", &Vault::new(&root), &[PathBuf::from("a.md")]).unwrap_err();
+        assert!(matches!(error, ThumbnailError::Formula(_)), "{error}");
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn rejects_non_table_views() {
         let base = base_view::BaseFile::parse(

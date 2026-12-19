@@ -50,3 +50,37 @@ fn contains_checks_array_elements_and_null_is_false() {
         Value::Bool(false)
     );
 }
+
+// method บนตัวเลขทศนิยมที่ไม่มีวงเล็บ: `2.5.abs()` ต้องเท่ากับ `abs(2.5)`
+// และทศนิยมธรรมดากับ `(2.5).abs()` ยังทำงานเหมือนเดิม
+#[test]
+fn method_call_on_decimal_literal() {
+    assert_eq!(eval("2.5.abs()"), Value::Number(2.5));
+    assert_eq!(eval("(2.5).abs()"), Value::Number(2.5));
+    assert_eq!(eval("2.5 + 1"), Value::Number(3.5));
+}
+
+// span ของ method call ต้องครอบทั้ง `receiver.f(...)` จนถึงวงเล็บปิด
+// เพื่อให้ error ของ arity หรือชื่อฟังก์ชันชี้ทั้งนิพจน์
+#[test]
+fn method_call_span_covers_closing_paren() {
+    let src = r#"name.contains("x")"#;
+    let tokens = tokenize(src).unwrap();
+    let close = tokens
+        .iter()
+        .rev()
+        .find(|token| token.lexeme == ")")
+        .expect("closing paren token");
+    let ast = parse(&tokens).unwrap();
+    assert_eq!(ast.meta.span.start, tokens[0].span.start);
+    assert_eq!(ast.meta.span.end, close.span.end);
+}
+
+// range ใหญ่เกินขีดต้องคืน error ไม่จองหน่วยความจำจนแอปตาย
+#[test]
+fn huge_range_to_array_is_an_error() {
+    let mut registry = FunctionRegistry::new();
+    builtins::register_all(&mut registry);
+    let ast = parse(&tokenize("range_to_array(range(0, 1000000000))").unwrap()).unwrap();
+    assert!(evaluate(&ast, &Context::new(), &registry).is_err());
+}

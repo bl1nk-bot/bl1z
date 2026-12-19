@@ -5,19 +5,35 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-fn unique_dir(name: &str) -> PathBuf {
+/// โฟลเดอร์ชั่วคราวที่ลบตัวเองเมื่อจบเทสต์ (ไม่ทิ้งขยะไว้ใน temp)
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn join(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn unique_dir(name: &str) -> TempDir {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("clock")
         .as_nanos();
     let dir = std::env::temp_dir().join(format!("mylist-marker-{name}-{nanos}"));
     fs::create_dir_all(&dir).expect("create temp dir");
-    dir
+    TempDir(dir)
 }
 
 #[test]
 fn missing_file_opens_empty_and_saves() {
-    let path = unique_dir("missing").join("markers.json");
+    let dir = unique_dir("missing");
+    let path = dir.join("markers.json");
     let mut file = MarkerFile::open(&path);
     assert!(file.load_error().is_none());
     assert!(file.store().get("a.md").is_none());
@@ -35,7 +51,8 @@ fn missing_file_opens_empty_and_saves() {
 
 #[test]
 fn broken_file_reports_error_and_is_never_overwritten() {
-    let path = unique_dir("broken").join("markers.json");
+    let dir = unique_dir("broken");
+    let path = dir.join("markers.json");
     let original = b"{ \"files\": { \"a.md\": { broken";
     fs::write(&path, original).expect("write broken file");
 
@@ -53,7 +70,8 @@ fn broken_file_reports_error_and_is_never_overwritten() {
 
 #[test]
 fn valid_file_loads_markers() {
-    let path = unique_dir("valid").join("markers.json");
+    let dir = unique_dir("valid");
+    let path = dir.join("markers.json");
     fs::write(
         &path,
         r#"{"files":{"a.md":{"bookmarks":[2],"breakpoints":[]}}}"#,
@@ -66,4 +84,37 @@ fn valid_file_loads_markers() {
         .get("a.md")
         .expect("a.md")
         .is_set(MarkerKind::Bookmark, 2));
+}
+
+// แก้ไฟล์ที่เสียแล้ว การบันทึกครั้งต่อไปต้องสำเร็จโดยไม่ต้องเปิดแอปใหม่
+// และ markers ในไฟล์ที่แก้แล้วต้องยังอยู่ร่วมกับ marker ที่เพิ่งตั้ง
+#[test]
+fn fixed_file_saves_again_and_keeps_its_markers() {
+    let dir = unique_dir("fixed");
+    let path = dir.join("markers.json");
+    fs::write(&path, b"{ broken").expect("write broken file");
+    let mut file = MarkerFile::open(&path);
+    assert!(file.load_error().is_some());
+
+    fs::write(
+        &path,
+        r#"{"files":{"a.md":{"bookmarks":[2],"breakpoints":[]}}}"#,
+    )
+    .expect("user fixes the file");
+    let mut markers = Markers::default();
+    markers.toggle(MarkerKind::Bookmark, 7);
+    file.store_mut().set("b.md", markers);
+    file.save().expect("save after the file was fixed");
+    assert!(file.load_error().is_none());
+
+    let reopened = MarkerFile::open(&path);
+    let store = reopened.store();
+    assert!(store
+        .get("a.md")
+        .expect("a.md kept")
+        .is_set(MarkerKind::Bookmark, 2));
+    assert!(store
+        .get("b.md")
+        .expect("b.md saved")
+        .is_set(MarkerKind::Bookmark, 7));
 }

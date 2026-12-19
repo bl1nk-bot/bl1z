@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub enum FormulaError {
     #[error("สูตร `{name}` ไม่ถูกต้อง: {message}")]
     Syntax { name: String, message: String },
-    #[error("สูตรอ้างกันเป็นวง: {}", .0.join(" → "))]
+    #[error("สูตรอ้างกันเป็นวง: {}", .0.join(", "))]
     Cycle(Vec<String>),
 }
 
@@ -73,12 +73,18 @@ pub fn apply(
     }
 
     let mut report = FormulaReport::default();
+    // ค่าที่มีชนิดของสูตรก่อนหน้าแยกตามแถว ให้สูตรที่พึ่งกันเห็น list เป็น list
+    let mut known: Vec<BTreeMap<String, Value>> = vec![BTreeMap::new(); table.rows.len()];
     for name in evaluation_order(&compiled)? {
         let expr = &compiled[name];
         let column = format!("formula.{name}");
-        for row in &mut table.rows {
-            let cell = match expr.eval_value(row) {
-                Ok(value) => value_to_cell(&value),
+        for (row, known) in table.rows.iter_mut().zip(known.iter_mut()) {
+            let cell = match expr.eval_value_with(row, known) {
+                Ok(value) => {
+                    let cell = value_to_cell(&value);
+                    known.insert(column.clone(), value);
+                    cell
+                }
                 Err(error) => {
                     report.cell_errors.push(CellError {
                         formula: name.to_owned(),
@@ -89,6 +95,10 @@ pub fn apply(
                 }
             };
             row.cells.insert(column.clone(), cell);
+        }
+        // view ที่ไม่ได้ระบุ order แสดงตาม table.columns จึงต้องมีคอลัมน์สูตรด้วย
+        if !table.columns.contains(&column) {
+            table.columns.push(column);
         }
     }
     Ok(report)
@@ -119,12 +129,13 @@ fn evaluation_order<'a>(
             .map(|(name, _)| *name)
             .collect();
         if ready.is_empty() {
-            let stuck = deps
+            // รายงานเฉพาะสูตรที่อยู่บนวง (สูตรที่แค่พึ่งวงไม่นับ)
+            let on_cycle = deps
                 .keys()
-                .filter(|name| !done.contains(*name))
+                .filter(|name| !done.contains(*name) && reaches(&deps, name, name))
                 .map(|name| (*name).to_owned())
                 .collect();
-            return Err(FormulaError::Cycle(stuck));
+            return Err(FormulaError::Cycle(on_cycle));
         }
         for name in ready {
             done.insert(name);
@@ -132,6 +143,21 @@ fn evaluation_order<'a>(
         }
     }
     Ok(order)
+}
+
+/// `from` อ้างถึง `target` ได้ผ่านการพึ่งพาหนึ่งขั้นขึ้นไปหรือไม่
+fn reaches(deps: &BTreeMap<&str, BTreeSet<&str>>, from: &str, target: &str) -> bool {
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    let mut stack: Vec<&str> = deps.get(from).into_iter().flatten().copied().collect();
+    while let Some(name) = stack.pop() {
+        if name == target {
+            return true;
+        }
+        if seen.insert(name) {
+            stack.extend(deps.get(name).into_iter().flatten().copied());
+        }
+    }
+    false
 }
 
 /// ค่าจาก bl1z → ข้อความในช่องตาราง (list คั่น ", " แบบเดียวกับ loader)
