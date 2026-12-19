@@ -11,8 +11,14 @@ use crate::dataset::Row;
 use bl1z::ast::SpannedExpr;
 use bl1z::lexer::{Token, TokenKind};
 use bl1z::span::Span;
-use bl1z::{builtins, evaluate, parse, tokenize, Context, FormulaError, FunctionRegistry, Value};
-use std::collections::{BTreeSet, HashMap};
+use bl1z::{
+    builtins, evaluate_with_config, parse, tokenize, Context, EngineConfig, FormulaError,
+    FunctionRegistry, Value,
+};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+/// เวลาสูงสุดต่อการประเมินหนึ่งแถว: สูตรมาจากไฟล์ใน vault จึงต้องไม่ค้างแอป
+const MAX_EVAL_MS: u64 = 250;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ExprError {
@@ -146,24 +152,90 @@ impl CompiledExpr {
     /// assert_eq!(value, bl1z::Value::Number(6.0));
     /// ```
     pub fn eval_value(&self, row: &Row) -> Result<Value, ExprError> {
+        self.eval_value_with(row, &BTreeMap::new())
+    }
+
+    /// เหมือน [`CompiledExpr::eval_value`] แต่ property ใน `known` ใช้ค่าที่มีชนิดอยู่แล้ว
+    /// (เช่นผลของสูตรก่อนหน้าที่เป็น list) แทนการแปลงจากข้อความในช่อง
+    ///
+    /// # Arguments
+    ///
+    /// * `row` - แถวข้อมูล
+    /// * `known` - ชื่อ property → ค่าที่มีชนิด (เช่น `formula.a`)
+    ///
+    /// # Returns
+    ///
+    /// ค่าที่ประเมินได้ หรือ `ExprError`
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use base_view::dataset::Row;
+    /// use bl1z::Value;
+    /// let row = Row { path: "a.md".into(), cells: Default::default() };
+    /// let known = [("formula.l".to_string(), Value::Array(vec![Value::String("ab".into())]))].into();
+    /// let expr = base_view::expr::compile(r#"formula.l.contains("a")"#).unwrap();
+    /// assert_eq!(expr.eval_value_with(&row, &known).unwrap(), Value::Bool(false));
+    /// ```
+    pub fn eval_value_with(
+        &self,
+        row: &Row,
+        known: &BTreeMap<String, Value>,
+    ) -> Result<Value, ExprError> {
+        let lookup = |property: &str| {
+            known.get(property).cloned().unwrap_or_else(|| {
+                cell_value(property, row.cells.get(property).map(String::as_str))
+            })
+        };
         let mut context = Context::new();
         // identifier ธรรมดา: ค่าจากแถว หรือ null ถ้าไม่มี
         for name in &self.names {
-            context.set(name, typed(row.cells.get(name).map(String::as_str)));
+            context.set(name, lookup(name));
         }
         // `file` เปล่า ๆ = map ของ `file.*` ให้ method เช่น `file.hasTag()` ใช้
         if self.names.contains("file") && !row.cells.contains_key("file") {
             context.set("file", file_map(row));
         }
         for (alias, property) in &self.refs {
-            context.set(alias, typed(row.cells.get(property).map(String::as_str)));
+            context.set(alias, lookup(property));
         }
-        Ok(evaluate(&self.ast, &context, &self.registry)?)
+        let config = EngineConfig {
+            max_time_ms: Some(MAX_EVAL_MS),
+            ..EngineConfig::default()
+        };
+        Ok(evaluate_with_config(
+            &self.ast,
+            &context,
+            &self.registry,
+            &config,
+        )?)
     }
 }
 
 /// คอลัมน์ `file.*` ที่ loader เก็บเป็น list คั่นด้วย ", "
 const FILE_LIST_FIELDS: [&str; 5] = ["tags", "etags", "outlinks", "embeds", "inlinks"];
+
+/// คอลัมน์ `file.*` ที่เป็นข้อความเสมอ (โฟลเดอร์ชื่อ `2024` ยังเป็นข้อความ ไม่ใช่ตัวเลข)
+const FILE_TEXT_FIELDS: [&str; 5] = ["folder", "path", "name", "basename", "ext"];
+
+/// ค่าของ property หนึ่งช่องตามชนิดของมัน: list ของ `file.*` เป็น Array,
+/// ข้อความของ `file.*` เป็น String, ที่เหลือแปลงตามรูปข้อความ
+fn cell_value(property: &str, raw: Option<&str>) -> Value {
+    let Some(field) = property.strip_prefix("file.") else {
+        return typed(raw);
+    };
+    match raw {
+        None => Value::Null,
+        Some(raw) if FILE_LIST_FIELDS.contains(&field) => Value::Array(
+            raw.split(", ")
+                .filter(|item| !item.is_empty())
+                .map(|item| Value::String(item.to_owned()))
+                .collect(),
+        ),
+        Some(raw) if FILE_TEXT_FIELDS.contains(&field) => Value::String(raw.to_owned()),
+        Some(raw) => typed(Some(raw)),
+    }
+}
 
 fn file_map(row: &Row) -> Value {
     let map: HashMap<String, Value> = row
@@ -171,17 +243,7 @@ fn file_map(row: &Row) -> Value {
         .iter()
         .filter_map(|(key, raw)| {
             let field = key.strip_prefix("file.")?;
-            let value = if FILE_LIST_FIELDS.contains(&field) {
-                Value::Array(
-                    raw.split(", ")
-                        .filter(|item| !item.is_empty())
-                        .map(|item| Value::String(item.to_owned()))
-                        .collect(),
-                )
-            } else {
-                typed(Some(raw))
-            };
-            Some((field.to_owned(), value))
+            Some((field.to_owned(), cell_value(key, Some(raw))))
         })
         .collect();
     Value::Map(map)

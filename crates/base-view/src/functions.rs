@@ -7,18 +7,36 @@ use bl1z::error::ErrorKind;
 use bl1z::functions::BuiltinFunction;
 use bl1z::{FormulaError, FunctionRegistry, Value};
 
+/// arity ที่ bl1z ใช้หมายถึงรับกี่อาร์กิวเมนต์ก็ได้
+const VARIADIC: usize = 999;
+
 /// ลงทะเบียน `hasTag`, `hasLink`, `inFolder`
 pub fn register(registry: &mut FunctionRegistry) {
     registry.register(BuiltinFunction {
         name: "hasTag".to_owned(),
-        arity: 2,
+        // variadic: `file.hasTag("a", "b")` จริงเมื่อมี tag ใดก็ได้ (สเปก Obsidian)
+        arity: VARIADIC,
         call: |args, _| {
-            let wanted = text_arg("hasTag", &args[1])?;
-            let wanted = wanted.trim_start_matches('#');
-            Ok(Value::Bool(file_list(&args[0], "tags").iter().any(|tag| {
-                let tag = tag.trim_start_matches('#');
-                tag == wanted || tag.starts_with(&format!("{wanted}/"))
-            })))
+            if args.len() < 2 {
+                return Err(FormulaError::new(
+                    ErrorKind::FunctionError,
+                    "E502",
+                    "hasTag ต้องการอย่างน้อยหนึ่ง tag",
+                    None,
+                ));
+            }
+            let tags = file_list(&args[0], "tags");
+            for wanted in &args[1..] {
+                let wanted = text_arg("hasTag", wanted)?.trim_start_matches('#');
+                let found = tags.iter().any(|tag| {
+                    let tag = tag.trim_start_matches('#');
+                    tag == wanted || tag.starts_with(&format!("{wanted}/"))
+                });
+                if found {
+                    return Ok(Value::Bool(true));
+                }
+            }
+            Ok(Value::Bool(false))
         },
     });
     registry.register(BuiltinFunction {
@@ -37,16 +55,18 @@ pub fn register(registry: &mut FunctionRegistry) {
         name: "inFolder".to_owned(),
         arity: 2,
         call: |args, _| {
-            let wanted = text_arg("inFolder", &args[1])?.trim_end_matches('/');
-            let folder = match &args[0] {
-                Value::Map(map) => match map.get("folder") {
-                    Some(Value::String(folder)) => folder.as_str(),
-                    _ => "",
-                },
-                _ => "",
+            let wanted = text_arg("inFolder", &args[1])?.trim_matches('/');
+            // ไม่มี file หรือไม่มี folder = ไม่อยู่ในโฟลเดอร์ใด
+            let Value::Map(map) = &args[0] else {
+                return Ok(Value::Bool(false));
             };
+            let Some(Value::String(folder)) = map.get("folder") else {
+                return Ok(Value::Bool(false));
+            };
+            let folder = folder.trim_matches('/');
+            // "" หรือ "/" = root ของ vault ซึ่งครอบทุกไฟล์
             Ok(Value::Bool(
-                folder == wanted || folder.starts_with(&format!("{wanted}/")),
+                wanted.is_empty() || folder == wanted || folder.starts_with(&format!("{wanted}/")),
             ))
         },
     });
