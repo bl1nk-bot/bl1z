@@ -35,3 +35,5 @@
 
 ## กติกาแก้ไข
 ข้อตกลงตามที่นิยามไว้ต้นไฟล์ต้องถูกเขียนไว้ในไฟล์นี้; ถ้าโค้ดไม่ตรงกับข้อตกลง ให้แก้โค้ดหรืออัปเดตไฟล์นี้ทันที
+
+`git push` ใน Claude Code ถูก hook (`.claude/settings.json` → `scripts/claude-pre-push-gate.sh`) รัน `scripts/verify.sh --no-render` ก่อนเสมอ ถ้าไม่ผ่านจะบล็อก push
