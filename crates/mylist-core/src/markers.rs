@@ -308,25 +308,41 @@ impl MarkerFile {
         &self.store
     }
 
-    /// markers สำหรับแก้ก่อน [`MarkerFile::save`]
+    /// ตั้ง markers ของไฟล์หนึ่งแล้วบันทึก และคืน markers ของไฟล์นั้นตามที่อยู่ใน store หลังบันทึก
+    ///
+    /// ตัวแก้ไขถือสำเนา markers ของไฟล์ที่เปิดอยู่: ถ้าการบันทึกรวมกับไฟล์ที่ผู้ใช้เพิ่งแก้
+    /// (ดู [`MarkerFile::save`]) ชุดที่คืนมีของเดิมในไฟล์ด้วย ตัวแก้ไขต้องเก็บชุดนี้แทนสำเนาเก่า
+    /// ไม่งั้นการบันทึกครั้งถัดไปจะเขียนสำเนาเก่าทับของที่รวมแล้ว
     ///
     /// # Arguments
     ///
-    /// ไม่มี
+    /// * `path` - key ของไฟล์ใน store
+    /// * `markers` - markers ที่ตัวแก้ไขถืออยู่
     ///
     /// # Returns
     ///
-    /// store สำหรับแก้
+    /// markers ของไฟล์หลังบันทึก หรือ error เดียวกับ [`MarkerFile::save`]
     ///
     /// # Examples
     ///
     /// ```
-    /// let mut file = mylist_core::MarkerFile::open("/no/such/markers.json");
-    /// file.store_mut().set("a.md", mylist_core::Markers::default());
-    /// assert!(file.store().get("a.md").is_some());
+    /// use mylist_core::markers::{MarkerFile, MarkerKind, Markers};
+    /// let dir = std::env::temp_dir().join(format!("markers-save-doc-{}", std::process::id()));
+    /// let mut file = MarkerFile::open(dir.join("markers.json"));
+    /// let mut markers = Markers::default();
+    /// markers.toggle(MarkerKind::Bookmark, 2);
+    /// let saved = file.save_markers("a.md", markers).unwrap();
+    /// assert!(saved.is_set(MarkerKind::Bookmark, 2));
+    /// # std::fs::remove_dir_all(dir).unwrap();
     /// ```
-    pub fn store_mut(&mut self) -> &mut MarkerStore {
-        &mut self.store
+    pub fn save_markers(
+        &mut self,
+        path: &str,
+        markers: Markers,
+    ) -> Result<Markers, MarkerFileError> {
+        self.store.set(path, markers);
+        self.save()?;
+        Ok(self.store.get(path).cloned().unwrap_or_default())
     }
 
     /// บันทึกลงไฟล์ (สร้างโฟลเดอร์แม่ให้); ไฟล์เดิมที่เสียจะไม่ถูกเขียนทับ
