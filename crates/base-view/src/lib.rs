@@ -6,6 +6,7 @@
 pub mod dataset;
 pub mod expr;
 pub mod filter;
+pub mod functions;
 pub mod obsidian;
 pub mod project;
 pub mod property_display;
