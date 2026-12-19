@@ -119,15 +119,24 @@ impl Settings {
         Self::config_dir().join("settings.json")
     }
 
-    /// โหลด; ไม่มีไฟล์/ไฟล์เสีย = ใช้ค่าดีฟอลต์โดยไม่เขียนไฟล์
+    /// โหลด; ไม่มีไฟล์ = ใช้ค่าดีฟอลต์ (ไม่เขียนไฟล์)
     ///
-    /// ค่าดีฟอลต์อยู่ในโค้ด ไม่ต้อง materialize ลง `settings.json`;
-    /// ไฟล์เก็บเฉพาะค่าที่ผู้ใช้เปลี่ยน
-    pub fn load() -> Self {
-        match std::fs::read_to_string(Self::path()) {
-            Ok(text) => serde_json::from_str::<Settings>(&text).unwrap_or_default(),
-            Err(_) => Settings::default(),
-        }
+    /// ไฟล์ที่ **อ่านไม่ได้หรือ JSON เสีย = error** ไม่ใช่ค่าดีฟอลต์เงียบ ๆ —
+    /// ผู้ใช้ต้องรู้ว่าตั้งค่าถูกเพิกเฉย เพราะอ่านไม่ออก
+    pub fn load() -> Result<Self, SettingsError> {
+        let path = Self::path();
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(Settings::default());
+            }
+            Err(error) => return Err(SettingsError::Read { path, error }),
+        };
+        serde_json::from_str(&text).map_err(|error| SettingsError::Parse {
+            path,
+            line: error.line(),
+            message: error.to_string(),
+        })
     }
 
     pub fn save(&self) -> std::io::Result<()> {
@@ -141,6 +150,48 @@ impl Settings {
 
     pub fn is_dark(&self) -> bool {
         self.mode != "light"
+    }
+}
+
+/// อ่าน/แปลง settings.json ไม่ได้ — ต้องรายงานพร้อม path และบรรทัด
+#[derive(Debug)]
+pub enum SettingsError {
+    Read {
+        path: PathBuf,
+        error: std::io::Error,
+    },
+    Parse {
+        path: PathBuf,
+        line: usize,
+        message: String,
+    },
+}
+
+impl std::fmt::Display for SettingsError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Read { path, error } => {
+                write!(formatter, "อ่าน settings ไม่ได้: {} ({error})", path.display())
+            }
+            Self::Parse {
+                path,
+                line,
+                message,
+            } => write!(
+                formatter,
+                "settings.json ผิดรูปแบบที่ {} บรรทัด {line}: {message}",
+                path.display()
+            ),
+        }
+    }
+}
+
+impl std::error::Error for SettingsError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Read { error, .. } => Some(error),
+            Self::Parse { .. } => None,
+        }
     }
 }
 
@@ -162,6 +213,21 @@ mod tests {
         };
         let json = serde_json::to_string(&settings).unwrap();
         assert_eq!(json, r#"{"theme":"Tokyo Night"}"#);
+    }
+
+    #[test]
+    fn malformed_settings_file_is_an_error_not_a_silent_default() {
+        let dir = std::env::temp_dir().join(format!("mylist-settings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("mylist")).unwrap();
+        std::fs::write(dir.join("mylist/settings.json"), "{ not json").unwrap();
+        std::env::set_var("XDG_CONFIG_HOME", &dir);
+
+        let result = Settings::load();
+        std::env::remove_var("XDG_CONFIG_HOME");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(matches!(result, Err(SettingsError::Parse { .. })));
     }
 
     #[test]
