@@ -7,11 +7,11 @@
 //!
 //! ไฟล์ SVG เก็บที่ `assets/fluent/{filled,regular}/` และเสิร์ฟผ่าน
 //! [`crate::assets::AppAssets`] GPUI จะทาสี SVG ตามสีตัวอักษรของ element
-#![allow(dead_code)]
 
 use gpui::{svg, Svg};
 
-/// ไอคอนเชิงความหมายที่ใช้ในแอป
+/// ไอคอนเชิงความหมายที่ใช้ในแอป — เป็นชุดคำศัพท์ไอคอนที่กำหนดไว้ล่วงหน้า (มี SVG ครบ) จึงยังมีตัวที่ไม่ถูกเรียก
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AppIcon {
     NewDocument,
@@ -70,6 +70,7 @@ impl IconStyle {
 }
 
 impl AppIcon {
+    #[cfg(test)]
     pub const ALL: &'static [AppIcon] = &[
         AppIcon::NewDocument,
         AppIcon::OpenFolder,
@@ -160,11 +161,6 @@ pub const APP_ICON: AppIcon = AppIcon::Book;
 /// ไอคอน UI (outline) — chrome, navigation, หัวตาราง
 pub fn in_app(icon: AppIcon) -> Svg {
     icon.icon(IconStyle::Regular)
-}
-
-/// ไอคอนในเนื้อหา (filled) — ค่า/แถว/การ์ด
-pub fn in_content(icon: AppIcon) -> Svg {
-    icon.icon(IconStyle::Filled)
 }
 
 /// มาร์กแอป (Regular / outline)

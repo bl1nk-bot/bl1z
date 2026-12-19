@@ -4,7 +4,6 @@
 //! - glyph ที่ gpui-component ฝังมา (path `icons/*.svg`) สำหรับ widget ของมัน
 //! - ไอคอน **Fluent UI System** ของเราที่ `filled/` และ `regular/`
 //!   (MIT, © Microsoft) — ไอคอนในแอปใช้ `filled/`, มาร์กแอปใช้ `regular/`
-#![allow(dead_code)]
 
 use gpui::{AssetSource, Result, SharedString};
 use rust_embed::RustEmbed;
