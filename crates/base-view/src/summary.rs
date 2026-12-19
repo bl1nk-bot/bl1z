@@ -3,10 +3,10 @@
 //! สูตรที่นิยามเองอยู่ใน `summaries:` ระดับไฟล์ และได้ตัวแปร `values` เป็น list ของทุกค่า
 //! ในคอลัมน์นั้น (ค่าว่างเป็น null ตามสเปก Obsidian) เช่น `max(values)`
 
-use crate::formula::{value_to_cell, TypedCells, MAX_TABLE_EVAL_MS};
+use crate::formula::{value_to_cell, TableBudget, TypedCells};
 use crate::Table;
 use bl1z::builtins::date::parse_timestamp;
-use bl1z::{evaluate_with_config, parse, tokenize, Context, Value};
+use bl1z::{evaluate_with_config, parse_formula_with_config, Context, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, thiserror::Error, PartialEq, Eq)]
@@ -16,7 +16,7 @@ pub enum SummaryError {
     #[error("summary `{name}` คำนวณไม่ได้: {message}")]
     Formula { name: String, message: String },
     #[error("summary ทั้งตารางใช้เวลาเกิน {limit_ms}ms คอลัมน์นี้จึงไม่ได้คำนวณ")]
-    Timeout { limit_ms: u64 },
+    Timeout { name: String, limit_ms: u64 },
 }
 
 /// คำนวณ summary ของแต่ละคอลัมน์ใน `view_summaries` (คอลัมน์ → ชื่อ summary)
@@ -28,12 +28,13 @@ pub enum SummaryError {
 /// * `custom` - ชื่อ → สูตร จาก `summaries:` ระดับไฟล์ (ใช้ตัวแปร `values`)
 /// * `typed` - ค่าที่มีชนิดของคอลัมน์สูตรจาก [`crate::formula::FormulaReport::values`]
 ///   (list ของสูตรเข้าถึง `values` เป็น list ไม่ใช่ข้อความ)
+/// * `budget` - งบเวลาของรอบเดียวกับที่ส่งให้ [`crate::formula::apply`]
 ///
 /// # Returns
 ///
 /// คอลัมน์ → ข้อความสรุป หรือ [`SummaryError`] ของคอลัมน์นั้นเมื่อไม่รู้จักชื่อหรือสูตรคำนวณไม่ได้
-/// (คอลัมน์ที่เสียไม่ทำให้คอลัมน์อื่นหาย); summary ที่นิยามเองทั้งตารางใช้เวลารวมได้ไม่เกินเพดาน
-/// เดียวกับสูตร คอลัมน์ที่ถึงคิวหลังหมดเวลาได้ [`SummaryError::Timeout`]
+/// (คอลัมน์ที่เสียไม่ทำให้คอลัมน์อื่นหาย); summary ที่นิยามเองใช้ `budget` ก้อนเดียวกับสูตร
+/// แต่ละตัวถูกตัดเมื่องบหมด คอลัมน์ที่ถูกตัดหรือถึงคิวหลังงบหมดได้ [`SummaryError::Timeout`]
 ///
 /// # Examples
 ///
@@ -43,7 +44,8 @@ pub enum SummaryError {
 /// let row = |p: &str| Row { path: "a.md".into(), cells: BTreeMap::from([("price".into(), p.into())]) };
 /// let table = Table { columns: vec!["price".into()], rows: vec![row("2"), row("3")] };
 /// let view = BTreeMap::from([("price".to_string(), "Sum".to_string())]);
-/// let out = summary::compute(&table, &view, &BTreeMap::new(), &BTreeMap::new());
+/// let budget = base_view::formula::TableBudget::new(base_view::formula::TABLE_EVAL_LIMIT);
+/// let out = summary::compute(&table, &view, &BTreeMap::new(), &BTreeMap::new(), &budget);
 /// assert_eq!(out["price"], Ok("5".to_string()));
 /// ```
 pub fn compute(
@@ -51,10 +53,9 @@ pub fn compute(
     view_summaries: &BTreeMap<String, String>,
     custom: &BTreeMap<String, String>,
     typed: &TypedCells,
+    budget: &TableBudget,
 ) -> BTreeMap<String, Result<String, SummaryError>> {
     let mut out = BTreeMap::new();
-    let started = std::time::Instant::now();
-    let limit = std::time::Duration::from_millis(MAX_TABLE_EVAL_MS);
     // สูตรที่นิยามเองแปลครั้งเดียวต่อชื่อ แม้หลายคอลัมน์จะใช้สูตรเดียวกัน
     let mut compiled: BTreeMap<&str, Result<bl1z::ast::SpannedExpr, String>> = BTreeMap::new();
     for (column, name) in view_summaries {
@@ -70,13 +71,14 @@ pub fn compute(
             })
             .collect();
         let result = match custom.get(name) {
-            Some(_) if started.elapsed() > limit => Err(SummaryError::Timeout {
-                limit_ms: MAX_TABLE_EVAL_MS,
+            Some(_) if budget.exceeded() => Err(SummaryError::Timeout {
+                name: name.clone(),
+                limit_ms: budget.limit_ms(),
             }),
             Some(expression) => {
+                // ตรวจความยาวก่อนแปล (สูตรยาวเกินเพดานของ engine ไม่ถูกแปลเลย)
                 let ast = compiled.entry(name.as_str()).or_insert_with(|| {
-                    tokenize(expression)
-                        .and_then(|tokens| parse(&tokens))
+                    parse_formula_with_config(expression, &crate::expr::eval_config())
                         .map_err(|error| error.to_string())
                 });
                 // ช่องสูตรใช้ค่าที่มีชนิดจากตอนคำนวณ (list ยังเป็น list); ช่องอื่นแปลงจากข้อความ
@@ -92,7 +94,14 @@ pub fn compute(
                         }
                     })
                     .collect();
-                custom_summary(name, ast, typed_values)
+                // ใช้ได้ไม่เกินเวลาที่ยังเหลือ: ถ้าถูกตัดเพราะงบหมดคือหมดเวลาของตาราง
+                match custom_summary(name, ast, typed_values, budget.remaining()) {
+                    Err(_) if budget.exceeded() => Err(SummaryError::Timeout {
+                        name: name.clone(),
+                        limit_ms: budget.limit_ms(),
+                    }),
+                    result => result,
+                }
             }
             None => builtin(name, &values).ok_or_else(|| SummaryError::Unknown(name.clone())),
         };
@@ -191,6 +200,7 @@ fn custom_summary(
     name: &str,
     ast: &Result<bl1z::ast::SpannedExpr, String>,
     values: Vec<Value>,
+    max_time: std::time::Duration,
 ) -> Result<String, SummaryError> {
     let fail = |message: String| SummaryError::Formula {
         name: name.to_owned(),
@@ -203,7 +213,7 @@ fn custom_summary(
         ast,
         &context,
         &crate::expr::registry(),
-        &crate::expr::eval_config(),
+        &crate::expr::eval_config_within(max_time),
     )
     .map_err(|error| fail(error.to_string()))?;
     Ok(value_to_cell(&value))
