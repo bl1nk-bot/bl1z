@@ -33,17 +33,25 @@ pub enum TableLine {
 }
 
 /// แผ่ตารางเป็นบรรทัดเรียงตามที่แสดง ให้ list ขอวาดเฉพาะช่วงที่มองเห็น
-pub fn table_lines(row_count: usize, groups: &[RowGroup], has_summary: bool) -> Vec<TableLine> {
+///
+/// `groups` = `None` ไม่มี `groupBy` แสดงทุกแถวตรง ๆ; `Some` แสดงหัวกลุ่มตามด้วยแถวของกลุ่ม
+/// (`Some` ที่ว่าง = groupOrder ซ่อนทุกกลุ่ม จึงไม่มีแถวให้แสดง)
+pub fn table_lines(
+    row_count: usize,
+    groups: Option<&[RowGroup]>,
+    has_summary: bool,
+) -> Vec<TableLine> {
     let mut lines = Vec::new();
-    if groups.is_empty() {
-        lines.extend((0..row_count).map(|index| TableLine::Row { group: None, index }));
-    } else {
-        for (group_index, group) in groups.iter().enumerate() {
-            lines.push(TableLine::Group { index: group_index });
-            lines.extend((0..group.rows.len()).map(|index| TableLine::Row {
-                group: Some(group_index),
-                index,
-            }));
+    match groups {
+        None => lines.extend((0..row_count).map(|index| TableLine::Row { group: None, index })),
+        Some(groups) => {
+            for (group_index, group) in groups.iter().enumerate() {
+                lines.push(TableLine::Group { index: group_index });
+                lines.extend((0..group.rows.len()).map(|index| TableLine::Row {
+                    group: Some(group_index),
+                    index,
+                }));
+            }
         }
     }
     if has_summary {
@@ -323,7 +331,7 @@ mod tests {
     // ทำโดย uniform_list ของ GPUI ซึ่งรับช่วงบรรทัดนี้)
     #[test]
     fn each_row_is_one_line_so_a_line_range_maps_to_those_rows() {
-        let lines = table_lines(10_000, &[], false);
+        let lines = table_lines(10_000, None, false);
         assert_eq!(lines.len(), 10_000);
         let visible = &lines[100..130];
         assert_eq!(visible.len(), 30);
@@ -357,7 +365,7 @@ mod tests {
             },
         ];
         assert_eq!(
-            table_lines(3, &groups, true),
+            table_lines(3, Some(&groups), true),
             vec![
                 TableLine::Group { index: 0 },
                 TableLine::Row {
@@ -376,5 +384,12 @@ mod tests {
                 TableLine::Summary,
             ]
         );
+    }
+
+    // จัดกลุ่มแล้วแต่ groupOrder ซ่อนทุกกลุ่ม: ไม่มีแถวให้แสดงเลย เหลือแค่แถวสรุป
+    // (ต่างจากไม่มี groupBy ซึ่งแสดงทุกแถวตรง ๆ)
+    #[test]
+    fn grouped_table_with_every_group_hidden_shows_no_rows() {
+        assert_eq!(table_lines(3, Some(&[]), true), vec![TableLine::Summary]);
     }
 }
