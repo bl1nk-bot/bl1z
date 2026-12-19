@@ -8,27 +8,72 @@ use bl1z::value::Duration;
 use bl1z::{FormulaError, FunctionRegistry, Value};
 
 fn error(kind: ErrorKind, message: String) -> FormulaError {
-    FormulaError::new(kind, "E501", &message, None)
+    // E4xx = ชนิดข้อมูล (filter ข้ามทั้ง E401 และ E501 ไปตัดสินตอนประเมินทีละแถว)
+    let code = if kind == ErrorKind::TypeError {
+        "E401"
+    } else {
+        "E501"
+    };
+    FormulaError::new(kind, code, &message, None)
 }
 
-/// Bases ใช้ `M` ใหญ่แทนเดือน (`m` เล็กคือนาที) แต่ jiff อ่านเดือนจาก `mo` เท่านั้น
-fn month_unit(text: &str) -> String {
+/// อ่านช่วงเวลาแบบ Bases: ตัวเลขแต่ละตัวมีเครื่องหมายของตัวเอง `M` ใหญ่ = เดือน `m` เล็ก = นาที
+/// รูปแบบ ISO (`P1M`, `PT1M`) ส่งให้ jiff ตรง ๆ เครื่องหมายปนกัน (`-1d 2h`) แทนด้วย Span เดียวไม่ได้ จึงคืน None
+fn parse_duration(text: &str) -> Option<jiff::Span> {
     let text = text.trim();
-    // รูปแบบ ISO (P1M, PT1M) มีความหมายของ M ตามตำแหน่งอยู่แล้ว ส่งให้ jiff ตรง ๆ
     if text.trim_start_matches(['+', '-']).starts_with(['P', 'p']) {
-        return text.to_string();
+        return text.parse().ok();
     }
-    let chars: Vec<char> = text.chars().collect();
-    let mut out = String::new();
-    for (i, c) in chars.iter().enumerate() {
-        let standalone = !chars.get(i + 1).is_some_and(|n| n.is_alphabetic());
-        if *c == 'M' && standalone {
-            out.push_str("mo");
-        } else {
-            out.push(*c);
+    // [ปี, เดือน, สัปดาห์, วัน, ชั่วโมง, นาที, วินาที, มิลลิวินาที]
+    let mut parts = [0i64; 8];
+    let (mut sign, mut rest) = (0i64, text);
+    while !rest.is_empty() {
+        let (negative, body) = match rest.strip_prefix('-') {
+            Some(body) => (true, body),
+            None => (false, rest.strip_prefix('+').unwrap_or(rest)),
+        };
+        let digits = body
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(body.len());
+        let n: i64 = body[..digits].parse().ok()?;
+        let n = if negative { -n } else { n };
+        let after = &body[digits..];
+        let unit_end = after
+            .find(|c: char| !c.is_alphabetic())
+            .unwrap_or(after.len());
+        let slot = match &after[..unit_end] {
+            "y" | "year" | "years" => 0,
+            "M" | "month" | "months" => 1,
+            "w" | "week" | "weeks" => 2,
+            "d" | "day" | "days" => 3,
+            "h" | "hour" | "hours" => 4,
+            "m" | "minute" | "minutes" => 5,
+            "s" | "second" | "seconds" => 6,
+            "ms" | "millisecond" | "milliseconds" => 7,
+            _ => return None,
+        };
+        if n != 0 {
+            if sign != 0 && sign != n.signum() {
+                return None;
+            }
+            sign = n.signum();
         }
+        parts[slot] = parts[slot].checked_add(n)?;
+        rest = after[unit_end..].trim_start();
     }
-    out
+    if text.is_empty() {
+        return None;
+    }
+    jiff::Span::new()
+        .try_years(parts[0])
+        .and_then(|s| s.try_months(parts[1]))
+        .and_then(|s| s.try_weeks(parts[2]))
+        .and_then(|s| s.try_days(parts[3]))
+        .and_then(|s| s.try_hours(parts[4]))
+        .and_then(|s| s.try_minutes(parts[5]))
+        .and_then(|s| s.try_seconds(parts[6]))
+        .and_then(|s| s.try_milliseconds(parts[7]))
+        .ok()
 }
 
 /// ลงทะเบียนฟังก์ชันของ Bases เข้า `registry`
@@ -47,10 +92,9 @@ pub fn register(registry: &mut FunctionRegistry) {
         name: "duration".to_string(),
         arity: 1,
         call: |args, _| match &args[0] {
-            Value::String(text) => month_unit(text)
-                .parse::<jiff::Span>()
+            Value::String(text) => parse_duration(text)
                 .map(|span| Value::Duration(Duration(span)))
-                .map_err(|_| {
+                .ok_or_else(|| {
                     error(
                         ErrorKind::FunctionError,
                         format!("duration อ่านไม่ออก: `{text}`"),
@@ -109,11 +153,15 @@ mod tests {
 
     #[test]
     fn today_is_start_of_current_day() {
-        let expected = jiff::ZonedDateTime::now()
-            .start_of_day()
-            .unwrap()
-            .timestamp();
-        assert_eq!(eval("today()"), Ok(Value::DateTime(expected)));
+        let start_of_today = || {
+            let now = jiff::ZonedDateTime::now();
+            Value::DateTime(now.start_of_day().unwrap().timestamp())
+        };
+        // อ่านขอบเขตวันก่อนและหลังประเมิน เผื่อเที่ยงคืนคั่นกลาง
+        let before = start_of_today();
+        let got = eval("today()");
+        let after = start_of_today();
+        assert!(got == Ok(before) || got == Ok(after));
     }
 
     #[test]
@@ -152,6 +200,22 @@ mod tests {
             eval(r#"duration("abc")"#).unwrap_err().kind,
             ErrorKind::FunctionError
         );
+    }
+
+    #[test]
+    fn type_errors_use_e401_and_unreadable_text_uses_e501() {
+        assert_eq!(eval("duration(1)").unwrap_err().code, "E401");
+        assert_eq!(eval(r#"duration("abc")"#).unwrap_err().code, "E501");
+    }
+
+    #[test]
+    fn duration_signs_each_number_like_base_rs_and_rejects_mixed_signs() {
+        let both = Duration(jiff::Span::new().days(-1).hours(-2));
+        assert_eq!(eval(r#"duration("-1d -2h")"#), Ok(Value::Duration(both)));
+        for text in ["-1d 2h", "1d -2h"] {
+            let err = eval(&format!(r#"duration("{text}")"#)).unwrap_err();
+            assert_eq!(err.kind, ErrorKind::FunctionError, "{text}");
+        }
     }
 
     #[test]
