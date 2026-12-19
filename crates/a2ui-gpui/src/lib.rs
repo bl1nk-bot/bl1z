@@ -1,7 +1,7 @@
 //! GPUI backend for A2UI.
 //!
 //! Translates an A2UI component tree (the flat `id → ComponentModel` map owned
-//! by [`a2ui_base::model`]) into a [GPUI] element tree and bridges widget
+//! by `a2ui_base::model`) into a [GPUI] element tree and bridges widget
 //! interactions back to the framework-agnostic interaction layer in
 //! `a2ui_base`, rendering through the [gpui-component] widget set.
 //!
@@ -24,7 +24,7 @@
 //!
 //! Everything here lives behind the `backend` cargo feature, which pulls in the
 //! GPUI runtime + gpui-component widget set. Without it this crate is an empty
-//! shell (it compiles with no dependencies beyond `a2ui-base`), keeping the
+//! shell (it compiles with no dependencies at all), keeping the
 //! workspace's default build light.
 //!
 //! [GPUI]: https://gpui.rs

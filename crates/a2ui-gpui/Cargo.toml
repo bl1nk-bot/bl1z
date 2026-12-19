@@ -14,12 +14,12 @@ publish = false
 default = []
 # The single switch that links the gpui + gpui-component stack. OFF by default
 # so the crate is an empty shell without the heavy GUI toolchain.
-backend = ["dep:gpui", "dep:gpui-component", "dep:a2ui-image"]
+backend = ["dep:a2ui-base", "dep:serde_json", "dep:gpui", "dep:gpui-component", "dep:a2ui-image"]
 
 [dependencies]
 # Framework-agnostic A2UI core (protocol/model/catalog/processor). No GUI dep.
-a2ui-base = "0.3.1"
-serde_json = "1"
+a2ui-base = { version = "0.3.1", optional = true }
+serde_json = { version = "1", optional = true }
 # Optional GPUI runtime; gpui-kit/gpui-component 1.0 are built on gpui 0.3.0.
 # Keeping the same package identity is required so their App/Element/Styled types
 # remain interchangeable when the backend feature is enabled.
