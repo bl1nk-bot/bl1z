@@ -69,7 +69,63 @@ fn cycle_and_syntax_errors_fail_with_the_formula_name() {
         &mut table,
         &formulas(&[("x", "formula.y + 1"), ("y", "formula.x + 1")]),
     );
-    assert!(matches!(cycle, Err(FormulaError::Cycle(_))));
+    assert_eq!(
+        cycle,
+        Err(FormulaError::Cycle(vec!["x".into(), "y".into()]))
+    );
     let syntax = formula::apply(&mut table, &formulas(&[("bad", "price *")]));
     assert!(matches!(syntax, Err(FormulaError::Syntax { ref name, .. }) if name == "bad"));
+}
+
+// สูตรที่แค่พึ่งสูตรในวง (a ใช้ x) ไม่ใช่ส่วนของวง: error บอกเฉพาะ x กับ y
+#[test]
+fn cycle_error_lists_only_formulas_on_the_cycle() {
+    let mut table = table();
+    let cycle = formula::apply(
+        &mut table,
+        &formulas(&[
+            ("a", "formula.x * 2"),
+            ("x", "formula.y + 1"),
+            ("y", "formula.x + 1"),
+        ]),
+    );
+    assert_eq!(
+        cycle,
+        Err(FormulaError::Cycle(vec!["x".into(), "y".into()]))
+    );
+}
+
+// สูตรที่อ้างสูตร list ได้ค่าเป็น list จริง: ["ab"].contains("a") = false (ไม่ใช่ข้อความย่อย)
+#[test]
+fn dependent_formulas_see_typed_values() {
+    let mut table = table();
+    formula::apply(
+        &mut table,
+        &formulas(&[
+            ("a_list", r#"split("ab", ",")"#),
+            ("b_match", r#"formula.a_list.contains("a")"#),
+        ]),
+    )
+    .unwrap();
+    assert_eq!(cell(&table, 0, "formula.b_match"), Some("false"));
+}
+
+// view ที่ไม่ได้ระบุ order: คอลัมน์สูตรต้องถูกเพิ่มเข้า table.columns ให้แสดงได้ (ไม่ซ้ำ)
+#[test]
+fn formula_columns_are_added_once() {
+    let mut table = table();
+    table.columns = vec!["price".into(), "formula.total".into()];
+    formula::apply(
+        &mut table,
+        &formulas(&[("total", "price * qty"), ("half", "price / 2")]),
+    )
+    .unwrap();
+    assert_eq!(
+        table.columns,
+        vec![
+            "price".to_string(),
+            "formula.total".into(),
+            "formula.half".into()
+        ]
+    );
 }

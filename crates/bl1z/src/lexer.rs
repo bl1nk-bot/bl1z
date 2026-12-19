@@ -140,8 +140,20 @@ impl<'a> Lexer<'a> {
         let mut lexeme = String::new();
         lexeme.push(first);
         self.advance(); // เลื่อนไปหลัง first
+        // จุดเป็นส่วนของตัวเลขได้ครั้งเดียว และต้องตามด้วยหลัก: `2.5.abs()` = 2.5 แล้ว `.abs()`
+        let mut seen_dot = first == '.';
         while let Some(c) = self.peek() {
-            if c.is_ascii_digit() || c == '.' {
+            if c.is_ascii_digit() {
+                lexeme.push(c);
+                self.advance();
+            } else if c == '.'
+                && !seen_dot
+                && self.source[self.pos + 1..]
+                    .chars()
+                    .next()
+                    .is_some_and(|next| next.is_ascii_digit())
+            {
+                seen_dot = true;
                 lexeme.push(c);
                 self.advance();
             } else {

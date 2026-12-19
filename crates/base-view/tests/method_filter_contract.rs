@@ -72,3 +72,45 @@ fn method_on_missing_property_is_false_not_error() {
 fn dotted_property_reference_still_resolves() {
     assert!(eval_bool(r#"file.folder == "inbox""#, &table().rows[1]).unwrap());
 }
+
+fn one(cells: &[(&str, &str)]) -> Row {
+    Row {
+        path: "x.md".into(),
+        cells: cells
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect(),
+    }
+}
+
+// hasTag รับหลาย tag: จริงเมื่อมี tag ใดก็ได้ (รวม tag ย่อย) ตามสเปก Obsidian
+#[test]
+fn has_tag_accepts_several_tags() {
+    assert_eq!(filtered(r#"file.hasTag("home", "nope")"#), vec!["b.md"]);
+    assert_eq!(
+        filtered(r#"file.hasTag("nope", "work")"#),
+        vec!["a.md", "c.md"]
+    );
+}
+
+// inFolder: โฟลเดอร์ชื่อเป็นตัวเลข (2024) ยังเทียบเป็นข้อความ,
+// "" และ "/" คือ root ซึ่งครอบทุกไฟล์, ไม่มี file/folder = false
+#[test]
+fn in_folder_handles_numeric_root_and_missing() {
+    let numeric = one(&[("file.folder", "2024")]);
+    assert!(eval_bool(r#"file.inFolder("2024")"#, &numeric).unwrap());
+    let nested = one(&[("file.folder", "projects/x")]);
+    assert!(eval_bool(r#"file.inFolder("")"#, &nested).unwrap());
+    assert!(eval_bool(r#"file.inFolder("/")"#, &nested).unwrap());
+    let missing = one(&[("status", "x")]);
+    assert!(!eval_bool(r#"missing.inFolder("")"#, &missing).unwrap());
+    assert!(!eval_bool(r#"file.inFolder("")"#, &missing).unwrap());
+}
+
+// file.tags เป็น list: contains เทียบทั้ง tag ไม่ใช่ข้อความย่อย
+#[test]
+fn file_list_fields_are_lists_for_methods() {
+    let row = one(&[("file.tags", "#work, #home")]);
+    assert!(eval_bool(r##"file.tags.contains("#work")"##, &row).unwrap());
+    assert!(!eval_bool(r##"file.tags.contains("#wor")"##, &row).unwrap());
+}

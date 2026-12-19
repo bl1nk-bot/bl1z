@@ -184,6 +184,16 @@ pub struct MarkerFile {
     load_error: Option<String>,
 }
 
+/// อ่าน store จากดิสก์: ไม่มีไฟล์ = ว่าง, อ่านไม่ได้หรือ JSON เสีย = ข้อความบอก path และสาเหตุ
+fn read_store(path: &std::path::Path) -> Result<MarkerStore, String> {
+    match std::fs::read_to_string(path) {
+        Ok(json) => MarkerStore::from_json(&json)
+            .map_err(|error| format!("{} เสีย: {error}", path.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(MarkerStore::default()),
+        Err(error) => Err(format!("อ่าน {} ไม่ได้: {error}", path.display())),
+    }
+}
+
 /// error ตอนบันทึก `markers.json`
 #[derive(Debug)]
 pub enum MarkerFileError {
@@ -204,7 +214,7 @@ impl std::fmt::Display for MarkerFileError {
         match self {
             Self::Broken { path, reason } => write!(
                 f,
-                "ไม่บันทึกทับ {} เพราะไฟล์เดิมเสีย ({reason}) — แก้หรือย้ายไฟล์ก่อน",
+                "ไม่บันทึกทับ {} เพราะไฟล์เดิมเสีย ({reason}) — แก้หรือย้ายไฟล์แล้ว การบันทึกครั้งถัดไปจะอ่านไฟล์ใหม่เอง",
                 path.display()
             ),
             Self::Io { path, source } => write!(f, "บันทึก {} ไม่ได้: {source}", path.display()),
@@ -234,21 +244,9 @@ impl MarkerFile {
     /// ```
     pub fn open(path: impl Into<PathBuf>) -> Self {
         let path = path.into();
-        let (store, load_error) = match std::fs::read_to_string(&path) {
-            Ok(json) => match MarkerStore::from_json(&json) {
-                Ok(store) => (store, None),
-                Err(error) => (
-                    MarkerStore::default(),
-                    Some(format!("{} เสีย: {error}", path.display())),
-                ),
-            },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                (MarkerStore::default(), None)
-            }
-            Err(error) => (
-                MarkerStore::default(),
-                Some(format!("อ่าน {} ไม่ได้: {error}", path.display())),
-            ),
+        let (store, load_error) = match read_store(&path) {
+            Ok(store) => (store, None),
+            Err(reason) => (MarkerStore::default(), Some(reason)),
         };
         Self {
             path,
@@ -320,6 +318,9 @@ impl MarkerFile {
 
     /// บันทึกลงไฟล์ (สร้างโฟลเดอร์แม่ให้); ไฟล์เดิมที่เสียจะไม่ถูกเขียนทับ
     ///
+    /// ถ้าตอนเปิดไฟล์เสีย จะอ่านไฟล์ใหม่ก่อนบันทึก: ผู้ใช้แก้หรือย้ายไฟล์แล้ว = รวม markers
+    /// ในไฟล์กับที่เพิ่งตั้ง แล้วบันทึกได้ทันทีโดยไม่ต้องเปิดแอปใหม่; ยังเสียอยู่ = ไม่เขียนทับ
+    ///
     /// # Arguments
     ///
     /// ไม่มี
@@ -332,16 +333,29 @@ impl MarkerFile {
     ///
     /// ```
     /// let dir = std::env::temp_dir().join(format!("markers-doc-{}", std::process::id()));
-    /// let file = mylist_core::MarkerFile::open(dir.join("markers.json"));
+    /// let mut file = mylist_core::MarkerFile::open(dir.join("markers.json"));
     /// file.save().unwrap();
     /// # std::fs::remove_dir_all(dir).unwrap();
     /// ```
-    pub fn save(&self) -> Result<(), MarkerFileError> {
-        if let Some(reason) = &self.load_error {
-            return Err(MarkerFileError::Broken {
-                path: self.path.clone(),
-                reason: reason.clone(),
-            });
+    pub fn save(&mut self) -> Result<(), MarkerFileError> {
+        if self.load_error.is_some() {
+            match read_store(&self.path) {
+                Ok(mut on_disk) => {
+                    // store ในหน่วยความจำเริ่มว่างตอนไฟล์เสีย จึงมีแค่ไฟล์ที่ผู้ใช้เพิ่งตั้ง
+                    for (path, markers) in std::mem::take(&mut self.store.files) {
+                        on_disk.set(path, markers);
+                    }
+                    self.store = on_disk;
+                    self.load_error = None;
+                }
+                Err(reason) => {
+                    self.load_error = Some(reason.clone());
+                    return Err(MarkerFileError::Broken {
+                        path: self.path.clone(),
+                        reason,
+                    });
+                }
+            }
         }
         let json = self.store.to_json().map_err(MarkerFileError::Json)?;
         if let Some(parent) = self.path.parent() {

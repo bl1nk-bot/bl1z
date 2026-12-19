@@ -353,6 +353,43 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    // สูตรที่คำนวณไม่ได้แค่บางแถว: แถวนั้นได้ช่องว่าง และมีรายการใน cell_errors
+    #[test]
+    fn formula_failing_on_one_row_is_reported_per_cell() {
+        let root = unique_temp_dir();
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("a.md"), "---\nwhen: 2024-01-15\n---\n").unwrap();
+        fs::write(root.join("b.md"), "---\nwhen: nope\n---\n").unwrap();
+        let base = base_view::BaseFile::parse(
+            "formulas:\n  y: year(when)\nviews:\n  - type: table\n    name: T\n    order: [file.name, formula.y]\n    sort:\n      - property: file.name\n        direction: ASC\n",
+        )
+        .unwrap();
+        let files = [PathBuf::from("a.md"), PathBuf::from("b.md")];
+        let plan = resolve_view(&base, "T", &Vault::new(&root), &files).unwrap();
+        assert_eq!(plan.rows[0].cells["formula.y"], "2024");
+        assert_eq!(plan.rows[1].cells["formula.y"], "");
+        assert_eq!(plan.cell_errors.len(), 1);
+        assert_eq!(plan.cell_errors[0].formula, "y");
+        assert_eq!(plan.cell_errors[0].path, "b.md");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    // สูตรที่ syntax ผิดทั้งสูตร = ThumbnailError::Formula ไม่ใช่ตารางที่ช่องว่างเงียบ ๆ
+    #[test]
+    fn formula_syntax_error_fails_the_view() {
+        let root = unique_temp_dir();
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("a.md"), "---\nprice: 10\n---\n").unwrap();
+        let base = base_view::BaseFile::parse(
+            "formulas:\n  broken: price *\nviews:\n  - type: table\n    name: T\n",
+        )
+        .unwrap();
+        let error =
+            resolve_view(&base, "T", &Vault::new(&root), &[PathBuf::from("a.md")]).unwrap_err();
+        assert!(matches!(error, ThumbnailError::Formula(_)), "{error}");
+        fs::remove_dir_all(root).unwrap();
+    }
+
     // วิว cards, list, kanban, map ไม่ถูกปฏิเสธและไม่ถูกลดเป็นตาราง: plan บอกชนิดของมัน
     // kanban แบ่งคอลัมน์ตาม groupBy, map มีเส้นจากลิงก์จริง, cards รู้ว่า property ไหนเป็นรูป
     #[test]
@@ -629,6 +666,33 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    // แถวเต็ม cap ที่ 320x180 ต้องไม่ดัน "+N more" หลุดขอบภาพ: แถวว่าง (ไม่มีตัวอักษร)
+    // จึงมีพิกเซลสว่างในแถบล่างได้จากข้อความ footer เท่านั้น
+    #[cfg(feature = "gpui-render")]
+    #[test]
+    fn gpui_render_keeps_more_footer_visible() {
+        let mut plan = probe_plan("Title");
+        plan.rows = (0..MAX_THUMBNAIL_ROWS)
+            .map(|index| RenderRow {
+                path: format!("{index}.md"),
+                cells: BTreeMap::new(),
+            })
+            .collect();
+        plan.total_rows = MAX_THUMBNAIL_ROWS + 7;
+        let Some(image) = render_or_skip(&plan) else {
+            return;
+        };
+        let band = image.height() - 24;
+        let lit = image
+            .enumerate_pixels()
+            .filter(|(_, y, p)| *y >= band && p.0[0] > 100 && p.0[1] > 100)
+            .count();
+        assert!(
+            lit > 10,
+            "footer text missing in bottom band ({lit} lit pixels)"
+        );
+    }
+
     // รูปใน property ต้องถูกวาดเป็นรูป ไม่ใช่ข้อความ path: รูปสีแดงล้วนต้องมีพิกเซลแดงในภาพ
     #[cfg(feature = "gpui-render")]
     #[test]
@@ -645,7 +709,10 @@ mod tests {
         }];
         plan.rows[0].cells = BTreeMap::from([("cover".to_owned(), "[[red.png]]".to_owned())]);
         plan.asset_root = root.clone();
-        let Some(image) = render_or_skip(&plan) else {
+        let rendered = render_or_skip(&plan);
+        // ลบโฟลเดอร์ก่อนตรวจผล: ทั้งกรณีข้าม (host ไม่มี renderer) และกรณี assert ล้ม
+        fs::remove_dir_all(root).unwrap();
+        let Some(image) = rendered else {
             return;
         };
         let red = image
@@ -653,7 +720,6 @@ mod tests {
             .filter(|p| p.0[0] > 200 && p.0[1] < 60 && p.0[2] < 60)
             .count();
         assert!(red > 50, "expected red image pixels, got {red}");
-        fs::remove_dir_all(root).unwrap();
     }
 
     fn unique_temp_dir() -> PathBuf {
