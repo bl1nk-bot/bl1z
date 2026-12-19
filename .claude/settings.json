@@ -1,0 +1,18 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(git commit*)",
+            "command": "root=\"$(git rev-parse --show-toplevel)\" && log=\"$(git rev-parse --git-dir)/verify-precommit.log\" && bash \"$root/scripts/verify.sh\" --no-render >\"$log\" 2>&1 || { echo \"verify.sh ไม่ผ่าน ห้าม commit (ดู $log)\" >&2; exit 2; }",
+            "timeout": 1200,
+            "statusMessage": "กำลังรัน scripts/verify.sh ก่อน commit..."
+          }
+        ]
+      }
+    ]
+  }
+}

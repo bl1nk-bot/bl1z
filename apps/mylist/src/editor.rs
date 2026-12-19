@@ -377,7 +377,7 @@ impl EditorView {
 
         // สูตรก่อน filter เพราะ filter อ้าง `formula.*` ได้
         let mut notes = Vec::new();
-        let report = base_view::formula::apply(&mut table, &base.formulas)
+        let report = base_view::formula::apply(&mut table, &base.formulas, &view.order)
             .map_err(|error| fail("table.formula_failed", &error))?;
         if !report.cell_errors.is_empty() {
             for error in &report.cell_errors {
@@ -389,6 +389,7 @@ impl EditorView {
             let count = report.cell_errors.len().to_string();
             notes.push(i18n.format("table.cell_errors", &[("count", &count)]));
         }
+        let typed = report.values;
         for filters in [base.filters.as_ref(), view.filters.as_ref()]
             .into_iter()
             .flatten()
@@ -405,15 +406,22 @@ impl EditorView {
         model.labels = labels;
         match kind {
             ViewKind::Table => {
+                // groupOrder ซ่อนบางกลุ่มได้: ตัดตารางเหลือแถวที่เห็นก่อน summary จะนับ
                 if let Some(group_by) = &view.group_by {
-                    model.groups =
-                        base_view::group_rows(&model.table, group_by, view.group_order.as_deref());
+                    model.groups = base_view::group_table(
+                        &mut model.table,
+                        group_by,
+                        view.group_order.as_deref(),
+                    );
                 }
                 // summary ที่เสียแจ้งรวมครั้งเดียว (รายละเอียดราย column ลง log) คอลัมน์อื่นยังแสดง
                 let mut summary_failed = false;
-                for (column, summary) in
-                    base_view::summary::compute(&model.table, &view.summaries, &base.summaries)
-                {
+                for (column, summary) in base_view::summary::compute(
+                    &model.table,
+                    &view.summaries,
+                    &base.summaries,
+                    &typed,
+                ) {
                     match summary {
                         Ok(text) => {
                             model.summaries.insert(column, text);

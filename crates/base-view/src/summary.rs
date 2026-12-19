@@ -3,7 +3,7 @@
 //! สูตรที่นิยามเองอยู่ใน `summaries:` ระดับไฟล์ และได้ตัวแปร `values` เป็น list ของทุกค่า
 //! ในคอลัมน์นั้น (ค่าว่างเป็น null ตามสเปก Obsidian) เช่น `max(values)`
 
-use crate::formula::value_to_cell;
+use crate::formula::{value_to_cell, TypedCells};
 use crate::Table;
 use bl1z::builtins::date::parse_timestamp;
 use bl1z::{evaluate_with_config, parse, tokenize, Context, Value};
@@ -24,6 +24,8 @@ pub enum SummaryError {
 /// * `table` - ตารางหลัง filter/sort/limit
 /// * `view_summaries` - คอลัมน์ → ชื่อ summary จาก `summaries:` ของ view
 /// * `custom` - ชื่อ → สูตร จาก `summaries:` ระดับไฟล์ (ใช้ตัวแปร `values`)
+/// * `typed` - ค่าที่มีชนิดของคอลัมน์สูตรจาก [`crate::formula::FormulaReport::values`]
+///   (list ของสูตรเข้าถึง `values` เป็น list ไม่ใช่ข้อความ)
 ///
 /// # Returns
 ///
@@ -38,13 +40,14 @@ pub enum SummaryError {
 /// let row = |p: &str| Row { path: "a.md".into(), cells: BTreeMap::from([("price".into(), p.into())]) };
 /// let table = Table { columns: vec!["price".into()], rows: vec![row("2"), row("3")] };
 /// let view = BTreeMap::from([("price".to_string(), "Sum".to_string())]);
-/// let out = summary::compute(&table, &view, &BTreeMap::new());
+/// let out = summary::compute(&table, &view, &BTreeMap::new(), &BTreeMap::new());
 /// assert_eq!(out["price"], Ok("5".to_string()));
 /// ```
 pub fn compute(
     table: &Table,
     view_summaries: &BTreeMap<String, String>,
     custom: &BTreeMap<String, String>,
+    typed: &TypedCells,
 ) -> BTreeMap<String, Result<String, SummaryError>> {
     let mut out = BTreeMap::new();
     for (column, name) in view_summaries {
@@ -60,7 +63,22 @@ pub fn compute(
             })
             .collect();
         let result = match custom.get(name) {
-            Some(expression) => custom_summary(name, expression, column, &values),
+            Some(expression) => {
+                // ช่องสูตรใช้ค่าที่มีชนิดจากตอนคำนวณ (list ยังเป็น list); ช่องอื่นแปลงจากข้อความ
+                let typed_values = table
+                    .rows
+                    .iter()
+                    .zip(&values)
+                    .map(|(row, raw)| {
+                        match typed.get(&row.path).and_then(|cells| cells.get(column)) {
+                            Some(value) => value.clone(),
+                            None if raw.is_empty() => Value::Null,
+                            None => crate::expr::cell_value(column, Some(raw)),
+                        }
+                    })
+                    .collect();
+                custom_summary(name, expression, typed_values)
+            }
             None => builtin(name, &values).ok_or_else(|| SummaryError::Unknown(name.clone())),
         };
         out.insert(column.clone(), result);
@@ -70,11 +88,19 @@ pub fn compute(
 
 fn builtin(name: &str, values: &[&str]) -> Option<String> {
     let filled: Vec<&str> = values.iter().copied().filter(|v| !v.is_empty()).collect();
-    let numbers: Vec<f64> = filled.iter().filter_map(|v| v.parse().ok()).collect();
-    let dates: Vec<(jiff::Timestamp, &str)> = filled
+    // ค่าที่ไม่ใช่ตัวเลขจริง (NaN, inf) ถูกข้ามเงียบ ๆ เหมือน Excel/Notion
+    let numbers: Vec<f64> = filled
         .iter()
-        .filter_map(|v| parse_timestamp(v).ok().map(|at| (at, *v)))
+        .filter_map(|v| v.parse::<f64>().ok())
+        .filter(|n| n.is_finite())
         .collect();
+    // ข้อความวันที่ parse เฉพาะเมื่อสรุปที่ขอใช้ (Range/Earliest/Latest) ไม่ต้องเสียเวลาทุกคอลัมน์
+    let dates = || -> Vec<(jiff::Timestamp, &str)> {
+        filled
+            .iter()
+            .filter_map(|v| parse_timestamp(v).ok().map(|at| (at, *v)))
+            .collect()
+    };
     let count = |n: usize| Some(n.to_string());
     let number = |n: Option<f64>| Some(n.map(format_number).unwrap_or_default());
     match name {
@@ -83,7 +109,7 @@ fn builtin(name: &str, values: &[&str]) -> Option<String> {
         "Min" => number(numbers.iter().copied().reduce(f64::min)),
         "Max" => number(numbers.iter().copied().reduce(f64::max)),
         // ตัวเลขใช้ max − min; คอลัมน์วันที่ใช้ Latest − Earliest ตามสเปก Obsidian
-        "Range" if numbers.is_empty() && !dates.is_empty() => Some(date_range(&dates)),
+        "Range" if numbers.is_empty() && !dates().is_empty() => Some(date_range(&dates())),
         "Range" => number(
             numbers
                 .iter()
@@ -100,14 +126,14 @@ fn builtin(name: &str, values: &[&str]) -> Option<String> {
         })),
         // เทียบเป็นเวลา (offset ต่างกันก็ถูก) แล้วแสดงข้อความเดิมของค่านั้น
         "Earliest" => Some(
-            dates
+            dates()
                 .iter()
                 .min_by_key(|(at, _)| *at)
                 .map(|(_, raw)| raw.to_string())
                 .unwrap_or_default(),
         ),
         "Latest" => Some(
-            dates
+            dates()
                 .iter()
                 .max_by_key(|(at, _)| *at)
                 .map(|(_, raw)| raw.to_string())
@@ -149,8 +175,7 @@ fn date_range(dates: &[(jiff::Timestamp, &str)]) -> String {
 fn custom_summary(
     name: &str,
     expression: &str,
-    column: &str,
-    values: &[&str],
+    values: Vec<Value>,
 ) -> Result<String, SummaryError> {
     let fail = |message: String| SummaryError::Formula {
         name: name.to_owned(),
@@ -160,18 +185,7 @@ fn custom_summary(
         .and_then(|tokens| parse(&tokens))
         .map_err(|error| fail(error.to_string()))?;
     let mut context = Context::new();
-    context.set(
-        "values",
-        Value::Array(
-            values
-                .iter()
-                .map(|v| match *v {
-                    "" => Value::Null,
-                    raw => crate::expr::cell_value(column, Some(raw)),
-                })
-                .collect(),
-        ),
-    );
+    context.set("values", Value::Array(values));
     let value = evaluate_with_config(
         &ast,
         &context,

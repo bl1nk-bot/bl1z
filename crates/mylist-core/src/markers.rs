@@ -195,6 +195,9 @@ pub struct MarkerFile {
     path: PathBuf,
     store: MarkerStore,
     load_error: Option<String>,
+    /// เปิดแล้วไฟล์เสีย: store เริ่มว่าง จึงต้องรวมกับไฟล์เมื่ออ่านได้อีกครั้ง
+    /// (ไฟล์ที่เสียทีหลังไม่รวม เพราะ store ในหน่วยความจำเป็นตัวจริงอยู่แล้ว)
+    merge_on_recover: bool,
 }
 
 /// อ่าน store จากดิสก์: ไม่มีไฟล์ = ว่าง, อ่านไม่ได้หรือ JSON เสีย = ข้อความบอก path และสาเหตุ
@@ -263,6 +266,7 @@ impl MarkerFile {
         };
         Self {
             path,
+            merge_on_recover: load_error.is_some(),
             store,
             load_error,
         }
@@ -380,10 +384,10 @@ impl MarkerFile {
                 });
             }
         };
-        if self.load_error.is_some() {
+        if self.merge_on_recover {
             // ไฟล์เสียตอนเปิดแล้วผู้ใช้แก้ให้อ่านได้: store ในหน่วยความจำเริ่มว่าง ผู้ใช้จึงไม่เคย
             // เห็น marker เดิมของไฟล์เดียวกัน รวมสองชุดต่อไฟล์ ไม่ใช่ให้ชุดใหม่ (อาจว่าง) ทับของเดิม
-            // (ไฟล์ปกติไม่รวม: store ในหน่วยความจำเป็นตัวจริง การเอา marker ออกจึงบันทึกได้)
+            // (ไฟล์ปกติหรือเสียทีหลังไม่รวม: store ในหน่วยความจำเป็นตัวจริง การเอา marker ออกจึงบันทึกได้)
             let mut merged_store = on_disk;
             for (path, markers) in std::mem::take(&mut self.store.files) {
                 let merged = match merged_store.get(&path) {
@@ -393,7 +397,6 @@ impl MarkerFile {
                 merged_store.set(path, merged);
             }
             self.store = merged_store;
-            self.load_error = None;
         }
         let json = self.store.to_json().map_err(MarkerFileError::Json)?;
         if let Some(parent) = self.path.parent() {
@@ -408,6 +411,10 @@ impl MarkerFile {
                 path: self.path.clone(),
                 source,
             }
-        })
+        })?;
+        // ล้างสถานะกู้คืนหลังเขียนสำเร็จเท่านั้น: เขียนล้ม = ครั้งหน้ายังรวมกับไฟล์ ไม่ทิ้ง marker เดิม
+        self.load_error = None;
+        self.merge_on_recover = false;
+        Ok(())
     }
 }

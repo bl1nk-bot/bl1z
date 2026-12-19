@@ -44,10 +44,16 @@ pub fn register(registry: &mut FunctionRegistry) {
         arity: 2,
         call: |args, _| {
             let wanted = link_name(text_arg("hasLink", &args[1])?);
+            // เทียบทั้งข้อความลิงก์ตามที่เขียน และ path ในคลังที่ลิงก์ชี้ไปจริง
+            // (`[[./b]]` จาก notes/a.md ตรงกับ "notes/b.md")
+            let wanted_path = wanted.trim_start_matches('/');
             Ok(Value::Bool(
                 file_list(&args[0], "outlinks")
                     .iter()
-                    .any(|link| link_name(link) == wanted),
+                    .any(|link| link_name(link) == wanted)
+                    || file_list(&args[0], "outlink_paths")
+                        .iter()
+                        .any(|path| link_name(path) == wanted_path),
             ))
         },
     });

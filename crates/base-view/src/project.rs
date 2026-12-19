@@ -105,14 +105,25 @@ pub fn group_rows(
         return order
             .iter()
             .filter_map(|value| {
-                let key = match value {
-                    serde_yaml::Value::Null => String::new(),
-                    serde_yaml::Value::String(text) => text.trim().to_owned(),
-                    serde_yaml::Value::Number(number) => number.to_string(),
-                    serde_yaml::Value::Bool(flag) => flag.to_string(),
+                let at = match value {
+                    serde_yaml::Value::Null => *index.get("")?,
+                    serde_yaml::Value::String(text) => *index.get(text.trim())?,
+                    // ตัวเลขเทียบตามค่า: `1.0` ตรงกับช่อง "1" (ผลสูตร) และช่อง "1.0"
+                    serde_yaml::Value::Number(number) => {
+                        let wanted = number.as_f64()?;
+                        match index.get(&number.to_string()) {
+                            Some(&at) => at,
+                            None => slots.iter().position(|slot| {
+                                slot.as_ref().is_some_and(|group| {
+                                    group.key.parse::<f64>().ok() == Some(wanted)
+                                })
+                            })?,
+                        }
+                    }
+                    serde_yaml::Value::Bool(flag) => *index.get(flag.to_string().as_str())?,
                     _ => return None,
                 };
-                slots.get_mut(*index.get(&key)?)?.take()
+                slots.get_mut(at)?.take()
             })
             .collect();
     }
@@ -122,6 +133,49 @@ pub fn group_rows(
         .as_deref()
         .is_some_and(|direction| direction.eq_ignore_ascii_case("desc"));
     groups.sort_by(|left, right| compare(Some(&left.key), Some(&right.key), descending));
+    groups
+}
+
+/// จัดกลุ่มแบบ [`group_rows`] แล้วเหลือใน `table` เฉพาะแถวที่กลุ่มแสดง
+///
+/// `groupOrder` ซ่อนกลุ่มที่ไม่ได้ระบุ: แถวที่ถูกซ่อนต้องไม่อยู่ในตาราง ไม่งั้นสรุปท้ายคอลัมน์
+/// นับแถวที่มองไม่เห็น และ `groupOrder: []` จะกลายเป็นการแสดงทุกแถวแบบไม่จัดกลุ่ม
+///
+/// # Arguments
+///
+/// * `table` - ตารางหลัง filter/sort/limit (ถูกตัดเหลือแถวที่เห็น)
+/// * `group_by` - property และ direction จาก `groupBy:` ของ view
+/// * `group_order` - ค่าจาก `groupOrder:` ของ view
+///
+/// # Returns
+///
+/// กลุ่มตามลำดับที่ต้องแสดง (เหมือน [`group_rows`])
+///
+/// # Examples
+///
+/// ```
+/// use base_view::{dataset::Row, group_table, GroupBy, Table};
+/// use std::collections::BTreeMap;
+/// let row = |s: &str| Row { path: s.into(), cells: BTreeMap::from([("status".into(), s.into())]) };
+/// let mut table = Table { columns: vec![], rows: vec![row("todo"), row("done")] };
+/// let by = GroupBy { property: "status".into(), direction: None };
+/// let order = vec![serde_yaml::Value::from("todo")];
+/// let groups = group_table(&mut table, &by, Some(&order));
+/// assert_eq!(groups.len(), 1);
+/// assert_eq!(table.rows.len(), 1);
+/// ```
+pub fn group_table(
+    table: &mut Table,
+    group_by: &GroupBy,
+    group_order: Option<&[serde_yaml::Value]>,
+) -> Vec<RowGroup> {
+    let groups = group_rows(table, group_by, group_order);
+    if group_order.is_some() {
+        table.rows = groups
+            .iter()
+            .flat_map(|group| group.rows.iter().cloned())
+            .collect();
+    }
     groups
 }
 
