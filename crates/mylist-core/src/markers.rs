@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound;
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum MarkerKind {
@@ -102,5 +103,189 @@ impl MarkerStore {
 
     pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
         serde_json::from_str(json)
+    }
+}
+
+/// ไฟล์ `markers.json` บนดิสก์ พร้อมสถานะว่าอ่านได้หรือไม่
+///
+/// ไฟล์ที่ไม่มีอยู่ = เริ่มว่างและบันทึกได้; ไฟล์ที่อ่านไม่ได้หรือ JSON เสีย
+/// จะเก็บ error ไว้และห้ามบันทึกทับ เพื่อไม่ให้ markers เดิมของผู้ใช้หาย
+#[derive(Debug)]
+pub struct MarkerFile {
+    path: PathBuf,
+    store: MarkerStore,
+    load_error: Option<String>,
+}
+
+/// error ตอนบันทึก `markers.json`
+#[derive(Debug)]
+pub enum MarkerFileError {
+    /// ไฟล์เดิมอ่านไม่ได้ตอนเปิด จึงไม่บันทึกทับ
+    Broken {
+        path: PathBuf,
+        reason: String,
+    },
+    Io {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    Json(serde_json::Error),
+}
+
+impl std::fmt::Display for MarkerFileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Broken { path, reason } => write!(
+                f,
+                "ไม่บันทึกทับ {} เพราะไฟล์เดิมเสีย ({reason}) — แก้หรือย้ายไฟล์ก่อน",
+                path.display()
+            ),
+            Self::Io { path, source } => write!(f, "บันทึก {} ไม่ได้: {source}", path.display()),
+            Self::Json(source) => write!(f, "แปลง markers เป็น JSON ไม่ได้: {source}"),
+        }
+    }
+}
+
+impl std::error::Error for MarkerFileError {}
+
+impl MarkerFile {
+    /// เปิดไฟล์ markers; error ตอนอ่านเก็บไว้ที่ [`MarkerFile::load_error`]
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - ตำแหน่ง `markers.json`
+    ///
+    /// # Returns
+    ///
+    /// `MarkerFile` เสมอ: ไม่มีไฟล์ = ว่าง, ไฟล์เสีย = ว่างและ `load_error` มีค่า
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let file = mylist_core::MarkerFile::open("/no/such/markers.json");
+    /// assert!(file.load_error().is_none());
+    /// ```
+    pub fn open(path: impl Into<PathBuf>) -> Self {
+        let path = path.into();
+        let (store, load_error) = match std::fs::read_to_string(&path) {
+            Ok(json) => match MarkerStore::from_json(&json) {
+                Ok(store) => (store, None),
+                Err(error) => (
+                    MarkerStore::default(),
+                    Some(format!("{} เสีย: {error}", path.display())),
+                ),
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                (MarkerStore::default(), None)
+            }
+            Err(error) => (
+                MarkerStore::default(),
+                Some(format!("อ่าน {} ไม่ได้: {error}", path.display())),
+            ),
+        };
+        Self {
+            path,
+            store,
+            load_error,
+        }
+    }
+
+    /// ข้อความ error ตอนเปิด (None = อ่านได้หรือยังไม่มีไฟล์)
+    ///
+    /// # Arguments
+    ///
+    /// ไม่มี
+    ///
+    /// # Returns
+    ///
+    /// ข้อความที่บอก path และสาเหตุ หรือ `None`
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let file = mylist_core::MarkerFile::open("/no/such/markers.json");
+    /// assert_eq!(file.load_error(), None);
+    /// ```
+    pub fn load_error(&self) -> Option<&str> {
+        self.load_error.as_deref()
+    }
+
+    /// markers ทั้งหมดที่อ่านได้
+    ///
+    /// # Arguments
+    ///
+    /// ไม่มี
+    ///
+    /// # Returns
+    ///
+    /// store สำหรับอ่าน
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let file = mylist_core::MarkerFile::open("/no/such/markers.json");
+    /// assert!(file.store().get("a.md").is_none());
+    /// ```
+    pub fn store(&self) -> &MarkerStore {
+        &self.store
+    }
+
+    /// markers สำหรับแก้ก่อน [`MarkerFile::save`]
+    ///
+    /// # Arguments
+    ///
+    /// ไม่มี
+    ///
+    /// # Returns
+    ///
+    /// store สำหรับแก้
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let mut file = mylist_core::MarkerFile::open("/no/such/markers.json");
+    /// file.store_mut().set("a.md", mylist_core::Markers::default());
+    /// assert!(file.store().get("a.md").is_some());
+    /// ```
+    pub fn store_mut(&mut self) -> &mut MarkerStore {
+        &mut self.store
+    }
+
+    /// บันทึกลงไฟล์ (สร้างโฟลเดอร์แม่ให้); ไฟล์เดิมที่เสียจะไม่ถูกเขียนทับ
+    ///
+    /// # Arguments
+    ///
+    /// ไม่มี
+    ///
+    /// # Returns
+    ///
+    /// `Ok(())` หรือ [`MarkerFileError::Broken`] เมื่อไฟล์เดิมเสีย และ error ของ I/O/JSON
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let dir = std::env::temp_dir().join(format!("markers-doc-{}", std::process::id()));
+    /// let file = mylist_core::MarkerFile::open(dir.join("markers.json"));
+    /// file.save().unwrap();
+    /// # std::fs::remove_dir_all(dir).unwrap();
+    /// ```
+    pub fn save(&self) -> Result<(), MarkerFileError> {
+        if let Some(reason) = &self.load_error {
+            return Err(MarkerFileError::Broken {
+                path: self.path.clone(),
+                reason: reason.clone(),
+            });
+        }
+        let json = self.store.to_json().map_err(MarkerFileError::Json)?;
+        if let Some(parent) = self.path.parent() {
+            std::fs::create_dir_all(parent).map_err(|source| MarkerFileError::Io {
+                path: parent.to_path_buf(),
+                source,
+            })?;
+        }
+        std::fs::write(&self.path, json).map_err(|source| MarkerFileError::Io {
+            path: self.path.clone(),
+            source,
+        })
     }
 }
