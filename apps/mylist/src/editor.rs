@@ -377,7 +377,9 @@ impl EditorView {
 
         // สูตรก่อน filter เพราะ filter อ้าง `formula.*` ได้
         let mut notes = Vec::new();
-        let report = base_view::formula::apply(&mut table, &base.formulas, &view.order)
+        // สูตรและ summary ของรอบนี้ใช้งบเวลาก้อนเดียวกัน
+        let budget = base_view::formula::TableBudget::new(base_view::formula::TABLE_EVAL_LIMIT);
+        let report = base_view::formula::apply(&mut table, &base.formulas, &view.order, &budget)
             .map_err(|error| fail("table.formula_failed", &error))?;
         if !report.cell_errors.is_empty() {
             for error in &report.cell_errors {
@@ -421,6 +423,7 @@ impl EditorView {
                     &view.summaries,
                     &base.summaries,
                     &typed,
+                    &budget,
                 ) {
                     match summary {
                         Ok(text) => {

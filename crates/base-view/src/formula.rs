@@ -8,11 +8,78 @@ use crate::expr::{compile, CompiledExpr};
 use crate::Table;
 use bl1z::Value;
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::{Duration, Instant};
 
 /// เพดานเวลารวมของการประเมินทั้งตารางหนึ่งรอบ ใช้ทั้งสูตรทุกแถวและ summary ทุกคอลัมน์
 /// (แต่ละครั้งที่ประเมินมีเพดานของตัวเองอยู่แล้ว แต่ตารางหลายพันแถวหรือหลายสิบคอลัมน์
 /// ที่ชนเพดานทุกครั้งจะค้างนานเกินรับได้)
-pub(crate) const MAX_TABLE_EVAL_MS: u64 = 2_000;
+pub const TABLE_EVAL_LIMIT: Duration = Duration::from_secs(2);
+
+/// เวลาที่เหลือของการประเมินทั้งตารางหนึ่งรอบ: สร้างครั้งเดียวต่อรอบแล้วส่งให้ทั้ง
+/// [`apply`] และ [`crate::summary::compute`] ใช้ร่วมกัน
+#[derive(Debug, Clone, Copy)]
+pub struct TableBudget {
+    deadline: Instant,
+    limit: Duration,
+}
+
+impl TableBudget {
+    /// เริ่มนับเวลาตอนนี้ ให้ทั้งรอบใช้ได้ไม่เกิน `limit`
+    ///
+    /// # Arguments
+    ///
+    /// * `limit` - เวลารวมที่ทั้งรอบใช้ได้ ปกติคือ [`TABLE_EVAL_LIMIT`]
+    ///
+    /// # Returns
+    ///
+    /// งบเวลาที่เริ่มนับแล้ว
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use base_view::formula::{TableBudget, TABLE_EVAL_LIMIT};
+    /// let budget = TableBudget::new(TABLE_EVAL_LIMIT);
+    /// assert_eq!(budget.limit(), TABLE_EVAL_LIMIT);
+    /// ```
+    pub fn new(limit: Duration) -> Self {
+        Self {
+            deadline: Instant::now() + limit,
+            limit,
+        }
+    }
+
+    /// เวลารวมที่ทั้งรอบใช้ได้
+    ///
+    /// # Returns
+    ///
+    /// ค่า `limit` ที่ให้ตอนสร้าง
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use base_view::formula::TableBudget;
+    /// use std::time::Duration;
+    /// assert_eq!(TableBudget::new(Duration::from_millis(5)).limit(), Duration::from_millis(5));
+    /// ```
+    pub fn limit(&self) -> Duration {
+        self.limit
+    }
+
+    /// เวลาที่ยังเหลือ (ศูนย์เมื่อหมดแล้ว) ใช้เป็นเพดานของการประเมินครั้งถัดไป
+    pub(crate) fn remaining(&self) -> Duration {
+        self.deadline.saturating_duration_since(Instant::now())
+    }
+
+    /// ใช้เวลาหมดงบแล้วหรือยัง
+    pub(crate) fn exceeded(&self) -> bool {
+        self.remaining().is_zero()
+    }
+
+    /// เพดานเป็นมิลลิวินาทีสำหรับข้อความ error
+    pub(crate) fn limit_ms(&self) -> u64 {
+        u64::try_from(self.limit.as_millis()).unwrap_or(u64::MAX)
+    }
+}
 
 /// error ระดับสูตร (ทั้งคอลัมน์ใช้ไม่ได้)
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -52,6 +119,7 @@ pub struct FormulaReport {
 /// * `formulas` - ชื่อสูตร → expression จาก `formulas:` ของ `.base`
 /// * `order` - `order:` ของ view: ว่าง = ต่อคอลัมน์สูตรท้าย `table.columns`;
 ///   มีค่า = คอลัมน์ตาม order อยู่แล้ว สูตรที่ไม่อยู่ใน order คำนวณไว้แต่ไม่แสดง
+/// * `budget` - งบเวลาของรอบนี้ (ใช้ต่อกับ summary ของรอบเดียวกัน)
 ///
 /// # Returns
 ///
@@ -71,13 +139,14 @@ pub struct FormulaReport {
 ///     }],
 /// };
 /// let formulas = BTreeMap::from([("total".to_string(), "price * qty".to_string())]);
-/// formula::apply(&mut table, &formulas, &[]).unwrap();
+/// formula::apply(&mut table, &formulas, &[], &formula::TableBudget::new(formula::TABLE_EVAL_LIMIT)).unwrap();
 /// assert_eq!(table.rows[0].cells["formula.total"], "30");
 /// ```
 pub fn apply(
     table: &mut Table,
     formulas: &BTreeMap<String, String>,
     order: &[String],
+    budget: &TableBudget,
 ) -> Result<FormulaReport, FormulaError> {
     let mut compiled: BTreeMap<&str, CompiledExpr> = BTreeMap::new();
     for (name, expression) in formulas {
@@ -89,8 +158,6 @@ pub fn apply(
     }
 
     let mut report = FormulaReport::default();
-    let started = std::time::Instant::now();
-    let limit = std::time::Duration::from_millis(MAX_TABLE_EVAL_MS);
     // ค่าที่มีชนิดของสูตรก่อนหน้าแยกตามแถว ให้สูตรที่พึ่งกันเห็น list เป็น list
     let mut known: Vec<BTreeMap<String, Value>> = vec![BTreeMap::new(); table.rows.len()];
     // บันทึกค่าเดิมของทุกช่องที่เขียน เพื่อคืนตารางตามเดิมเมื่อหมดเวลากลางทาง
@@ -101,7 +168,8 @@ pub fn apply(
         let expr = &compiled[name];
         let column = format!("formula.{name}");
         for (index, (row, known)) in table.rows.iter_mut().zip(known.iter_mut()).enumerate() {
-            let cell = match expr.eval_value_with(row, known) {
+            // แต่ละช่องใช้ได้ไม่เกินเวลาที่ยังเหลือของทั้งรอบ
+            let cell = match expr.eval_value_within(row, known, budget.remaining()) {
                 Ok(value) => {
                     let cell = value_to_cell(&value);
                     known.insert(column.clone(), value);
@@ -118,7 +186,7 @@ pub fn apply(
             };
             let previous = row.cells.insert(column.clone(), cell);
             undo.push((index, column.clone(), previous));
-            if started.elapsed() > limit {
+            if budget.exceeded() {
                 for (index, column, previous) in undo.into_iter().rev() {
                     let cells = &mut table.rows[index].cells;
                     match previous {
@@ -129,7 +197,7 @@ pub fn apply(
                 table.columns.truncate(columns_before);
                 return Err(FormulaError::Timeout {
                     name: name.to_owned(),
-                    limit_ms: MAX_TABLE_EVAL_MS,
+                    limit_ms: budget.limit_ms(),
                 });
             }
         }
