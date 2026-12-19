@@ -319,7 +319,7 @@ impl FunctionRegistry {
         self.functions.get(name).map(|info| &info.builtin)
     }
 
-    /// Finds a function by name, returning name and arity.
+    /// Finds a function by name, returning its arity, call pointer and boxed dispatch target.
     ///
     /// Internal method for evaluation.
     pub(crate) fn find_info(&self, name: &str) -> Option<FunctionInfoRef<'_>> {

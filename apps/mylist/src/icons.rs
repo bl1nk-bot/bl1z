@@ -11,7 +11,13 @@
 use gpui::{svg, Svg};
 
 /// ไอคอนเชิงความหมายที่ใช้ในแอป — เป็นชุดคำศัพท์ไอคอนที่กำหนดไว้ล่วงหน้า (มี SVG ครบ) จึงยังมีตัวที่ไม่ถูกเรียก
-#[cfg_attr(not(test), expect(dead_code, reason = "ชุดไอคอนที่กำหนดไว้ล่วงหน้าพร้อม SVG ครบ ยังไม่ถูกเรียกครบทุกตัว"))]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "ชุดไอคอนที่กำหนดไว้ล่วงหน้าพร้อม SVG ครบ ยังไม่ถูกเรียกครบทุกตัว"
+    )
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AppIcon {
     NewDocument,

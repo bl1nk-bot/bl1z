@@ -13,7 +13,13 @@ use std::sync::OnceLock;
 
 use unicode_width::UnicodeWidthStr;
 
-#[cfg_attr(not(test), expect(dead_code, reason = "Center/Right ใช้เฉพาะในเทสต์และ markdown เท่านั้น ยังไม่มีคำสั่ง CLI ไหนสร้าง รอเจ้าของตัดสินว่าจะตัดหรือเก็บ"))]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "Center/Right ใช้เฉพาะในเทสต์และ markdown เท่านั้น ยังไม่มีคำสั่ง CLI ไหนสร้าง รอเจ้าของตัดสินว่าจะตัดหรือเก็บ"
+    )
+)]
 #[derive(Clone, Copy)]
 pub enum Align {
     Left,

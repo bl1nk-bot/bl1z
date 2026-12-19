@@ -19,6 +19,12 @@ cargo check --workspace --all-features
 # จึงถูกตรวจผ่าน dependency path จริงเท่านั้น
 cargo test --workspace --all-features
 cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo clippy --workspace --all-targets -- -D warnings
+# clippy::allow_attributes มองไม่เห็น #![allow] ระดับ crate จึงตรวจเอง: ปิดคำเตือนได้เฉพาะ expect พร้อม reason
+if grep -rnE '#!\[(cfg_attr\([^]]*, *)?allow\(' --include=*.rs crates apps; then
+    echo "พบ #![allow(...)] ระดับ crate: ใช้ #![expect(..., reason = \"...\")] แทน" >&2
+    exit 1
+fi
 if [ "$run_render" = 1 ]; then
     cargo run -p base-gpui-thumbnail --features gpui-render --example render_probe
 fi

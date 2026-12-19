@@ -50,7 +50,10 @@ impl FormulaCache {
     /// Inserts a formula and its parsed AST into the cache.
     ///
     /// If the cache is at capacity, the oldest entry is evicted.
-    #[expect(clippy::map_entry, reason = "contains_key แล้วค่อย insert ในกิ่งเดียวกัน ยังไม่ได้เขียนใหม่ให้ใช้ entry")]
+    #[expect(
+        clippy::map_entry,
+        reason = "contains_key แล้วค่อย insert ในกิ่งเดียวกัน ยังไม่ได้เขียนใหม่ให้ใช้ entry"
+    )]
     pub fn insert(&mut self, formula: String, ast: SpannedExpr) {
         if self.entries.contains_key(&formula) {
             // Update existing entry (no eviction needed)
