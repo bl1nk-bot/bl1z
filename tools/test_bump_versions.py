@@ -10,7 +10,6 @@ ROOT = Path(__file__).resolve().parent.parent
 with tempfile.TemporaryDirectory() as temp:
     workdir = Path(temp)
     (workdir / "tools").mkdir()
-    (workdir / "tools" / "sync_docs.py").touch()
     (workdir / "tools" / "resolve_version.py").touch()
 
     def preflight(mapping):

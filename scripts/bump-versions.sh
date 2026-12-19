@@ -6,8 +6,6 @@
 # หลักการ: ไม่มี hardcode — phase->version มาจาก .bump-version.json
 # (phase_to_version) และทุกไฟล์ที่ต้องเปลี่ยนมี marker/ตำแหน่งของตัวเอง:
 #   - Cargo.toml          : version = "..."
-#   - README + .th.md     : badge version-X.Y.Z (sync_docs.py)
-#   - CHANGELOG + .th.md  : marker `## [Unreleased]` -> เปลี่ยนเป็นเวอร์ชันใหม่
 #   - .bump-version.json  : current/next อัปเดตเอง
 
 set -e
@@ -24,11 +22,11 @@ CONFIG_FILE=".bump-version.json"
 
 # Parse the configuration before changing any release metadata.
 if ! command -v python3 >/dev/null 2>&1; then
-    echo "error: python3 required for version resolution and doc sync"
+    echo "error: python3 required for version resolution"
     exit 1
 fi
-if [[ ! -f "$CONFIG_FILE" || ! -f "tools/sync_docs.py" || ! -f "tools/resolve_version.py" ]]; then
-    echo "error: $CONFIG_FILE, tools/sync_docs.py, and tools/resolve_version.py are required"
+if [[ ! -f "$CONFIG_FILE" || ! -f "tools/resolve_version.py" ]]; then
+    echo "error: $CONFIG_FILE and tools/resolve_version.py are required"
     exit 1
 fi
 python3 - "$CONFIG_FILE" <<'PY'
@@ -85,11 +83,6 @@ if [ -f "Cargo.toml" ]; then
     echo "Updated Cargo.toml to ${VERSION}"
 fi
 
-# Sync doc version refs (README + docs/th/README.th.md) — กลไก, ไม่ต้องมือแก้
-python3 tools/sync_docs.py version "$VERSION"
-# Changelog: marker `## [Unreleased]` -> `## [VERSION] - date` (EN + TH)
-python3 tools/sync_docs.py changelog "$VERSION"
-
 # Update .bump-version.json state (current/next)
 python3 - "$VERSION" "$INPUT" <<'PY'
 import json, sys
@@ -115,4 +108,4 @@ print(f"Updated .bump-version.json: current={sys.argv[1]}, next={cfg['next_versi
 PY
 
 echo "Version bump complete: ${VERSION}"
-echo "Next: เติม changelog entries ที่ [Unreleased] (ถ้ายังว่าง), cargo check (sync Cargo.lock), git tag v${VERSION}"
+echo "Next: cargo check (sync Cargo.lock), git tag v${VERSION}"
