@@ -27,9 +27,90 @@ pub struct RenderRow {
 pub struct RenderPlan {
     pub view_name: String,
     pub columns: Vec<RenderColumn>,
+    /// แถวที่วาด (ไม่เกิน [`MAX_THUMBNAIL_ROWS`])
     pub rows: Vec<RenderRow>,
     /// ช่องสูตรที่คำนวณไม่ได้ (ช่องนั้นว่าง) ให้ผู้เรียกแจ้งผู้ใช้
     pub cell_errors: Vec<base_view::formula::CellError>,
+    /// จำนวนแถวหลัง filter/limit ก่อนตัดด้วย cap (มากกว่า `rows.len()` = มีแถวที่ไม่ได้วาด)
+    pub total_rows: usize,
+    /// โฟลเดอร์ vault สำหรับหาไฟล์รูปที่อ้างใน property
+    pub asset_root: PathBuf,
+}
+
+/// จำนวนแถวสูงสุดที่ภาพย่อวาด: ภาพย่อเล็ก จึงไม่ต้องสร้าง element ตามขนาด vault
+///
+/// ใช้หลัง `limit` ของ view (ได้ค่าที่น้อยกว่า) และใช้เฉพาะเส้นทางภาพย่อ
+/// loader ของ dataset เต็มไม่ถูกจำกัด
+pub const MAX_THUMBNAIL_ROWS: usize = 20;
+
+/// ความกว้าง/สูงสูงสุดของภาพย่อ (pixel)
+pub const MAX_THUMBNAIL_SIDE: u32 = 4096;
+
+/// ขนาดภาพย่อเป็น pixel
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ThumbnailSize {
+    pub width: u32,
+    pub height: u32,
+}
+
+/// ขนาดภาพย่อที่ใช้ไม่ได้
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ThumbnailSizeError {
+    #[error("thumbnail size {width}x{height} out of range: each side must be 1..={max}")]
+    OutOfRange { width: u32, height: u32, max: u32 },
+}
+
+impl ThumbnailSize {
+    /// สร้างขนาด (ยังไม่ตรวจ ใช้ [`ThumbnailSize::validate`])
+    ///
+    /// # Arguments
+    ///
+    /// * `width` - ความกว้าง pixel
+    /// * `height` - ความสูง pixel
+    ///
+    /// # Returns
+    ///
+    /// ขนาดภาพย่อ
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let size = base_gpui_thumbnail::ThumbnailSize::new(640, 360);
+    /// assert_eq!(size.width, 640);
+    /// ```
+    pub const fn new(width: u32, height: u32) -> Self {
+        Self { width, height }
+    }
+
+    /// ตรวจว่าทุกด้านอยู่ใน 1..=[`MAX_THUMBNAIL_SIDE`] ก่อนสร้างหน้าต่าง GPUI
+    ///
+    /// # Arguments
+    ///
+    /// ไม่มี
+    ///
+    /// # Returns
+    ///
+    /// `Ok(())` หรือ [`ThumbnailSizeError::OutOfRange`]
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use base_gpui_thumbnail::ThumbnailSize;
+    /// assert!(ThumbnailSize::new(640, 360).validate().is_ok());
+    /// assert!(ThumbnailSize::new(0, 360).validate().is_err());
+    /// ```
+    pub fn validate(self) -> Result<(), ThumbnailSizeError> {
+        let ok = |side: u32| (1..=MAX_THUMBNAIL_SIDE).contains(&side);
+        if ok(self.width) && ok(self.height) {
+            Ok(())
+        } else {
+            Err(ThumbnailSizeError::OutOfRange {
+                width: self.width,
+                height: self.height,
+                max: MAX_THUMBNAIL_SIDE,
+            })
+        }
+    }
 }
 
 /// Errors crossing the Base-to-embed boundary.
@@ -71,10 +152,12 @@ pub fn resolve_view(
     }
 
     let (table, cell_errors) = resolve_table(vault, files, base, view)?;
+    let total_rows = table.rows.len();
     let columns = resolve_columns(base, view, &table);
     let rows = table
         .rows
         .into_iter()
+        .take(MAX_THUMBNAIL_ROWS)
         .map(|row| RenderRow {
             path: row.path,
             cells: row.cells,
@@ -86,6 +169,8 @@ pub fn resolve_view(
         columns,
         rows,
         cell_errors,
+        total_rows,
+        asset_root: vault.root().to_path_buf(),
     })
 }
 
@@ -136,7 +221,7 @@ mod gpui_renderer;
 
 #[cfg(feature = "gpui-render")]
 pub use gpui_renderer::{
-    is_renderer_unavailable, render_thumbnail, ThumbnailSize, BACKGROUND, NO_ADAPTER, NO_RENDERER,
+    is_renderer_unavailable, render_thumbnail, BACKGROUND, NO_ADAPTER, NO_RENDERER,
 };
 
 #[cfg(test)]
@@ -275,6 +360,8 @@ mod tests {
                 cells: BTreeMap::from([("title".to_owned(), "Embedded Base".to_owned())]),
             }],
             cell_errors: Vec::new(),
+            total_rows: 1,
+            asset_root: PathBuf::new(),
         }
     }
 
@@ -315,6 +402,93 @@ mod tests {
             with_label.pixels().ne(other_label.pixels()),
             "column label is not painted into the image"
         );
+    }
+
+    // ขนาดภาพต้องตรวจก่อนสร้างหน้าต่าง GPUI: ศูนย์หรือเกินขอบบนคืน error ที่อ่านได้
+    #[test]
+    fn thumbnail_size_rejects_zero_and_oversized_dimensions() {
+        assert!(matches!(
+            ThumbnailSize::new(0, 180).validate(),
+            Err(ThumbnailSizeError::OutOfRange { .. })
+        ));
+        assert!(ThumbnailSize::new(320, 0).validate().is_err());
+        assert!(ThumbnailSize::new(MAX_THUMBNAIL_SIDE + 1, 180)
+            .validate()
+            .is_err());
+        assert!(ThumbnailSize::new(640, 360).validate().is_ok());
+    }
+
+    fn vault_with_rows(count: usize) -> (PathBuf, Vec<PathBuf>) {
+        let root = unique_temp_dir();
+        fs::create_dir_all(&root).unwrap();
+        let files = (0..count)
+            .map(|index| {
+                let name = format!("n{index:03}.md");
+                fs::write(root.join(&name), format!("---\ntitle: T{index}\n---\n")).unwrap();
+                PathBuf::from(name)
+            })
+            .collect();
+        (root, files)
+    }
+
+    fn table_base() -> base_view::BaseFile {
+        base_view::BaseFile::parse("views:\n  - type: table\n    name: T\n    order: [title]\n")
+            .unwrap()
+    }
+
+    // ภาพย่อไม่ส่งแถวเกิน cap เข้า renderer แต่จำนวนจริงยังบอกได้; loader เต็มไม่ถูกจำกัด
+    #[test]
+    fn thumbnail_rows_are_capped_and_total_is_kept() {
+        for (count, expected) in [
+            (0, 0),
+            (MAX_THUMBNAIL_ROWS, MAX_THUMBNAIL_ROWS),
+            (MAX_THUMBNAIL_ROWS + 5, MAX_THUMBNAIL_ROWS),
+        ] {
+            let (root, files) = vault_with_rows(count);
+            let plan = resolve_view(&table_base(), "T", &Vault::new(&root), &files).unwrap();
+            assert_eq!(plan.rows.len(), expected, "count {count}");
+            assert_eq!(plan.total_rows, count, "count {count}");
+            assert_eq!(
+                Vault::new(&root).load(&files, &[]).unwrap().rows.len(),
+                count
+            );
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn plan_carries_vault_root_for_images() {
+        let (root, files) = vault_with_rows(1);
+        let plan = resolve_view(&table_base(), "T", &Vault::new(&root), &files).unwrap();
+        assert_eq!(plan.asset_root, root);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    // รูปใน property ต้องถูกวาดเป็นรูป ไม่ใช่ข้อความ path: รูปสีแดงล้วนต้องมีพิกเซลแดงในภาพ
+    #[cfg(feature = "gpui-render")]
+    #[test]
+    fn gpui_render_draws_property_images() {
+        let root = unique_temp_dir();
+        fs::create_dir_all(&root).unwrap();
+        image::RgbaImage::from_pixel(32, 32, image::Rgba([255, 0, 0, 255]))
+            .save(root.join("red.png"))
+            .unwrap();
+        let mut plan = probe_plan("Cover");
+        plan.columns = vec![RenderColumn {
+            key: "cover".into(),
+            label: "Cover".into(),
+        }];
+        plan.rows[0].cells = BTreeMap::from([("cover".to_owned(), "[[red.png]]".to_owned())]);
+        plan.asset_root = root.clone();
+        let Some(image) = render_or_skip(&plan) else {
+            return;
+        };
+        let red = image
+            .pixels()
+            .filter(|p| p.0[0] > 200 && p.0[1] < 60 && p.0[2] < 60)
+            .count();
+        assert!(red > 50, "expected red image pixels, got {red}");
+        fs::remove_dir_all(root).unwrap();
     }
 
     fn unique_temp_dir() -> PathBuf {

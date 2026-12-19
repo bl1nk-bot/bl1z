@@ -18,6 +18,8 @@ fn main() {
             cells: BTreeMap::from([("title".to_owned(), "Embedded Base".to_owned())]),
         }],
         cell_errors: Vec::new(),
+        total_rows: 1,
+        asset_root: std::path::PathBuf::new(),
     };
 
     let image = match render_thumbnail(&plan, ThumbnailSize::new(320, 180)) {

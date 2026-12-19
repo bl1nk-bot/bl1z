@@ -1,7 +1,11 @@
-use crate::{RenderColumn, RenderPlan, RenderRow};
+use crate::{RenderColumn, RenderPlan, RenderRow, ThumbnailSize};
 use anyhow::Result;
+use base_view::asset::resolve_asset;
 use base_view::{display_property_value, DisplayContext, DisplayValue};
-use gpui::{div, prelude::*, px, rgb, size, App, AppContext, HeadlessAppContext, Render, Window};
+use gpui::{
+    div, img, prelude::*, px, rgb, size, AnyElement, App, AppContext, HeadlessAppContext, Render,
+    Window,
+};
 use gpui_platform::current_headless_renderer;
 use gpui_wgpu::CosmicTextSystem;
 use image::RgbaImage;
@@ -51,25 +55,14 @@ pub fn is_renderer_unavailable(error: &anyhow::Error) -> bool {
 /// สีพื้นหลังของภาพ; probe และ test ใช้ตรวจว่าภาพว่างหรือไม่
 pub const BACKGROUND: u32 = 0x20242b;
 
-/// Fixed pixel dimensions for a thumbnail or cover image.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ThumbnailSize {
-    pub width: u32,
-    pub height: u32,
-}
-
-impl ThumbnailSize {
-    pub const fn new(width: u32, height: u32) -> Self {
-        Self { width, height }
-    }
-}
-
 /// Render a resolved Base plan through the repository-owned GPUI platform source.
 ///
 /// This is an offscreen image path: it does not create a user-facing window or
 /// replace an iframe. If the host has no usable graphics adapter, the platform
 /// error is returned to the caller instead of silently returning a fake image.
 pub fn render_thumbnail(plan: &RenderPlan, dimensions: ThumbnailSize) -> Result<RgbaImage> {
+    // ขนาดผิดต้องคืน error ที่อ่านได้ก่อนสร้าง context/หน้าต่างของ GPUI
+    dimensions.validate()?;
     let text_system = Arc::new(CosmicTextSystem::new("sans-serif"));
     let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(()), || {
         current_headless_renderer()
@@ -116,7 +109,15 @@ impl Render for ThumbnailView {
             .plan
             .rows
             .iter()
-            .map(|row| render_row(row, &self.plan.columns));
+            .map(|row| render_row(row, &self.plan.columns, &self.plan.asset_root));
+        // แถวที่ไม่ได้วาดเพราะ cap ต้องบอกจำนวน ไม่ให้ภาพดูเหมือนข้อมูลมีแค่นั้น
+        let hidden = self.plan.total_rows.saturating_sub(self.plan.rows.len());
+        let more = (hidden > 0).then(|| {
+            div()
+                .text_xs()
+                .text_color(rgb(0x8b93a1))
+                .child(format!("+{hidden} more"))
+        });
         div()
             .flex()
             .flex_col()
@@ -127,6 +128,7 @@ impl Render for ThumbnailView {
             .child(title)
             .child(column_header)
             .children(rows)
+            .children(more)
     }
 }
 
@@ -149,16 +151,14 @@ fn render_column_header(columns: &[RenderColumn]) -> impl IntoElement {
         .children(cells)
 }
 
-fn render_row(row: &RenderRow, columns: &[RenderColumn]) -> impl IntoElement {
+fn render_row(
+    row: &RenderRow,
+    columns: &[RenderColumn],
+    asset_root: &std::path::Path,
+) -> impl IntoElement {
     let cells = columns.iter().map(|column| {
         let value = row.cells.get(&column.key).cloned().unwrap_or_default();
         let display = display_property_value(&column.key, &value, DisplayContext::preview());
-        let (text, underlined) = match display {
-            DisplayValue::Text(text) | DisplayValue::Source(text) => (text, false),
-            DisplayValue::UnderlinedUrl { label, .. } => (label, true),
-            DisplayValue::UnderlinedUrls { urls } => (urls.join(" · "), true),
-            DisplayValue::Image { source } => (source, false),
-        };
         // `truncate()` ตั้งแค่ overflow/nowrap/ellipsis; flex child ยังคง min width
         // ตามเนื้อหา จนกว่าจะรีเซ็ตเป็นศูนย์
         let cell = div()
@@ -166,13 +166,25 @@ fn render_row(row: &RenderRow, columns: &[RenderColumn]) -> impl IntoElement {
             .min_w(px(0.0))
             .truncate()
             .text_xs()
-            .text_color(rgb(0xd7dce5))
-            .child(text);
-        if underlined {
-            cell.underline()
-        } else {
-            cell
-        }
+            .text_color(rgb(0xd7dce5));
+        let content: AnyElement = match display {
+            DisplayValue::Image { source } => match resolve_asset(asset_root, &source) {
+                Some(path) => img(path).h(px(24.0)).into_any_element(),
+                // หาไฟล์ไม่เจอ = บอก path พร้อมสีเตือน ไม่ใช่ช่องว่างเงียบ ๆ
+                None => div()
+                    .text_color(rgb(0xe5a050))
+                    .child(format!("missing: {source}"))
+                    .into_any_element(),
+            },
+            DisplayValue::Text(text) | DisplayValue::Source(text) => text.into_any_element(),
+            DisplayValue::UnderlinedUrl { label, .. } => {
+                div().underline().child(label).into_any_element()
+            }
+            DisplayValue::UnderlinedUrls { urls } => {
+                div().underline().child(urls.join(" · ")).into_any_element()
+            }
+        };
+        cell.child(content)
     });
 
     div()
