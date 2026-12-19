@@ -667,7 +667,7 @@ mod tests {
         assert!(err.message.contains("ต้องการ DateTime หรือ String"));
     }
 
-    // -- parse_timestamp error messages --
+    // -- ข้อความ error ของ parse_timestamp --
 
     #[test]
     fn test_parse_error_message() {

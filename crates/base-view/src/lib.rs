@@ -15,7 +15,7 @@ pub mod property_display;
 pub mod property_type;
 pub mod summary;
 
-pub use project::{apply_limit, apply_sort, group_rows, RowGroup};
+pub use project::{apply_limit, apply_sort, group_rows, group_table, RowGroup};
 
 pub use dataset::{Format, Row, Table, Vault};
 pub use filter::{matches, FilterError};

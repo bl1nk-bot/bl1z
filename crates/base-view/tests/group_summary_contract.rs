@@ -1,7 +1,7 @@
 //! contract: `groupBy`, `groupOrder` และ `summaries` ของ view ถูกใช้งานจริง
 
 use base_view::dataset::Row;
-use base_view::{group_rows, summary, GroupBy, Table};
+use base_view::{group_rows, group_table, summary, GroupBy, Table};
 use std::collections::BTreeMap;
 
 fn table() -> Table {
@@ -78,14 +78,14 @@ fn invalid_group_direction_is_rejected() {
 #[test]
 fn builtin_summaries_per_column() {
     let view = BTreeMap::from([("price".to_string(), "Sum".to_string())]);
-    let result = summary::compute(&table(), &view, &BTreeMap::new());
+    let result = summary::compute(&table(), &view, &BTreeMap::new(), &BTreeMap::new());
     assert_eq!(result.get("price").cloned(), Some(Ok("20".to_string())));
 
     let view = BTreeMap::from([
         ("price".to_string(), "Average".to_string()),
         ("status".to_string(), "Empty".to_string()),
     ]);
-    let result = summary::compute(&table(), &view, &BTreeMap::new());
+    let result = summary::compute(&table(), &view, &BTreeMap::new(), &BTreeMap::new());
     assert_eq!(result.get("price").cloned(), Some(Ok("5".to_string())));
     assert_eq!(result.get("status").cloned(), Some(Ok("1".to_string())));
 }
@@ -94,14 +94,14 @@ fn builtin_summaries_per_column() {
 fn custom_summary_formula_receives_values() {
     let custom = BTreeMap::from([("Top".to_string(), "max(values)".to_string())]);
     let view = BTreeMap::from([("price".to_string(), "Top".to_string())]);
-    let result = summary::compute(&table(), &view, &custom);
+    let result = summary::compute(&table(), &view, &custom, &BTreeMap::new());
     assert_eq!(result.get("price").cloned(), Some(Ok("10".to_string())));
 }
 
 #[test]
 fn unknown_summary_name_is_an_error() {
     let view = BTreeMap::from([("price".to_string(), "Nope".to_string())]);
-    let result = summary::compute(&table(), &view, &BTreeMap::new());
+    let result = summary::compute(&table(), &view, &BTreeMap::new(), &BTreeMap::new());
     assert_eq!(
         result.get("price").cloned(),
         Some(Err(summary::SummaryError::Unknown("Nope".into())))
@@ -129,13 +129,13 @@ fn dates_table() -> Table {
 #[test]
 fn earliest_and_latest_compare_as_time() {
     let view = BTreeMap::from([("when".to_string(), "Latest".to_string())]);
-    let out = summary::compute(&dates_table(), &view, &BTreeMap::new());
+    let out = summary::compute(&dates_table(), &view, &BTreeMap::new(), &BTreeMap::new());
     assert_eq!(
         out.get("when").cloned().map(Result::unwrap),
         Some("2024-03-01T09:00:00Z".to_string())
     );
     let view = BTreeMap::from([("when".to_string(), "Earliest".to_string())]);
-    let out = summary::compute(&dates_table(), &view, &BTreeMap::new());
+    let out = summary::compute(&dates_table(), &view, &BTreeMap::new(), &BTreeMap::new());
     assert_eq!(
         out.get("when").cloned().map(Result::unwrap),
         Some("2024-02-28".to_string())
@@ -146,7 +146,7 @@ fn earliest_and_latest_compare_as_time() {
 #[test]
 fn range_of_dates_is_latest_minus_earliest() {
     let view = BTreeMap::from([("when".to_string(), "Range".to_string())]);
-    let out = summary::compute(&dates_table(), &view, &BTreeMap::new());
+    let out = summary::compute(&dates_table(), &view, &BTreeMap::new(), &BTreeMap::new());
     assert_eq!(
         out.get("when").cloned().map(Result::unwrap),
         Some("2d 9h".to_string())
@@ -158,7 +158,7 @@ fn range_of_dates_is_latest_minus_earliest() {
 fn custom_summary_values_include_empty_entries() {
     let custom = BTreeMap::from([("All".to_string(), "count(values)".to_string())]);
     let view = BTreeMap::from([("status".to_string(), "All".to_string())]);
-    let out = summary::compute(&table(), &view, &custom);
+    let out = summary::compute(&table(), &view, &custom, &BTreeMap::new());
     assert_eq!(
         out.get("status").cloned().map(Result::unwrap),
         Some("4".to_string())
@@ -173,7 +173,7 @@ fn one_broken_summary_keeps_the_others() {
         ("price".to_string(), "Sum".to_string()),
         ("status".to_string(), "Bad".to_string()),
     ]);
-    let out = summary::compute(&table(), &view, &custom);
+    let out = summary::compute(&table(), &view, &custom, &BTreeMap::new());
     assert_eq!(out.get("price").cloned(), Some(Ok("20".to_string())));
     assert!(matches!(
         out.get("status"),
@@ -198,11 +198,58 @@ fn custom_aggregates_skip_empty_cells() {
     ] {
         let custom = BTreeMap::from([("F".to_string(), formula.to_string())]);
         let view = BTreeMap::from([("price".to_string(), "F".to_string())]);
-        let out = summary::compute(&data, &view, &custom);
+        let out = summary::compute(&data, &view, &custom, &BTreeMap::new());
         assert_eq!(
             out.get("price").cloned(),
             Some(Ok(expected.to_string())),
             "{formula}"
         );
     }
+}
+
+// groupOrder ซ่อนกลุ่มที่ไม่ได้ระบุ: แถวที่เหลือในตารางต้องเป็นแถวที่เห็นเท่านั้น
+// ผลรวมท้ายคอลัมน์จึงนับแค่แถวของกลุ่ม todo (10 + 3)
+#[test]
+fn group_order_leaves_only_visible_rows_for_the_summary() {
+    let mut table = table();
+    let only_todo: Vec<serde_yaml::Value> = vec!["todo".into()];
+    let groups = group_table(&mut table, &group_by(None), Some(&only_todo));
+    assert_eq!(keys(&groups), vec!["todo"]);
+    let view = BTreeMap::from([("price".to_string(), "Sum".to_string())]);
+    let result = summary::compute(&table, &view, &BTreeMap::new(), &BTreeMap::new());
+    assert_eq!(result["price"], Ok("13".to_string()));
+}
+
+// groupOrder ว่าง = ไม่แสดงกลุ่มใด จึงต้องไม่เหลือแถวให้วาดแบบไม่จัดกลุ่ม
+#[test]
+fn empty_group_order_leaves_no_rows() {
+    let mut table = table();
+    let groups = group_table(&mut table, &group_by(None), Some(&[]));
+    assert!(groups.is_empty());
+    assert!(table.rows.is_empty());
+}
+
+// groupOrder ตัวเลข 1.0 ต้องตรงกลุ่มที่ช่องเป็น "1" (ผลสูตร) และกลุ่มที่ช่องเป็น "1.0"
+#[test]
+fn numeric_group_order_matches_by_value() {
+    let row = |path: &str, rank: &str| Row {
+        path: path.into(),
+        cells: BTreeMap::from([("rank".to_string(), rank.to_string())]),
+    };
+    let table = Table {
+        columns: vec!["rank".into()],
+        rows: vec![row("a.md", "1"), row("b.md", "2")],
+    };
+    let by = GroupBy {
+        property: "rank".into(),
+        direction: None,
+    };
+    let order: Vec<serde_yaml::Value> = serde_yaml::from_str("[1.0, 2]").unwrap();
+    assert_eq!(keys(&group_rows(&table, &by, Some(&order))), vec!["1", "2"]);
+
+    let spelled = Table {
+        columns: vec!["rank".into()],
+        rows: vec![row("c.md", "1.0")],
+    };
+    assert_eq!(keys(&group_rows(&spelled, &by, Some(&order))), vec!["1.0"]);
 }

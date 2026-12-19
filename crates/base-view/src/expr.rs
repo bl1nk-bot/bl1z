@@ -192,8 +192,9 @@ impl CompiledExpr {
         for name in &self.names {
             context.set(name, lookup(name));
         }
-        // `file` เปล่า ๆ = map ของ `file.*` ให้ method เช่น `file.hasTag()` ใช้
-        if self.names.contains("file") && !row.cells.contains_key("file") {
+        // `file` เปล่า ๆ = map ของ `file.*` ให้ method เช่น `file.hasTag()` ใช้เสมอ
+        // (สเปก Obsidian); property ของ note ที่ชื่อ `file` เข้าถึงผ่าน `note.file`
+        if self.names.contains("file") {
             context.set("file", file_map(row));
         }
         for (alias, property) in &self.refs {
@@ -209,7 +210,14 @@ impl CompiledExpr {
 }
 
 /// คอลัมน์ `file.*` ที่ loader เก็บเป็น list คั่นด้วย ", "
-const FILE_LIST_FIELDS: [&str; 5] = ["tags", "etags", "outlinks", "embeds", "inlinks"];
+const FILE_LIST_FIELDS: [&str; 6] = [
+    "tags",
+    "etags",
+    "outlinks",
+    "outlink_paths",
+    "embeds",
+    "inlinks",
+];
 
 /// คอลัมน์ `file.*` ที่เป็นข้อความเสมอ (โฟลเดอร์ชื่อ `2024` ยังเป็นข้อความ ไม่ใช่ตัวเลข)
 const FILE_TEXT_FIELDS: [&str; 5] = ["folder", "path", "name", "basename", "ext"];
@@ -223,7 +231,7 @@ pub(crate) fn cell_value(property: &str, raw: Option<&str>) -> Value {
     match raw {
         None => Value::Null,
         Some(raw) if FILE_LIST_FIELDS.contains(&field) => Value::Array(
-            raw.split(", ")
+            raw.split(crate::dataset::LIST_SEPARATOR)
                 .filter(|item| !item.is_empty())
                 .map(|item| Value::String(item.to_owned()))
                 .collect(),

@@ -56,7 +56,7 @@ pub struct EditorView {
     table_labels: Vec<(String, String)>,
     table_note: Option<String>,
     /// error ล่าสุดที่ต้องเห็นบนหน้าจอ (ไม่ใช่ log เงียบ)
-    error: Option<String>,
+    error: ScreenError,
     table_focus: FocusHandle,
     markers: Markers,
     /// markers.json — ไฟล์เสียจะถูกล็อกไม่ให้บันทึกทับ
@@ -78,10 +78,11 @@ impl EditorView {
 
         let engine = CompletionEngine::new(autocomplete::default_symbols());
         let marker_file = MarkerFile::open(marker_store_path());
-        let marker_load_error = marker_file.load_error().map(|error| {
-            eprintln!("mylist: {error}");
-            error.to_owned()
-        });
+        let mut error = ScreenError::default();
+        if let Some(message) = marker_file.load_error() {
+            eprintln!("mylist: {message}");
+            error.report(message.to_owned(), true);
+        }
         let sub = cx.subscribe(&editor, |this, _input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 this.refresh(cx);
@@ -119,7 +120,7 @@ impl EditorView {
             table_summaries: Default::default(),
             table_labels: Vec::new(),
             table_note: None,
-            error: marker_load_error,
+            error,
             table_focus: cx.focus_handle(),
             markers: Markers::default(),
             marker_file,
@@ -222,9 +223,11 @@ impl EditorView {
     }
 
     /// รายงาน error ให้ผู้ใช้เห็น (stderr + แถบแดงในหน้าต่าง) ไม่กลืนเงียบ
-    fn report_error(&mut self, message: String) {
+    ///
+    /// `from_markers` = error ของ markers.json ซึ่งหายเองเมื่อบันทึก markers สำเร็จ
+    fn report_error(&mut self, message: String, from_markers: bool) {
         eprintln!("mylist: {message}");
-        self.error = Some(message);
+        self.error.report(message, from_markers);
     }
 
     /// บันทึก markers ของไฟล์ปัจจุบันลง store + ไฟล์ (ไฟล์เดิมเสีย = ไม่เขียนทับ และแจ้ง error)
@@ -238,8 +241,9 @@ impl EditorView {
                 .map(|markers| self.markers = markers),
             None => self.marker_file.save(),
         };
-        if let Err(error) = saved {
-            self.report_error(error.to_string());
+        match saved {
+            Ok(_) => self.error.markers_saved(),
+            Err(error) => self.report_error(error.to_string(), true),
         }
     }
 
@@ -258,7 +262,7 @@ impl EditorView {
     fn pick_theme(&mut self, name: String, cx: &mut Context<Self>) {
         self.settings.theme = name;
         if let Err(error) = self.settings.save() {
-            self.report_error(format!("บันทึก settings ไม่ได้: {error}"));
+            self.report_error(format!("บันทึก settings ไม่ได้: {error}"), false);
         }
         let dark = self.settings.is_dark();
         themes::apply_named(cx, &self.settings.theme, dark);
@@ -372,7 +376,7 @@ impl EditorView {
 
         // สูตรก่อน filter เพราะ filter อ้าง `formula.*` ได้
         let mut notes = Vec::new();
-        match base_view::formula::apply(&mut table, &base.formulas) {
+        let typed = match base_view::formula::apply(&mut table, &base.formulas, &view.order) {
             Ok(report) => {
                 if let Some(first) = report.cell_errors.first() {
                     notes.push(format!(
@@ -383,12 +387,13 @@ impl EditorView {
                         first.message
                     ));
                 }
+                report.values
             }
             Err(error) => {
                 self.table_note = Some(error.to_string());
                 return;
             }
-        }
+        };
 
         for filters in [base.filters.as_ref(), view.filters.as_ref()]
             .into_iter()
@@ -403,12 +408,13 @@ impl EditorView {
         base_view::apply_sort(&mut table, &view.sort);
         base_view::apply_limit(&mut table, view.limit);
 
+        // groupOrder ซ่อนบางกลุ่มได้: ตัดตารางเหลือแถวที่เห็นก่อน summary จะนับ
         if let Some(group_by) = &view.group_by {
             self.table_groups =
-                base_view::group_rows(&table, group_by, view.group_order.as_deref());
+                base_view::group_table(&mut table, group_by, view.group_order.as_deref());
         }
         for (column, summary) in
-            base_view::summary::compute(&table, &view.summaries, &base.summaries)
+            base_view::summary::compute(&table, &view.summaries, &base.summaries, &typed)
         {
             match summary {
                 Ok(text) => {
@@ -956,7 +962,7 @@ impl Render for EditorView {
             );
 
         let mut main_col = div().flex_1().h_full().flex().flex_col().child(header);
-        if let Some(error) = self.error.clone() {
+        if let Some(error) = self.error.message().map(str::to_owned) {
             main_col = main_col.child(
                 div()
                     .mx(px(metrics::SPACE_MD))
@@ -1186,9 +1192,57 @@ fn find_button(
         .into_any_element()
 }
 
+/// error ล่าสุดบนจอ พร้อมบอกว่ามาจาก markers.json หรือไม่
+///
+/// บันทึก markers สำเร็จ = ล้างเฉพาะ error ของ markers; error จากที่อื่น (เช่น settings)
+/// ยังแสดงต่อ
+#[derive(Debug, Default)]
+struct ScreenError {
+    message: Option<String>,
+    from_markers: bool,
+}
+
+impl ScreenError {
+    /// แสดง `message` แทน error เดิม
+    fn report(&mut self, message: String, from_markers: bool) {
+        self.message = Some(message);
+        self.from_markers = from_markers;
+    }
+
+    /// markers บันทึกได้แล้ว: error ของ markers ที่ค้างอยู่หมดความหมาย
+    fn markers_saved(&mut self) {
+        if self.from_markers {
+            *self = Self::default();
+        }
+    }
+
+    fn message(&self) -> Option<&str> {
+        self.message.as_deref()
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::replace_all_allowed;
+    use super::{replace_all_allowed, ScreenError};
+
+    // markers.json เสียตอนเปิด แล้วผู้ใช้ซ่อมจนบันทึกได้: แถบ error ของ markers ต้องหาย
+    #[test]
+    fn marker_error_clears_after_markers_save() {
+        let mut error = ScreenError::default();
+        error.report("markers.json เสีย".into(), true);
+        error.markers_saved();
+        assert_eq!(error.message(), None);
+    }
+
+    // error ของ settings ที่มาทีหลังต้องไม่ถูกล้างเพราะ markers บันทึกได้
+    #[test]
+    fn settings_error_stays_after_markers_save() {
+        let mut error = ScreenError::default();
+        error.report("markers.json เสีย".into(), true);
+        error.report("บันทึก settings ไม่ได้".into(), false);
+        error.markers_saved();
+        assert_eq!(error.message(), Some("บันทึก settings ไม่ได้"));
+    }
 
     #[test]
     fn replace_all_allows_case_insensitive_search_queries() {
