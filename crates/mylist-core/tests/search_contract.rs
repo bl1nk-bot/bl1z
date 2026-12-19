@@ -75,3 +75,15 @@ fn empty_query_returns_nothing() {
     let data = dataset();
     assert!(search(&data, "   ", 5).is_empty());
 }
+
+// ผู้ใช้พิมพ์ตัวพิมพ์ใหญ่ทีละตัวในช่องค้นหา ("J", "Ja", ... "Japan") ทุกคำค้นต้องไม่ทำให้แอปพัง
+// และ "Japan" ต้องเจอบันทึกการเดินทางก่อนไฟล์อื่น
+#[test]
+fn uppercase_queries_do_not_panic_and_still_match() {
+    let data = dataset();
+    for end in 1..="Japan".len() {
+        let _ = search(&data, &"Japan"[..end], 10);
+    }
+    let hits = search(&data, "Japan", 10);
+    assert_eq!(hits[0].document.filename, "travel.md");
+}

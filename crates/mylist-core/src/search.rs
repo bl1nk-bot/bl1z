@@ -55,7 +55,9 @@ pub fn search<'a>(dataset: &'a Dataset, query: &str, limit: usize) -> Vec<Search
             } else {
                 0
             };
-            let fuzzy = fuzzy_score(&mut matcher, text, needle, &mut hay_buf, &mut needle_buf)
+            // nucleo ที่ไม่สนตัวพิมพ์ (Config::DEFAULT) ต้องได้ needle ตัวพิมพ์เล็ก
+            // ไม่งั้น panic "should have been caught by prefilter" เมื่อคำค้นมีตัวพิมพ์ใหญ่
+            let fuzzy = fuzzy_score(&mut matcher, text, &lower, &mut hay_buf, &mut needle_buf)
                 .map(|score| u32::from(score).saturating_mul(weight))
                 .unwrap_or(0);
             best = best.max(exact.saturating_add(fuzzy));
