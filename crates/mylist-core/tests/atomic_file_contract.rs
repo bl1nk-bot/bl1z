@@ -1,4 +1,5 @@
 //! contract: บันทึกไฟล์แบบ atomic — เขียนลงไฟล์ชั่วคราวในโฟลเดอร์เดียวกันแล้วค่อยสลับเข้าที่
+//! ไม่เปลี่ยนสิทธิ์ไฟล์ ไม่ทำลาย symlink และไม่ทิ้งไฟล์ชั่วคราว
 
 use mylist_core::atomic_file;
 use std::io::Write;
@@ -69,4 +70,67 @@ fn replace_creates_a_missing_file() {
     atomic_file::replace(&path, b"{}").unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "{}");
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+// settings.json ที่ผู้ใช้ตั้งสิทธิ์ 0600 ไว้ ต้องยังเป็น 0600 หลังบันทึก (ไม่กลับเป็นค่า umask)
+#[cfg(unix)]
+#[test]
+fn replace_keeps_the_file_mode() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = temp_dir("mode");
+    let path = dir.join("settings.json");
+    std::fs::write(&path, b"old").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    atomic_file::replace(&path, b"new").unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"new");
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(mode, 0o600);
+}
+
+// settings.json ที่เป็น symlink ไปไฟล์จริงที่อื่น: บันทึกแล้วต้องยังเป็น symlink
+// และเนื้อหาใหม่อยู่ในไฟล์จริงปลายทาง (เหมือน fs::write เดิม)
+#[cfg(unix)]
+#[test]
+fn replace_writes_through_a_symlink() {
+    let dir = temp_dir("link");
+    let real = dir.join("dotfiles-settings.json");
+    std::fs::write(&real, b"old").unwrap();
+    let link = dir.join("settings.json");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    atomic_file::replace(&link, b"new").unwrap();
+    let still_link = std::fs::symlink_metadata(&link)
+        .unwrap()
+        .file_type()
+        .is_symlink();
+    let content = std::fs::read(&real).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(still_link);
+    assert_eq!(content, b"new");
+}
+
+// บันทึกไฟล์เดียวกันพร้อมกันหลาย thread: ทุกครั้งสำเร็จ ไม่มีไฟล์ชั่วคราวค้าง
+// และเนื้อหาสุดท้ายเป็นของครั้งใดครั้งหนึ่งครบทั้งไฟล์
+#[test]
+fn concurrent_replaces_all_succeed_without_leftovers() {
+    let dir = temp_dir("race");
+    let path = dir.join("markers.json");
+    let threads: Vec<_> = (0..8)
+        .map(|t| {
+            let path = path.clone();
+            std::thread::spawn(move || {
+                for i in 0..50 {
+                    atomic_file::replace(&path, format!("{t}-{i}").as_bytes()).expect("replace");
+                }
+            })
+        })
+        .collect();
+    for thread in threads {
+        thread.join().unwrap();
+    }
+    let names = entries(&dir);
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(names, ["markers.json"]);
+    assert!(text.split_once('-').is_some(), "{text}");
 }

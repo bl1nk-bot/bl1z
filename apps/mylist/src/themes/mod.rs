@@ -64,25 +64,33 @@ fn parse_set(bytes: &[u8]) -> Result<(ThemeSet, Vec<String>), String> {
 }
 
 /// ไฟล์ .json ในโฟลเดอร์ธีม (ชื่อ + เวลาแก้ไข เรียงแล้ว) — ใช้ดูว่าผู้ใช้เพิ่ม/ลบ/แก้ไฟล์ไหม
-fn snapshot(dir: &std::path::Path) -> Vec<(String, Option<std::time::SystemTime>)> {
-    let mut files: Vec<_> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
-        .map(|e| {
-            let modified = e.metadata().and_then(|m| m.modified()).ok();
-            (e.file_name().to_string_lossy().into_owned(), modified)
-        })
-        .collect();
+/// ไม่มีโฟลเดอร์ = ว่าง; มีแต่อ่านรายการไม่ได้ = Err พร้อมเหตุ (ตอนเช็กรีสตาร์ทก็เทียบผลนี้)
+fn snapshot(dir: &std::path::Path) -> Snapshot {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        // ยังไม่มีโฟลเดอร์ = ผู้ใช้ยังไม่ได้วางธีม เป็นเรื่องปกติ
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.to_string()),
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|error| error.to_string())?;
+        if entry.path().extension().is_some_and(|x| x == "json") {
+            let modified = entry.metadata().and_then(|m| m.modified()).ok();
+            files.push((entry.file_name().to_string_lossy().into_owned(), modified));
+        }
+    }
     files.sort();
-    files
+    Ok(files)
 }
+
+/// ไฟล์ธีมของผู้ใช้ (ชื่อ, เวลาแก้ไข) หรือเหตุที่อ่านโฟลเดอร์ไม่ได้
+type Snapshot = Result<Vec<(String, Option<std::time::SystemTime>)>, String>;
 
 struct Loaded {
     sets: Vec<ThemeSet>,
     /// ไฟล์ของผู้ใช้ที่เห็นตอนโหลด — เทียบกับตอนนี้เพื่อรู้ว่าต้องรีสตาร์ทไหม
-    seen: Vec<(String, Option<std::time::SystemTime>)>,
+    seen: Snapshot,
     /// ไฟล์ธีมที่อ่านไม่ได้ (ที่ฝังมาและของผู้ใช้) พร้อมสาเหตุ สำหรับ log
     problems: Vec<String>,
 }
@@ -113,7 +121,14 @@ fn load_from(bundled: Vec<(String, Vec<u8>)>, dir: &std::path::Path) -> Loaded {
         }
     }
     let seen = snapshot(dir);
-    for (name, _) in &seen {
+    let names = match &seen {
+        Ok(files) => files.iter().map(|(name, _)| name.clone()).collect(),
+        Err(why) => {
+            problems.push(format!("อ่านโฟลเดอร์ธีมไม่ได้: {}: {why}", dir.display()));
+            Vec::new()
+        }
+    };
+    for name in &names {
         let path = dir.join(name);
         let parsed = std::fs::read(&path)
             .map_err(|error| error.to_string())
@@ -318,6 +333,28 @@ mod tests {
             .find(|p| p.contains("other-app.json"))
             .unwrap();
         assert!(other.contains("Zed"), "{other}");
+    }
+
+    // โฟลเดอร์ธีมที่มีอยู่แต่อ่านรายการไม่ได้ (ที่นี่: path เป็นไฟล์ ไม่ใช่โฟลเดอร์)
+    // ต้องถูกบันทึกใน problems พร้อม path ไม่ใช่เงียบแล้วทำเหมือนโฟลเดอร์ว่าง
+    // ส่วนโฟลเดอร์ที่ไม่มีเลยเป็นเรื่องปกติ (ผู้ใช้ยังไม่ได้วางธีม) ไม่ใช่ปัญหา
+    #[test]
+    fn unreadable_theme_folder_is_reported() {
+        let base = std::env::temp_dir().join(format!("mylist-themes-dir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let not_a_dir = base.join("themes");
+        std::fs::write(&not_a_dir, "x").unwrap();
+        let loaded = load_from(Vec::new(), &not_a_dir);
+        let missing = load_from(Vec::new(), &base.join("missing"));
+        std::fs::remove_dir_all(&base).unwrap();
+        assert_eq!(loaded.problems.len(), 1, "{:?}", loaded.problems);
+        assert!(
+            loaded.problems[0].contains(&not_a_dir.display().to_string()),
+            "{:?}",
+            loaded.problems
+        );
+        assert!(missing.problems.is_empty(), "{:?}", missing.problems);
     }
 
     /// ไฟล์ธีม Zed หนึ่งธีมจาก `style`
