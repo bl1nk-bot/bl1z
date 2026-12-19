@@ -1,4 +1,4 @@
-# Buildkite = CI หลัก; GitHub Actions (ci.yml) เป็น fallback
+# Buildkite = CI หลักของ gate โค้ด (GitHub Actions ใช้แค่ release, CodeQL, dependency review)
 # ทุก step ใช้ scripts/verify.sh เป็นแหล่งเดียวของ gate
 steps:
   - label: ":rust: verify"
