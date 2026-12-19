@@ -255,14 +255,32 @@ impl<'a> Parser<'a> {
         self.parse_postfix()
     }
 
-    /// postfix = primary (('.' IDENT) | ('[' expression ']'))*
+    /// รายการอาร์กิวเมนต์ `'(' (expression (',' expression)*)? ')'` เริ่มที่ '('
+    fn parse_call_args(&mut self) -> Result<Vec<SpannedExpr>, FormulaError> {
+        self.expect(TokenKind::LParen, "ต้องการ '('")?;
+        let mut args = Vec::new();
+        if self.peek() != TokenKind::RParen {
+            loop {
+                args.push(self.parse_expression()?);
+                if self.peek() == TokenKind::Comma {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
+        }
+        self.expect(TokenKind::RParen, "ต้องการ ')'")?;
+        Ok(args)
+    }
+
+    /// postfix = primary (('.' IDENT call_args?) | ('[' expression ']'))*
     fn parse_postfix(&mut self) -> Result<SpannedExpr, FormulaError> {
         let mut expr = self.parse_primary()?;
         loop {
             match self.peek() {
                 TokenKind::Dot => {
                     self.advance();
-                    let field_tok = self.advance();
+                    let field_tok = self.advance().clone();
                     if field_tok.kind != TokenKind::Identifier {
                         return Err(FormulaError::new(
                             ErrorKind::ParseError,
@@ -275,6 +293,19 @@ impl<'a> Parser<'a> {
                         start: expr.meta.span.start,
                         end: field_tok.span.end,
                     };
+                    // method call `a.f(x)` = `f(a, x)` (รูปแบบเดียวกับสูตรของ Obsidian Bases)
+                    if self.peek() == TokenKind::LParen {
+                        let mut args = vec![expr];
+                        args.extend(self.parse_call_args()?);
+                        expr = SpannedExpr::new(
+                            Expr::FunctionCall {
+                                name: field_tok.lexeme.clone(),
+                                args,
+                            },
+                            span,
+                        );
+                        continue;
+                    }
                     expr = SpannedExpr::new(
                         Expr::PropertyAccess {
                             object: Box::new(expr),
@@ -413,19 +444,7 @@ impl<'a> Parser<'a> {
                 }
                 // ถ้าเจอ '(' ข้างหน้า คือ function call
                 if self.peek() == TokenKind::LParen {
-                    self.advance(); // กิน '('
-                    let mut args = Vec::new();
-                    if self.peek() != TokenKind::RParen {
-                        loop {
-                            args.push(self.parse_expression()?);
-                            if self.peek() == TokenKind::Comma {
-                                self.advance();
-                            } else {
-                                break;
-                            }
-                        }
-                    }
-                    self.expect(TokenKind::RParen, "ต้องการ ')'")?;
+                    let args = self.parse_call_args()?;
                     Ok(SpannedExpr::new(Expr::FunctionCall { name, args }, span))
                 } else {
                     // ตัวแปร (อาจเป็น dot notation แล้ว)
