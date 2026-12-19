@@ -3,62 +3,108 @@
 //! ทุกสีมาจากธีม: `tokens.table_head`, `tokens.table`, `table_row_border`,
 //! `foreground`, `muted_foreground` — ไม่มีสี hardcode
 
+use crate::views::ViewModel;
 use base_view::asset::resolve_asset;
 use base_view::dataset::Row;
 use base_view::{
     display_property_value, infer_property_type, DisplayContext, DisplayValue, PropertyType,
-    RowGroup, Table,
+    RowGroup,
 };
 use gpui::component::ActiveTheme;
 use gpui::prelude::*;
-use gpui::{div, img, px, AnyElement, App, SharedString};
-use std::collections::BTreeMap;
+use gpui::{div, img, px, uniform_list, AnyElement, App, Background, Hsla, SharedString};
+use std::rc::Rc;
 
 /// ความสูงหัวตาราง/แถว และ padding ของ cell
 const HEAD_H: f32 = 34.0;
-const ROW_H: f32 = 32.0;
+pub(crate) const ROW_H: f32 = 32.0;
 const CELL_PX: f32 = 10.0;
 
-/// วาดตาราง: หัวตารางมี bg เฉพาะ, ทุก cell มีเส้นขวา, ทุกแถวมีเส้นล่าง
-///
-/// `groups` ไม่ว่าง = แสดงหัวกลุ่มตาม `groupBy`; `summaries` = แถวสรุปท้ายตาราง
-pub fn render(
-    table: &Table,
-    asset_root: Option<&std::path::Path>,
-    groups: &[RowGroup],
-    summaries: &BTreeMap<String, String>,
-    labels: &[(String, String)],
-    cx: &App,
-) -> AnyElement {
-    let theme = cx.theme();
-    let head_bg = theme.tokens.table_head;
-    let head_fg = theme.table_head_foreground;
-    let row_bg = theme.tokens.table;
-    let row_hover = theme.table_hover;
-    let line = theme.table_row_border;
-    let fg = theme.foreground;
-    let muted = theme.muted_foreground;
+/// หนึ่งบรรทัดของรายการที่ uniform_list วาด (ทุกบรรทัดสูง [`ROW_H`] เท่ากัน)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TableLine {
+    /// หัวกลุ่มที่ `index` ใน `groups`
+    Group { index: usize },
+    /// แถวที่ `index` ในกลุ่ม `group` (ไม่มีกลุ่ม = index ใน `table.rows`)
+    Row { group: Option<usize>, index: usize },
+    /// แถวสรุปท้ายตาราง
+    Summary,
+}
 
-    let header: Vec<AnyElement> = table
+/// แผ่ตารางเป็นบรรทัดเรียงตามที่แสดง ให้ list ขอวาดเฉพาะช่วงที่มองเห็น
+pub fn table_lines(row_count: usize, groups: &[RowGroup], has_summary: bool) -> Vec<TableLine> {
+    let mut lines = Vec::new();
+    if groups.is_empty() {
+        lines.extend((0..row_count).map(|index| TableLine::Row { group: None, index }));
+    } else {
+        for (group_index, group) in groups.iter().enumerate() {
+            lines.push(TableLine::Group { index: group_index });
+            lines.extend((0..group.rows.len()).map(|index| TableLine::Row {
+                group: Some(group_index),
+                index,
+            }));
+        }
+    }
+    if has_summary {
+        lines.push(TableLine::Summary);
+    }
+    lines
+}
+
+/// สีของตารางจากธีม (copy เข้า closure ของ list ได้)
+#[derive(Clone, Copy)]
+struct TableColors {
+    head_bg: Background,
+    head_fg: Hsla,
+    row_bg: Background,
+    row_hover: Hsla,
+    line: Hsla,
+    fg: Hsla,
+    muted: Hsla,
+}
+
+impl TableColors {
+    fn from(cx: &App) -> Self {
+        let theme = cx.theme();
+        Self {
+            head_bg: theme.tokens.table_head.background,
+            head_fg: theme.table_head_foreground,
+            row_bg: theme.tokens.table.background,
+            row_hover: theme.table_hover,
+            line: theme.table_row_border,
+            fg: theme.foreground,
+            muted: theme.muted_foreground,
+        }
+    }
+}
+
+/// วาดตาราง: หัวตารางคงที่ ส่วนแถววาดด้วย uniform_list ซึ่งสร้าง element
+/// เฉพาะบรรทัดที่มองเห็น (ตารางหมื่นแถวไม่สร้างหมื่น element ทุก frame)
+pub fn render(model: Rc<ViewModel>, cx: &App) -> AnyElement {
+    let colors = TableColors::from(cx);
+    let header: Vec<AnyElement> = model
+        .table
         .columns
         .iter()
         .map(|column| {
-            let label = labels
+            let label = model
+                .labels
                 .iter()
                 .find(|(key, _)| key == column)
                 .map(|(_, label)| label.clone())
                 .unwrap_or_else(|| column.clone());
             let kind = infer_property_type(
                 column,
-                table
+                model
+                    .table
                     .rows
                     .iter()
                     .filter_map(|row| row.cells.get(column))
                     .map(String::as_str),
             );
             cell()
-                .bg(head_bg)
-                .text_color(head_fg)
+                .bg(colors.head_bg)
+                .text_color(colors.head_fg)
                 .text_size(px(crate::metrics::FONT_UI))
                 .gap(px(6.))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
@@ -67,147 +113,166 @@ pub fn render(
                     crate::icons::in_app(icon_for(kind))
                         .size(px(12.))
                         .flex_shrink_0()
-                        .text_color(muted),
+                        .text_color(colors.muted),
                 )
                 .child(div().min_w_0().truncate().child(SharedString::from(label)))
-                .border_color(line)
+                .border_color(colors.line)
                 .into_any_element()
         })
         .collect();
 
-    let render_row = |key: String, row: &Row| -> AnyElement {
-        let cells: Vec<AnyElement> = table
-            .columns
-            .iter()
-            .map(|column| {
-                let value = row.cells.get(column).cloned().unwrap_or_default();
-                let empty = value.is_empty();
-                let numeric = base_view::property_type::is_numeric_text(&value);
-                let content: AnyElement = if empty {
-                    SharedString::from("—").into_any_element()
-                } else {
-                    cell_content(column, value, asset_root)
-                };
-                let mut el = cell()
-                    .bg(row_bg)
-                    .hover(move |style| style.bg(row_hover))
-                    .text_color(if empty { muted } else { fg })
-                    .border_color(line)
-                    .child(content);
-                if numeric {
-                    el = el.justify_end();
-                }
-                el.into_any_element()
-            })
-            .collect();
-
-        div()
-            .id(SharedString::from(key))
-            .flex()
-            .flex_row()
-            .h(px(ROW_H))
-            .border_b_1()
-            .border_color(line)
-            .hover(move |style| style.bg(row_hover))
-            .children(cells)
-            .into_any_element()
-    };
-
-    let mut rows: Vec<AnyElement> = Vec::new();
-    if groups.is_empty() {
-        for (index, row) in table.rows.iter().enumerate() {
-            rows.push(render_row(format!("row-{index}"), row));
-        }
-    } else {
-        for (group_index, group) in groups.iter().enumerate() {
-            let title = if group.key.is_empty() {
-                "—".to_owned()
-            } else {
-                group.key.clone()
-            };
-            rows.push(
-                div()
-                    .flex()
-                    .items_center()
-                    .h(px(ROW_H))
-                    .px(px(CELL_PX))
-                    .bg(head_bg)
-                    .text_color(head_fg)
-                    .text_size(px(crate::metrics::FONT_UI))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .border_b_1()
-                    .border_color(line)
-                    .child(SharedString::from(format!(
-                        "{title} ({})",
-                        group.rows.len()
-                    )))
-                    .into_any_element(),
-            );
-            for (index, row) in group.rows.iter().enumerate() {
-                rows.push(render_row(format!("row-{group_index}-{index}"), row));
-            }
-        }
-    }
-    if !summaries.is_empty() {
-        let cells: Vec<AnyElement> = table
-            .columns
-            .iter()
-            .map(|column| {
-                let value = summaries.get(column).cloned().unwrap_or_default();
-                cell()
-                    .bg(head_bg)
-                    .text_color(head_fg)
-                    .border_color(line)
-                    .justify_end()
-                    .child(SharedString::from(value))
-                    .into_any_element()
-            })
-            .collect();
-        rows.push(
-            div()
-                .flex()
-                .flex_row()
-                .h(px(ROW_H))
-                .children(cells)
-                .into_any_element(),
-        );
-    }
+    let list_model = model.clone();
+    let body = uniform_list(
+        "table-body",
+        model.lines.len(),
+        move |range, _window, cx| {
+            let colors = TableColors::from(cx);
+            range
+                .map(|position| render_line(&list_model, position, colors))
+                .collect::<Vec<_>>()
+        },
+    )
+    .flex_1();
 
     div()
         .flex()
         .flex_col()
-        .w_full()
+        .size_full()
         .rounded(px(crate::metrics::RADIUS_SM))
         .border_1()
-        .border_color(line)
+        .border_color(colors.line)
         .overflow_hidden()
         .child(
             div()
                 .flex()
                 .flex_row()
+                .flex_shrink_0()
                 .h(px(HEAD_H))
                 .border_b_1()
-                .border_color(line)
+                .border_color(colors.line)
                 .children(header),
         )
-        .child(
-            div()
-                .id("table-body")
-                .flex()
-                .flex_col()
-                .overflow_y_scroll()
-                .children(rows),
-        )
+        .child(body)
         .into_any_element()
 }
 
-/// ค่าในช่องตามนโยบายแสดงผลของ base-view: รูปเป็นรูป, ลิงก์ขีดเส้นใต้
-fn cell_content(column: &str, value: String, asset_root: Option<&std::path::Path>) -> AnyElement {
+fn render_line(model: &ViewModel, position: usize, colors: TableColors) -> AnyElement {
+    match model.lines[position] {
+        TableLine::Group { index } => {
+            let group = &model.groups[index];
+            let title = if group.key.is_empty() {
+                "—".to_owned()
+            } else {
+                group.key.clone()
+            };
+            div()
+                .id(SharedString::from(format!("line-{position}")))
+                .w_full()
+                .flex()
+                .items_center()
+                .h(px(ROW_H))
+                .px(px(CELL_PX))
+                .bg(colors.head_bg)
+                .text_color(colors.head_fg)
+                .text_size(px(crate::metrics::FONT_UI))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .border_b_1()
+                .border_color(colors.line)
+                .child(SharedString::from(format!(
+                    "{title} ({})",
+                    group.rows.len()
+                )))
+                .into_any_element()
+        }
+        TableLine::Row { group, index } => {
+            let row = match group {
+                Some(group) => &model.groups[group].rows[index],
+                None => &model.table.rows[index],
+            };
+            render_row(model, row, position, colors)
+        }
+        TableLine::Summary => {
+            let cells: Vec<AnyElement> = model
+                .table
+                .columns
+                .iter()
+                .map(|column| {
+                    let value = model.summaries.get(column).cloned().unwrap_or_default();
+                    cell()
+                        .bg(colors.head_bg)
+                        .text_color(colors.head_fg)
+                        .border_color(colors.line)
+                        .justify_end()
+                        .child(SharedString::from(value))
+                        .into_any_element()
+                })
+                .collect();
+            div()
+                .id(SharedString::from(format!("line-{position}")))
+                .w_full()
+                .flex()
+                .flex_row()
+                .h(px(ROW_H))
+                .children(cells)
+                .into_any_element()
+        }
+    }
+}
+
+fn render_row(model: &ViewModel, row: &Row, position: usize, colors: TableColors) -> AnyElement {
+    let cells: Vec<AnyElement> = model
+        .table
+        .columns
+        .iter()
+        .map(|column| {
+            let value = row.cells.get(column).cloned().unwrap_or_default();
+            let empty = value.is_empty();
+            let numeric = base_view::property_type::is_numeric_text(&value);
+            let content: AnyElement = if empty {
+                SharedString::from("—").into_any_element()
+            } else {
+                cell_content(column, value, model.root.as_deref(), ROW_H - 8.0)
+            };
+            let row_hover = colors.row_hover;
+            let mut el = cell()
+                .bg(colors.row_bg)
+                .hover(move |style| style.bg(row_hover))
+                .text_color(if empty { colors.muted } else { colors.fg })
+                .border_color(colors.line)
+                .child(content);
+            if numeric {
+                el = el.justify_end();
+            }
+            el.into_any_element()
+        })
+        .collect();
+
+    let row_hover = colors.row_hover;
+    div()
+        .id(SharedString::from(format!("line-{position}")))
+        .w_full()
+        .flex()
+        .flex_row()
+        .h(px(ROW_H))
+        .border_b_1()
+        .border_color(colors.line)
+        .hover(move |style| style.bg(row_hover))
+        .children(cells)
+        .into_any_element()
+}
+
+/// ค่าในช่องตามนโยบายแสดงผลของ base-view: รูปเป็นรูปสูง `image_h`, ลิงก์ขีดเส้นใต้
+pub(crate) fn cell_content(
+    column: &str,
+    value: String,
+    asset_root: Option<&std::path::Path>,
+    image_h: f32,
+) -> AnyElement {
     match display_property_value(column, &value, DisplayContext::preview()) {
         DisplayValue::Image { source } => {
             match asset_root.and_then(|root| resolve_asset(root, &source)) {
                 Some(path) => img(path)
-                    .h(px(ROW_H - 8.0))
+                    .h(px(image_h))
                     .rounded(px(crate::metrics::RADIUS_SM))
                     .into_any_element(),
                 // หาไฟล์ไม่เจอ = แสดง path ให้เห็น ไม่ซ่อน
@@ -255,4 +320,79 @@ fn cell() -> gpui::Div {
         .border_r_1()
         .text_size(px(crate::metrics::FONT_CONTENT))
         .overflow_hidden()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{table_lines, TableLine};
+    use base_view::dataset::Row;
+    use base_view::RowGroup;
+
+    fn rows(count: usize) -> Vec<Row> {
+        (0..count)
+            .map(|i| Row {
+                path: format!("n{i}.md"),
+                cells: Default::default(),
+            })
+            .collect()
+    }
+
+    // ตาราง 10,000 แถว: ทุกแถวเป็นหนึ่งบรรทัดของ list และช่วงที่ list ขอวาด (100..130)
+    // ได้แค่ 30 บรรทัดคือแถวที่ 100 ถึง 129 ไม่ใช่ทั้งตาราง
+    #[test]
+    fn visible_range_maps_to_only_those_rows() {
+        let lines = table_lines(10_000, &[], false);
+        assert_eq!(lines.len(), 10_000);
+        let visible = &lines[100..130];
+        assert_eq!(visible.len(), 30);
+        assert_eq!(
+            visible[0],
+            TableLine::Row {
+                group: None,
+                index: 100
+            }
+        );
+        assert_eq!(
+            visible[29],
+            TableLine::Row {
+                group: None,
+                index: 129
+            }
+        );
+    }
+
+    // มีกลุ่ม: หัวกลุ่มแทรกก่อนแถวของกลุ่มนั้นตามลำดับ และแถวสรุปอยู่ท้ายสุด
+    #[test]
+    fn groups_and_summary_become_lines_in_order() {
+        let groups = vec![
+            RowGroup {
+                key: "doing".into(),
+                rows: rows(2),
+            },
+            RowGroup {
+                key: "done".into(),
+                rows: rows(1),
+            },
+        ];
+        assert_eq!(
+            table_lines(3, &groups, true),
+            vec![
+                TableLine::Group { index: 0 },
+                TableLine::Row {
+                    group: Some(0),
+                    index: 0
+                },
+                TableLine::Row {
+                    group: Some(0),
+                    index: 1
+                },
+                TableLine::Group { index: 1 },
+                TableLine::Row {
+                    group: Some(1),
+                    index: 0
+                },
+                TableLine::Summary,
+            ]
+        );
+    }
 }

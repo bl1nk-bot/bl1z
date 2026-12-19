@@ -24,6 +24,8 @@ mod settings;
 mod table;
 #[cfg(feature = "desktop")]
 mod themes;
+#[cfg(feature = "desktop")]
+mod views;
 
 #[cfg(not(feature = "desktop"))]
 fn main() {
