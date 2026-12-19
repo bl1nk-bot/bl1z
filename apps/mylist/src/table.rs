@@ -280,7 +280,7 @@ pub(crate) fn cell_content(
                 Ok(path) => {
                     // ไฟล์มีแต่ถอดรหัสไม่ได้ = แสดง path พร้อมเตือน ไม่ใช่ช่องว่าง
                     let fallback = SharedString::from(format!("⚠ {source}"));
-                    // ถอดรหัสแค่สูงเท่าที่แสดง ไม่ถือรูปเต็มขนาดของทุกแถวไว้ในหน่วยความจำ
+                    // ย่อรูปก่อนให้ GPUI เก็บ: cache ถือแค่รูปเล็ก ไม่ถือรูปเต็มขนาดของทุกแถว
                     img(crate::preview::source(path, image_h))
                         .h(px(image_h))
                         .rounded(px(crate::metrics::RADIUS_SM))
