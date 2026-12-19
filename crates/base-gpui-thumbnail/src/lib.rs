@@ -28,6 +28,8 @@ pub struct RenderPlan {
     pub view_name: String,
     pub columns: Vec<RenderColumn>,
     pub rows: Vec<RenderRow>,
+    /// ช่องสูตรที่คำนวณไม่ได้ (ช่องนั้นว่าง) ให้ผู้เรียกแจ้งผู้ใช้
+    pub cell_errors: Vec<base_view::formula::CellError>,
 }
 
 /// Errors crossing the Base-to-embed boundary.
@@ -41,11 +43,13 @@ pub enum ThumbnailError {
     Dataset(#[from] DatasetError),
     #[error("Base filter evaluation failed: {0}")]
     Filter(#[from] FilterError),
+    #[error("Base formula failed: {0}")]
+    Formula(#[from] base_view::formula::FormulaError),
 }
 
 /// Resolve one existing Base view against linked files inside a `Vault`.
 ///
-/// The function applies Base/view filters, column order, sort, and limit.
+/// The function applies Base formulas, Base/view filters, column order, sort, and limit.
 /// render เฉพาะ view ชนิด `table`; ชนิดอื่นคืน [`ThumbnailError::UnsupportedView`]
 /// แทนการ flattened เป็นตาราง
 pub fn resolve_view(
@@ -66,7 +70,7 @@ pub fn resolve_view(
         });
     }
 
-    let table = resolve_table(vault, files, base, view)?;
+    let (table, cell_errors) = resolve_table(vault, files, base, view)?;
     let columns = resolve_columns(base, view, &table);
     let rows = table
         .rows
@@ -81,6 +85,7 @@ pub fn resolve_view(
         view_name: view.name.clone(),
         columns,
         rows,
+        cell_errors,
     })
 }
 
@@ -89,8 +94,10 @@ fn resolve_table(
     files: &[PathBuf],
     base: &BaseFile,
     view: &View,
-) -> Result<Table, ThumbnailError> {
+) -> Result<(Table, Vec<base_view::formula::CellError>), ThumbnailError> {
     let mut table = vault.load(files, &view.order)?;
+    // สูตรก่อน filter เพราะ filter อ้าง `formula.*` ได้; error รายช่องคืนไปใน plan
+    let report = base_view::formula::apply(&mut table, &base.formulas)?;
     if let Some(filters) = &base.filters {
         base_view::filter::apply(&mut table, filters)?;
     }
@@ -99,7 +106,7 @@ fn resolve_table(
     }
     apply_sort(&mut table, &view.sort);
     apply_limit(&mut table, view.limit);
-    Ok(table)
+    Ok((table, report.cell_errors))
 }
 
 fn resolve_columns(base: &BaseFile, view: &View, table: &Table) -> Vec<RenderColumn> {
@@ -184,6 +191,23 @@ mod tests {
     }
 
     #[test]
+    fn resolve_view_computes_formula_columns() {
+        let root = unique_temp_dir();
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("a.md"), "---\nprice: 10\nqty: 3\n---\n").unwrap();
+        let base = base_view::BaseFile::parse(
+            "formulas:\n  total: price * qty\nviews:\n  - type: table\n    name: T\n    order: [price, qty, formula.total]\n",
+        )
+        .unwrap();
+        let plan = resolve_view(&base, "T", &Vault::new(&root), &[PathBuf::from("a.md")]).unwrap();
+        assert_eq!(
+            plan.rows[0].cells.get("formula.total").map(String::as_str),
+            Some("30")
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn rejects_non_table_views() {
         let base = base_view::BaseFile::parse(
             "views:\n  - type: card\n    name: Cards\n    order: [title]\n",
@@ -250,6 +274,7 @@ mod tests {
                 path: "probe.md".into(),
                 cells: BTreeMap::from([("title".to_owned(), "Embedded Base".to_owned())]),
             }],
+            cell_errors: Vec::new(),
         }
     }
 

@@ -53,8 +53,8 @@ fn invalid_expression_leaves_the_table_untouched() {
 #[test]
 fn unsupported_function_leaves_the_table_untouched() {
     let mut t = table(&["done"]);
-    // ฟังก์ชันของ Obsidian ที่ bl1z ยังไม่มี → ต้อง error ไม่ใช่ตัดแถวทิ้ง
-    let filters = serde_yaml::from_str(r#"and: ['file.hasTag("x")']"#).unwrap();
+    // ฟังก์ชันที่ไม่มีใน registry → ต้อง error ไม่ใช่ตัดแถวทิ้ง
+    let filters = serde_yaml::from_str(r#"and: ['file.noSuchFunction("x")']"#).unwrap();
     assert!(apply(&mut t, &filters).is_err());
     assert_eq!(statuses(&t), ["done"]);
 }
@@ -71,7 +71,8 @@ fn malformed_filter_structure_is_an_error() {
 fn validates_short_circuited_unsupported_branch() {
     let mut t = table(&["done"]);
     let filters =
-        serde_yaml::from_str(r#"and: [{or: ['true', 'file.hasTag("x")']}, 'true']"#).unwrap();
+        serde_yaml::from_str(r#"and: [{or: ['true', 'file.noSuchFunction("x")']}, 'true']"#)
+            .unwrap();
     assert!(matches!(
         apply(&mut t, &filters),
         Err(FilterError::Unsupported(_))
@@ -82,7 +83,7 @@ fn validates_short_circuited_unsupported_branch() {
 #[test]
 fn validates_unsupported_filter_on_empty_table() {
     let mut t = table(&[]);
-    let filters = serde_yaml::from_str(r#"file.hasTag("x")"#).unwrap();
+    let filters = serde_yaml::from_str(r#"file.noSuchFunction("x")"#).unwrap();
     assert!(matches!(
         apply(&mut t, &filters),
         Err(FilterError::Unsupported(_))

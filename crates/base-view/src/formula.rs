@@ -1,0 +1,165 @@
+//! คอลัมน์สูตรของ `.base` (`formulas:`) คำนวณด้วย bl1z ต่อแถว แล้วเก็บเป็น `formula.<ชื่อ>`
+//!
+//! สูตรอ้างสูตรอื่นได้ (`formula.total * 2`) โดยคำนวณตามลำดับการพึ่งพา
+//! สูตรที่ syntax ผิดหรือวนอ้างกันคืน error ทั้งชุด; error รายแถวทำให้ช่องนั้นว่าง
+//! และถูกรายงานใน [`FormulaReport`] ไม่กลืนเงียบ
+
+use crate::expr::{compile, CompiledExpr};
+use crate::Table;
+use bl1z::Value;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// error ระดับสูตร (ทั้งคอลัมน์ใช้ไม่ได้)
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum FormulaError {
+    #[error("สูตร `{name}` ไม่ถูกต้อง: {message}")]
+    Syntax { name: String, message: String },
+    #[error("สูตรอ้างกันเป็นวง: {}", .0.join(" → "))]
+    Cycle(Vec<String>),
+}
+
+/// error รายแถว: ช่องนั้นถูกปล่อยว่าง
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CellError {
+    pub formula: String,
+    pub path: String,
+    pub message: String,
+}
+
+/// ผลการคำนวณสูตรทั้งตาราง
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct FormulaReport {
+    pub cell_errors: Vec<CellError>,
+}
+
+/// คำนวณทุกสูตรใส่ทุกแถวของ `table` เป็นคอลัมน์ `formula.<ชื่อ>`
+///
+/// # Arguments
+///
+/// * `table` - ตารางที่จะเติมคอลัมน์สูตร
+/// * `formulas` - ชื่อสูตร → expression จาก `formulas:` ของ `.base`
+///
+/// # Returns
+///
+/// รายงาน error รายช่อง หรือ [`FormulaError`] เมื่อสูตร syntax ผิดหรืออ้างกันเป็นวง
+///
+/// # Examples
+///
+/// ```
+/// use base_view::{dataset::Row, formula, Table};
+/// use std::collections::BTreeMap;
+/// let mut table = Table {
+///     columns: vec![],
+///     rows: vec![Row {
+///         path: "a.md".into(),
+///         cells: BTreeMap::from([("price".into(), "10".into()), ("qty".into(), "3".into())]),
+///     }],
+/// };
+/// let formulas = BTreeMap::from([("total".to_string(), "price * qty".to_string())]);
+/// formula::apply(&mut table, &formulas).unwrap();
+/// assert_eq!(table.rows[0].cells["formula.total"], "30");
+/// ```
+pub fn apply(
+    table: &mut Table,
+    formulas: &BTreeMap<String, String>,
+) -> Result<FormulaReport, FormulaError> {
+    let mut compiled: BTreeMap<&str, CompiledExpr> = BTreeMap::new();
+    for (name, expression) in formulas {
+        let expr = compile(expression).map_err(|error| FormulaError::Syntax {
+            name: name.clone(),
+            message: error.to_string(),
+        })?;
+        compiled.insert(name.as_str(), expr);
+    }
+
+    let mut report = FormulaReport::default();
+    for name in evaluation_order(&compiled)? {
+        let expr = &compiled[name];
+        let column = format!("formula.{name}");
+        for row in &mut table.rows {
+            let cell = match expr.eval_value(row) {
+                Ok(value) => value_to_cell(&value),
+                Err(error) => {
+                    report.cell_errors.push(CellError {
+                        formula: name.to_owned(),
+                        path: row.path.clone(),
+                        message: error.to_string(),
+                    });
+                    String::new()
+                }
+            };
+            row.cells.insert(column.clone(), cell);
+        }
+    }
+    Ok(report)
+}
+
+/// ลำดับคำนวณจากการอ้าง `formula.<ชื่อ>` (Kahn; ชื่อเรียงเพื่อผลคงที่)
+fn evaluation_order<'a>(
+    compiled: &BTreeMap<&'a str, CompiledExpr>,
+) -> Result<Vec<&'a str>, FormulaError> {
+    let deps: BTreeMap<&'a str, BTreeSet<&'a str>> = compiled
+        .iter()
+        .map(|(name, expr)| {
+            let used = expr
+                .dotted_refs()
+                .filter_map(|property| property.strip_prefix("formula."))
+                .filter_map(|other| compiled.get_key_value(other).map(|(key, _)| *key))
+                .collect();
+            (*name, used)
+        })
+        .collect();
+
+    let mut done: BTreeSet<&str> = BTreeSet::new();
+    let mut order = Vec::with_capacity(deps.len());
+    while order.len() < deps.len() {
+        let ready: Vec<&str> = deps
+            .iter()
+            .filter(|(name, used)| !done.contains(*name) && used.iter().all(|d| done.contains(d)))
+            .map(|(name, _)| *name)
+            .collect();
+        if ready.is_empty() {
+            let stuck = deps
+                .keys()
+                .filter(|name| !done.contains(*name))
+                .map(|name| (*name).to_owned())
+                .collect();
+            return Err(FormulaError::Cycle(stuck));
+        }
+        for name in ready {
+            done.insert(name);
+            order.push(name);
+        }
+    }
+    Ok(order)
+}
+
+/// ค่าจาก bl1z → ข้อความในช่องตาราง (list คั่น ", " แบบเดียวกับ loader)
+///
+/// # Arguments
+///
+/// * `value` - ผลประเมินสูตร
+///
+/// # Returns
+///
+/// ข้อความสำหรับช่องตาราง; `null` เป็นข้อความว่าง
+///
+/// # Examples
+///
+/// ```
+/// use base_view::formula::value_to_cell;
+/// use bl1z::Value;
+/// assert_eq!(value_to_cell(&Value::Number(30.0)), "30");
+/// assert_eq!(value_to_cell(&Value::Null), "");
+/// ```
+pub fn value_to_cell(value: &Value) -> String {
+    match value {
+        Value::Null => String::new(),
+        Value::Array(items) => items
+            .iter()
+            .map(value_to_cell)
+            .collect::<Vec<_>>()
+            .join(", "),
+        other => other.to_string(),
+    }
+}

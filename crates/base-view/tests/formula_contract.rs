@@ -1,0 +1,75 @@
+//! contract: สูตรใน `formulas:` ของ `.base` ถูกคำนวณเป็นคอลัมน์ `formula.<ชื่อ>` ทุกแถว
+
+use base_view::dataset::Row;
+use base_view::formula::{self, FormulaError};
+use base_view::Table;
+use std::collections::BTreeMap;
+
+fn table() -> Table {
+    let row = |path: &str, price: &str, qty: &str| Row {
+        path: path.into(),
+        cells: BTreeMap::from([
+            ("price".to_string(), price.to_string()),
+            ("qty".to_string(), qty.to_string()),
+        ]),
+    };
+    Table {
+        columns: vec!["price".into(), "qty".into(), "formula.total".into()],
+        rows: vec![row("a.md", "10", "3"), row("b.md", "5", "2")],
+    }
+}
+
+fn formulas(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+    pairs
+        .iter()
+        .map(|(name, expression)| (name.to_string(), expression.to_string()))
+        .collect()
+}
+
+fn cell<'a>(table: &'a Table, index: usize, column: &str) -> Option<&'a str> {
+    table.rows[index].cells.get(column).map(String::as_str)
+}
+
+#[test]
+fn computes_formula_column_for_every_row() {
+    let mut table = table();
+    let report = formula::apply(&mut table, &formulas(&[("total", "price * qty")])).unwrap();
+    assert!(report.cell_errors.is_empty());
+    assert_eq!(cell(&table, 0, "formula.total"), Some("30"));
+    assert_eq!(cell(&table, 1, "formula.total"), Some("10"));
+}
+
+#[test]
+fn formula_can_use_another_formula_regardless_of_declaration_order() {
+    let mut table = table();
+    formula::apply(
+        &mut table,
+        &formulas(&[("a_double", "formula.total * 2"), ("total", "price * qty")]),
+    )
+    .unwrap();
+    assert_eq!(cell(&table, 0, "formula.a_double"), Some("60"));
+}
+
+#[test]
+fn row_level_error_is_reported_with_formula_and_path() {
+    let mut table = table();
+    table.rows[1].cells.insert("qty".into(), "many".into());
+    let report = formula::apply(&mut table, &formulas(&[("total", "price * qty")])).unwrap();
+    assert_eq!(cell(&table, 0, "formula.total"), Some("30"));
+    assert_eq!(cell(&table, 1, "formula.total"), Some(""));
+    assert_eq!(report.cell_errors.len(), 1);
+    assert_eq!(report.cell_errors[0].formula, "total");
+    assert_eq!(report.cell_errors[0].path, "b.md");
+}
+
+#[test]
+fn cycle_and_syntax_errors_fail_with_the_formula_name() {
+    let mut table = table();
+    let cycle = formula::apply(
+        &mut table,
+        &formulas(&[("x", "formula.y + 1"), ("y", "formula.x + 1")]),
+    );
+    assert!(matches!(cycle, Err(FormulaError::Cycle(_))));
+    let syntax = formula::apply(&mut table, &formulas(&[("bad", "price *")]));
+    assert!(matches!(syntax, Err(FormulaError::Syntax { ref name, .. }) if name == "bad"));
+}

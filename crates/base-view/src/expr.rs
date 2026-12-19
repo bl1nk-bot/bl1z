@@ -4,13 +4,15 @@
 //! - อ้างอิงแบบมีจุด (`file.ext`, `note.age`, `formula.x`) ถูกแทนด้วย alias ระดับ token
 //!   จึงไม่แก้ string literal หรือชื่อที่ยาวกว่า (`file.extension`)
 //! - `note.` prefix ถูกถอดออก (Obsidian shorthand)
+//! - method call (`status.contains("x")`, `file.hasTag("t")`) ส่งให้ parser ของ bl1z
+//!   แปลงเป็น `contains(status, "x")`; `file` คือ map ของ `file.*` ทั้งแถว
 
 use crate::dataset::Row;
 use bl1z::ast::SpannedExpr;
 use bl1z::lexer::{Token, TokenKind};
 use bl1z::span::Span;
 use bl1z::{builtins, evaluate, parse, tokenize, Context, FormulaError, FunctionRegistry, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ExprError {
@@ -21,7 +23,7 @@ pub enum ExprError {
 }
 
 /// expression ที่ compile แล้ว: parse และสร้าง registry ครั้งเดียว ใช้กับทุกแถวได้
-pub struct CompiledFilter {
+pub struct CompiledExpr {
     ast: SpannedExpr,
     registry: FunctionRegistry,
     /// (alias, ชื่อ property) ของการอ้างอิงแบบมีจุด
@@ -51,7 +53,7 @@ pub struct CompiledFilter {
 /// };
 /// assert!(filter.eval(&row).unwrap());
 /// ```
-pub fn compile(expression: &str) -> Result<CompiledFilter, ExprError> {
+pub fn compile(expression: &str) -> Result<CompiledExpr, ExprError> {
     let tokens = tokenize(expression)?;
     let (rewritten, refs) = rewrite_refs(&tokens);
     let names = tokens
@@ -61,17 +63,57 @@ pub fn compile(expression: &str) -> Result<CompiledFilter, ExprError> {
         .collect();
     let ast = parse(&rewritten)?;
 
-    let mut registry = FunctionRegistry::new();
-    builtins::register_all(&mut registry);
-    Ok(CompiledFilter {
+    Ok(CompiledExpr {
         ast,
-        registry,
+        registry: registry(),
         refs,
         names,
     })
 }
 
-impl CompiledFilter {
+/// registry สำหรับสูตรของ Bases: built-ins ของ bl1z + ฟังก์ชันเฉพาะ Bases
+///
+/// # Arguments
+///
+/// ไม่มี
+///
+/// # Returns
+///
+/// registry ที่มี `hasTag`, `hasLink`, `inFolder` เพิ่มจาก built-ins
+///
+/// # Examples
+///
+/// ```
+/// assert!(base_view::expr::registry().find("hasTag").is_some());
+/// ```
+pub fn registry() -> FunctionRegistry {
+    let mut registry = FunctionRegistry::new();
+    builtins::register_all(&mut registry);
+    crate::functions::register(&mut registry);
+    registry
+}
+
+impl CompiledExpr {
+    /// ชื่อ property ที่ expression อ้างแบบมีจุด เช่น `formula.total`, `file.ext`
+    ///
+    /// # Arguments
+    ///
+    /// ไม่มี
+    ///
+    /// # Returns
+    ///
+    /// ชื่อ property ตามลำดับที่พบ (ไม่ซ้ำ)
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let expr = base_view::expr::compile("formula.total * 2").unwrap();
+    /// assert_eq!(expr.dotted_refs().collect::<Vec<_>>(), ["formula.total"]);
+    /// ```
+    pub fn dotted_refs(&self) -> impl Iterator<Item = &str> {
+        self.refs.iter().map(|(_, property)| property.as_str())
+    }
+
     /// ประเมินกับหนึ่งแถวและคืนผล boolean ของ expression
     ///
     /// # Arguments
@@ -82,16 +124,67 @@ impl CompiledFilter {
     ///
     /// `Ok(true/false)` หรือ `ExprError` เมื่อ evaluator ประเมินสูตรไม่ได้
     pub fn eval(&self, row: &Row) -> Result<bool, ExprError> {
+        truthy(self.eval_value(row)?)
+    }
+
+    /// ประเมินกับหนึ่งแถวและคืนค่าดิบ (ใช้กับคอลัมน์สูตร)
+    ///
+    /// # Arguments
+    ///
+    /// * `row` - แถวข้อมูลที่ใช้ resolve property; property ที่ไม่มีจะเป็น `null`
+    ///
+    /// # Returns
+    ///
+    /// ค่าที่ประเมินได้ หรือ `ExprError` เมื่อ evaluator ประเมินไม่ได้
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use base_view::dataset::Row;
+    /// let row = Row { path: "a.md".into(), cells: [("n".into(), "2".into())].into_iter().collect() };
+    /// let value = base_view::expr::compile("n * 3").unwrap().eval_value(&row).unwrap();
+    /// assert_eq!(value, bl1z::Value::Number(6.0));
+    /// ```
+    pub fn eval_value(&self, row: &Row) -> Result<Value, ExprError> {
         let mut context = Context::new();
         // identifier ธรรมดา: ค่าจากแถว หรือ null ถ้าไม่มี
         for name in &self.names {
             context.set(name, typed(row.cells.get(name).map(String::as_str)));
         }
+        // `file` เปล่า ๆ = map ของ `file.*` ให้ method เช่น `file.hasTag()` ใช้
+        if self.names.contains("file") && !row.cells.contains_key("file") {
+            context.set("file", file_map(row));
+        }
         for (alias, property) in &self.refs {
             context.set(alias, typed(row.cells.get(property).map(String::as_str)));
         }
-        truthy(evaluate(&self.ast, &context, &self.registry)?)
+        Ok(evaluate(&self.ast, &context, &self.registry)?)
     }
+}
+
+/// คอลัมน์ `file.*` ที่ loader เก็บเป็น list คั่นด้วย ", "
+const FILE_LIST_FIELDS: [&str; 5] = ["tags", "etags", "outlinks", "embeds", "inlinks"];
+
+fn file_map(row: &Row) -> Value {
+    let map: HashMap<String, Value> = row
+        .cells
+        .iter()
+        .filter_map(|(key, raw)| {
+            let field = key.strip_prefix("file.")?;
+            let value = if FILE_LIST_FIELDS.contains(&field) {
+                Value::Array(
+                    raw.split(", ")
+                        .filter(|item| !item.is_empty())
+                        .map(|item| Value::String(item.to_owned()))
+                        .collect(),
+                )
+            } else {
+                typed(Some(raw))
+            };
+            Some((field.to_owned(), value))
+        })
+        .collect();
+    Value::Map(map)
 }
 
 /// Compile และประเมิน expression กับแถวเดียวในครั้งเดียว
@@ -144,8 +237,10 @@ fn rewrite_refs(tokens: &[Token]) -> (Vec<Token>, Vec<(String, String)>) {
         // สะสม `ident (. ident)*` เป็นการอ้างอิงเดียว
         let mut end = i;
         if tokens[i].kind == TokenKind::Identifier {
+            // หยุดก่อน `.ชื่อ(` เพราะนั่นคือ method call ไม่ใช่ส่วนของชื่อ property
             while is_kind(tokens, end + 1, &TokenKind::Dot)
                 && is_kind(tokens, end + 2, &TokenKind::Identifier)
+                && !is_kind(tokens, end + 3, &TokenKind::LParen)
             {
                 end += 2;
             }
@@ -220,7 +315,7 @@ fn bracket_ref(tokens: &[Token], i: usize) -> Option<(usize, String)> {
     None
 }
 
-fn typed(raw: Option<&str>) -> Value {
+pub(crate) fn typed(raw: Option<&str>) -> Value {
     let Some(raw) = raw else {
         return Value::Null;
     };
