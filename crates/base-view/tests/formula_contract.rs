@@ -296,3 +296,19 @@ fn overlong_formula_is_a_syntax_error() {
         "{result:?}"
     );
 }
+
+// `x.n` ในสูตร lambda คือ property ของพารามิเตอร์ x ไม่ใช่ช่อง `x.n` ของแถว:
+// `[{n: 2}].map(x => x.n)[0]` ต้องได้ 2 ไม่ใช่ช่องว่าง
+#[test]
+fn lambda_parameter_properties_are_not_row_properties() {
+    let mut table = table();
+    let report = formula::apply(
+        &mut table,
+        &formulas(&[("first", "[{n: 2}].map(x => x.n)[0]")]),
+        &[],
+        &budget(),
+    )
+    .unwrap();
+    assert!(report.cell_errors.is_empty(), "{:?}", report.cell_errors);
+    assert_eq!(cell(&table, 0, "formula.first"), Some("2"));
+}

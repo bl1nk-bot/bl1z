@@ -672,3 +672,18 @@ fn has_link_by_bare_name_and_empty_outlink_paths() {
         .unwrap();
     assert_eq!(empty, bl1z::Value::Array(vec![]));
 }
+
+// `file.hasLink("/b.md")` คือ b.md ที่ root ของคลัง: โน้ตที่ลิงก์ไป notes/b.md อย่างเดียว
+// ต้องได้ false (ชื่อเปล่า "b" ยังจับคู่ชื่อไฟล์ได้ตามเดิม)
+#[test]
+fn rooted_has_link_does_not_match_a_nested_file() {
+    use base_view::expr::eval_bool;
+    let dir = tempdir().unwrap();
+    write(dir.path(), "a.md", "[[notes/b]]\n");
+    write(dir.path(), "notes/b.md", "x\n");
+    write(dir.path(), "b.md", "root\n");
+    let files = vec![PathBuf::from("a.md")];
+    let table = load(dir.path(), &files, &[]).unwrap();
+    assert!(!eval_bool(r#"file.hasLink("/b.md")"#, &table.rows[0]).unwrap());
+    assert!(eval_bool(r#"file.hasLink("b")"#, &table.rows[0]).unwrap());
+}

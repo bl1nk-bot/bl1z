@@ -67,7 +67,10 @@ pub struct RowGroup {
 /// ```
 /// use base_view::{dataset::Row, group_rows, GroupBy, Table};
 /// use std::collections::BTreeMap;
-/// let row = |s: &str| Row { path: s.into(), cells: BTreeMap::from([("status".into(), s.into())]) };
+/// let row = |s: &str| Row {
+///     path: s.into(),
+///     cells: BTreeMap::from([("status".into(), s.into())]),
+/// };
 /// let table = Table { columns: vec![], rows: vec![row("todo"), row("done")] };
 /// let by = GroupBy { property: "status".into(), direction: None };
 /// let keys: Vec<_> = group_rows(&table, &by, None).into_iter().map(|g| g.key).collect();
@@ -103,14 +106,11 @@ pub fn group_rows(
     if let Some(order) = group_order {
         // ค่าตัวเลขของ key แต่ละกลุ่ม คำนวณครั้งเดียว: ตัวเลขใน groupOrder ได้ทุกกลุ่มที่ค่าเท่ากัน
         // ("1" และ "1.0") โดยไม่ต้องไล่ทุกกลุ่มซ้ำต่อรายการ
-        let mut by_number: std::collections::HashMap<u64, Vec<usize>> =
+        let mut by_number: std::collections::HashMap<NumberKey, Vec<usize>> =
             std::collections::HashMap::new();
         for (at, group) in groups.iter().enumerate() {
-            if let Ok(number) = group.key.parse::<f64>() {
-                by_number
-                    .entry((number + 0.0).to_bits())
-                    .or_default()
-                    .push(at);
+            if let Some(key) = NumberKey::parse(&group.key) {
+                by_number.entry(key).or_default().push(at);
             }
         }
         let mut slots: Vec<Option<RowGroup>> = groups.into_iter().map(Some).collect();
@@ -121,9 +121,8 @@ pub fn group_rows(
                 serde_yaml::Value::String(text) => {
                     index.get(text.trim()).copied().into_iter().collect()
                 }
-                serde_yaml::Value::Number(number) => number
-                    .as_f64()
-                    .and_then(|wanted| by_number.get(&(wanted + 0.0).to_bits()))
+                serde_yaml::Value::Number(number) => NumberKey::from_yaml(number)
+                    .and_then(|wanted| by_number.get(&wanted))
                     .cloned()
                     .unwrap_or_default(),
                 serde_yaml::Value::Bool(flag) => index
@@ -146,6 +145,42 @@ pub fn group_rows(
     groups
 }
 
+/// ค่าตัวเลขของ key กลุ่มสำหรับเทียบกับ groupOrder: จำนวนเต็มเก็บแบบแม่นยำ (เลขใหญ่ที่ f64
+/// แยกไม่ออกยังเป็นคนละค่า) ทศนิยมที่ไม่มีเศษ (`1.0`) นับเป็นจำนวนเต็มเดียวกับ `1`
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum NumberKey {
+    Integer(i128),
+    Float(u64),
+}
+
+impl NumberKey {
+    fn parse(text: &str) -> Option<Self> {
+        match text.parse::<i128>() {
+            Ok(integer) => Some(Self::Integer(integer)),
+            Err(_) => text.parse::<f64>().ok().map(Self::from_float),
+        }
+    }
+
+    fn from_yaml(number: &serde_yaml::Number) -> Option<Self> {
+        if let Some(integer) = number.as_i64() {
+            return Some(Self::Integer(i128::from(integer)));
+        }
+        if let Some(integer) = number.as_u64() {
+            return Some(Self::Integer(i128::from(integer)));
+        }
+        number.as_f64().map(Self::from_float)
+    }
+
+    fn from_float(number: f64) -> Self {
+        // ±2^127 คือช่วงที่ i128 เก็บได้ ทศนิยมที่ไม่มีเศษในช่วงนั้นแปลงได้ตรงค่า
+        if number.is_finite() && number.fract() == 0.0 && number.abs() < 1.7e38 {
+            Self::Integer(number as i128)
+        } else {
+            Self::Float((number + 0.0).to_bits())
+        }
+    }
+}
+
 /// จัดกลุ่มแบบ [`group_rows`] แล้วเหลือใน `table` เฉพาะแถวที่กลุ่มแสดง
 ///
 /// `groupOrder` ซ่อนกลุ่มที่ไม่ได้ระบุ: แถวที่ถูกซ่อนต้องไม่อยู่ในตาราง ไม่งั้นสรุปท้ายคอลัมน์
@@ -166,7 +201,10 @@ pub fn group_rows(
 /// ```
 /// use base_view::{dataset::Row, group_table, GroupBy, Table};
 /// use std::collections::BTreeMap;
-/// let row = |s: &str| Row { path: s.into(), cells: BTreeMap::from([("status".into(), s.into())]) };
+/// let row = |s: &str| Row {
+///     path: s.into(),
+///     cells: BTreeMap::from([("status".into(), s.into())]),
+/// };
 /// let mut table = Table { columns: vec![], rows: vec![row("todo"), row("done")] };
 /// let by = GroupBy { property: "status".into(), direction: None };
 /// let order = vec![serde_yaml::Value::from("todo")];

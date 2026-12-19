@@ -10,8 +10,17 @@ use bl1z::{FormulaError, FunctionRegistry, Value};
 /// arity ที่ bl1z ใช้หมายถึงรับกี่อาร์กิวเมนต์ก็ได้
 const VARIADIC: usize = 999;
 
-/// ลงทะเบียน `hasTag`, `hasLink`, `inFolder`
-pub fn register(registry: &mut FunctionRegistry) {
+/// ลงทะเบียน `hasTag`, `hasLink`, `inFolder` เข้า registry ให้ expression ของ Bases เรียกได้
+/// (ใช้ภายใน crate ผ่าน [`crate::expr::registry`] เท่านั้น จึงไม่ใช่ API สาธารณะ)
+///
+/// # Arguments
+///
+/// * `registry` - registry ของ bl1z ที่จะเพิ่มฟังก์ชัน
+///
+/// # Returns
+///
+/// ไม่มี (เพิ่มเข้า `registry` โดยตรง)
+pub(crate) fn register(registry: &mut FunctionRegistry) {
     registry.register(BuiltinFunction {
         name: "hasTag".to_owned(),
         // variadic: `file.hasTag("a", "b")` จริงเมื่อมี tag ใดก็ได้ (สเปก Obsidian)
@@ -46,6 +55,8 @@ pub fn register(registry: &mut FunctionRegistry) {
             let wanted = link_name(text_arg("hasLink", &args[1])?);
             // เทียบทั้งข้อความลิงก์ตามที่เขียน และ path ในคลังที่ลิงก์ชี้ไปจริง
             // (`[[./b]]` จาก notes/a.md ตรงกับ "notes/b.md")
+            // `/b.md` คือไฟล์ที่ root ของคลัง จึงเทียบ path เต็มเท่านั้น ไม่เทียบชื่อไฟล์
+            let rooted = wanted.starts_with('/');
             let wanted_path = wanted.trim_start_matches('/');
             Ok(Value::Bool(
                 file_list(&args[0], "outlinks")
@@ -55,7 +66,8 @@ pub fn register(registry: &mut FunctionRegistry) {
                         let path = link_name(path);
                         // ชื่อเปล่า ("b") เทียบกับชื่อไฟล์ของ path ที่ลิงก์ชี้ไป
                         path == wanted_path
-                            || (!wanted_path.contains('/')
+                            || (!rooted
+                                && !wanted_path.contains('/')
                                 && path.rsplit('/').next() == Some(wanted_path))
                     }),
             ))
