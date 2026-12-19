@@ -20,7 +20,7 @@ use gpui::{
 use mylist_core::complete::{
     cycle_index, token_prefix, word_candidates, CompletionEngine, Symbol, SymbolKind,
 };
-use mylist_core::{DocumentStore, MarkerKind, MarkerStore, Markers, SourceSpec};
+use mylist_core::{DocumentStore, MarkerFile, MarkerKind, Markers, SourceSpec};
 use std::path::PathBuf;
 
 #[derive(Clone)]
@@ -46,13 +46,18 @@ pub struct EditorView {
     search_results: Vec<SearchRow>,
     table_open: bool,
     table: Option<base_view::Table>,
+    /// กลุ่มตาม `groupBy` ของ view (ว่าง = ไม่จัดกลุ่ม)
+    table_groups: Vec<base_view::RowGroup>,
+    /// summary ท้ายคอลัมน์ตาม `summaries` ของ view
+    table_summaries: std::collections::BTreeMap<String, String>,
     table_labels: Vec<(String, String)>,
     table_note: Option<String>,
     /// error ล่าสุดที่ต้องเห็นบนหน้าจอ (ไม่ใช่ log เงียบ)
     error: Option<String>,
     table_focus: FocusHandle,
     markers: Markers,
-    marker_store: MarkerStore,
+    /// markers.json — ไฟล์เสียจะถูกล็อกไม่ให้บันทึกทับ
+    marker_file: MarkerFile,
     current_path: Option<String>,
     settings: Settings,
     _sub: Subscription,
@@ -69,6 +74,11 @@ impl EditorView {
         let find_replacement = cx.new(|cx| InputState::new(window, cx).placeholder("Replace…"));
 
         let engine = CompletionEngine::new(autocomplete::default_symbols());
+        let marker_file = MarkerFile::open(marker_store_path());
+        let marker_load_error = marker_file.load_error().map(|error| {
+            eprintln!("mylist: {error}");
+            error.to_owned()
+        });
         let sub = cx.subscribe(&editor, |this, _input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 this.refresh(cx);
@@ -101,12 +111,14 @@ impl EditorView {
             search_results: Vec::new(),
             table_open: false,
             table: None,
+            table_groups: Vec::new(),
+            table_summaries: Default::default(),
             table_labels: Vec::new(),
             table_note: None,
-            error: None,
+            error: marker_load_error,
             table_focus: cx.focus_handle(),
             markers: Markers::default(),
-            marker_store: load_marker_store(),
+            marker_file,
             current_path: None,
             settings,
             _sub: sub,
@@ -211,25 +223,15 @@ impl EditorView {
         self.error = Some(message);
     }
 
-    /// บันทึก markers ของไฟล์ปัจจุบันลง store + ไฟล์
+    /// บันทึก markers ของไฟล์ปัจจุบันลง store + ไฟล์ (ไฟล์เดิมเสีย = ไม่เขียนทับ และแจ้ง error)
     fn persist_markers(&mut self) {
         if let Some(key) = &self.current_path {
-            self.marker_store.set(key.clone(), self.markers.clone());
+            self.marker_file
+                .store_mut()
+                .set(key.clone(), self.markers.clone());
         }
-        match self.marker_store.to_json() {
-            Ok(json) => {
-                let path = marker_store_path();
-                if let Some(parent) = path.parent() {
-                    if let Err(error) = std::fs::create_dir_all(parent) {
-                        self.report_error(format!("สร้างโฟลเดอร์ markers ไม่ได้: {error}"));
-                        return;
-                    }
-                }
-                if let Err(error) = std::fs::write(&path, json) {
-                    self.report_error(format!("บันทึก markers ไม่ได้: {error}"));
-                }
-            }
-            Err(error) => self.report_error(format!("แปลง markers เป็น JSON ไม่ได้: {error}")),
+        if let Err(error) = self.marker_file.save() {
+            self.report_error(error.to_string());
         }
     }
 
@@ -261,6 +263,8 @@ impl EditorView {
     /// เก็บเหตุผลที่โหลดไม่ได้ไว้ใน `table_note` — ไม่แสดงตารางว่างเงียบ ๆ
     fn load_table(&mut self) {
         self.table = None;
+        self.table_groups.clear();
+        self.table_summaries.clear();
         self.table_labels.clear();
         self.table_note = None;
 
@@ -346,7 +350,7 @@ impl EditorView {
                 return;
             }
         };
-        let table = match base_view::dataset::load(&root, &files, &view.order) {
+        let mut table = match base_view::dataset::load(&root, &files, &view.order) {
             Ok(table) => table,
             Err(error) => {
                 self.table_note = Some(format!("โหลด dataset ไม่ได้: {error}"));
@@ -354,23 +358,52 @@ impl EditorView {
             }
         };
 
-        let mut filtered_table = table.clone();
+        // สูตรก่อน filter เพราะ filter อ้าง `formula.*` ได้
+        let mut notes = Vec::new();
+        match base_view::formula::apply(&mut table, &base.formulas) {
+            Ok(report) => {
+                if let Some(first) = report.cell_errors.first() {
+                    notes.push(format!(
+                        "สูตรคำนวณไม่ได้ {} ช่อง (เช่น `{}` ที่ {}: {})",
+                        report.cell_errors.len(),
+                        first.formula,
+                        first.path,
+                        first.message
+                    ));
+                }
+            }
+            Err(error) => {
+                self.table_note = Some(error.to_string());
+                return;
+            }
+        }
+
         for filters in [base.filters.as_ref(), view.filters.as_ref()]
             .into_iter()
             .flatten()
         {
-            if let Err(error) = base_view::filter::apply(&mut filtered_table, filters) {
-                // ฟังก์ชันของ Obsidian ที่ยังไม่รองรับ → แสดงข้อมูลทั้งชุดพร้อมบอกเหตุ
-                self.table_note = Some(format!("filter ใช้ไม่ได้ ({error}) — แสดงข้อมูลทั้งชุด"));
-                self.table = Some(table);
-                self.table_labels = labels;
+            if let Err(error) = base_view::filter::apply(&mut table, filters) {
+                // filter ใช้ไม่ได้ = ไม่แสดงข้อมูล (การแสดงทั้งชุดทำให้ผู้ใช้เข้าใจผิด)
+                self.table_note = Some(format!("filter ใช้ไม่ได้: {error}"));
                 return;
             }
         }
-        base_view::apply_sort(&mut filtered_table, &view.sort);
-        base_view::apply_limit(&mut filtered_table, view.limit);
+        base_view::apply_sort(&mut table, &view.sort);
+        base_view::apply_limit(&mut table, view.limit);
 
-        self.table = Some(filtered_table);
+        if let Some(group_by) = &view.group_by {
+            self.table_groups =
+                base_view::group_rows(&table, group_by, view.group_order.as_deref());
+        }
+        match base_view::summary::compute(&table, &view.summaries, &base.summaries) {
+            Ok(summaries) => self.table_summaries = summaries,
+            Err(error) => notes.push(error.to_string()),
+        }
+
+        if !notes.is_empty() {
+            self.table_note = Some(notes.join(" · "));
+        }
+        self.table = Some(table);
         self.table_labels = labels;
     }
 
@@ -478,10 +511,17 @@ impl EditorView {
             state.set_cursor_position(Position::new(0, 0), window, cx);
         });
         let key = row.path.to_string_lossy().to_string();
-        self.markers = self.marker_store.get(&key).cloned().unwrap_or_default();
+        self.markers = self
+            .marker_file
+            .store()
+            .get(&key)
+            .cloned()
+            .unwrap_or_default();
         self.current_path = Some(key);
         self.table_open = false;
         self.table = None;
+        self.table_groups.clear();
+        self.table_summaries.clear();
         self.table_labels.clear();
         self.table_note = None;
         self.search_open = false;
@@ -715,7 +755,13 @@ impl Render for EditorView {
 
         let body: AnyElement = if self.table_open {
             let table_body = match &self.table {
-                Some(table) => crate::table::render(table, &self.table_labels, cx),
+                Some(table) => crate::table::render(
+                    table,
+                    &self.table_groups,
+                    &self.table_summaries,
+                    &self.table_labels,
+                    cx,
+                ),
                 None => div()
                     .text_color(muted_fg)
                     .text_size(px(crate::metrics::FONT_UI))
@@ -892,15 +938,15 @@ impl Render for EditorView {
         if let Some(error) = self.error.clone() {
             main_col = main_col.child(
                 div()
-                    .mx(px(theme::SPACE_MD))
-                    .mb(px(theme::SPACE_SM))
-                    .p(px(theme::SPACE_SM))
-                    .rounded(px(theme::RADIUS_SM))
+                    .mx(px(metrics::SPACE_MD))
+                    .mb(px(metrics::SPACE_SM))
+                    .p(px(metrics::SPACE_SM))
+                    .rounded(px(metrics::RADIUS_SM))
                     .bg(popover)
                     .border_1()
                     .border_color(danger)
                     .text_color(danger)
-                    .text_size(px(theme::FONT_UI))
+                    .text_size(px(metrics::FONT_UI))
                     .child(error),
             );
         }
@@ -1051,13 +1097,6 @@ fn marker_store_path() -> PathBuf {
 
 fn replace_all_allowed(query: &str) -> bool {
     !query.is_empty()
-}
-
-fn load_marker_store() -> MarkerStore {
-    std::fs::read_to_string(marker_store_path())
-        .ok()
-        .and_then(|json| MarkerStore::from_json(&json).ok())
-        .unwrap_or_default()
 }
 
 fn mark_row(
