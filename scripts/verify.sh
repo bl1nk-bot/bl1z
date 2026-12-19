@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # Quality gate เดียว: `just verify` และ Buildkite เรียก script นี้
 # ใช้ `--no-render` เพื่อข้าม GPUI render probe (host ที่ไม่มี graphics adapter)
+# ถ้าไม่มี /dev/dri และไม่มี DISPLAY/WAYLAND_DISPLAY จะข้าม render probe อัตโนมัติ
 set -euo pipefail
 run_render=1
+if [ ! -e /dev/dri ] && [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    run_render=0
+fi
 for arg in "$@"; do
     case "$arg" in
         --no-render) run_render=0 ;;

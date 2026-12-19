@@ -70,11 +70,19 @@ pub fn compute(
 
 fn builtin(name: &str, values: &[&str]) -> Option<String> {
     let filled: Vec<&str> = values.iter().copied().filter(|v| !v.is_empty()).collect();
-    let numbers: Vec<f64> = filled.iter().filter_map(|v| v.parse().ok()).collect();
-    let dates: Vec<(jiff::Timestamp, &str)> = filled
+    // ค่าที่ไม่ใช่ตัวเลขจริง (NaN, inf) ถูกข้ามเงียบ ๆ เหมือน Excel/Notion
+    let numbers: Vec<f64> = filled
         .iter()
-        .filter_map(|v| parse_timestamp(v).ok().map(|at| (at, *v)))
+        .filter_map(|v| v.parse::<f64>().ok())
+        .filter(|n| n.is_finite())
         .collect();
+    // ข้อความวันที่ parse เฉพาะเมื่อสรุปที่ขอใช้ (Range/Earliest/Latest) ไม่ต้องเสียเวลาทุกคอลัมน์
+    let dates = || -> Vec<(jiff::Timestamp, &str)> {
+        filled
+            .iter()
+            .filter_map(|v| parse_timestamp(v).ok().map(|at| (at, *v)))
+            .collect()
+    };
     let count = |n: usize| Some(n.to_string());
     let number = |n: Option<f64>| Some(n.map(format_number).unwrap_or_default());
     match name {
@@ -83,7 +91,7 @@ fn builtin(name: &str, values: &[&str]) -> Option<String> {
         "Min" => number(numbers.iter().copied().reduce(f64::min)),
         "Max" => number(numbers.iter().copied().reduce(f64::max)),
         // ตัวเลขใช้ max − min; คอลัมน์วันที่ใช้ Latest − Earliest ตามสเปก Obsidian
-        "Range" if numbers.is_empty() && !dates.is_empty() => Some(date_range(&dates)),
+        "Range" if numbers.is_empty() && !dates().is_empty() => Some(date_range(&dates())),
         "Range" => number(
             numbers
                 .iter()
@@ -100,14 +108,14 @@ fn builtin(name: &str, values: &[&str]) -> Option<String> {
         })),
         // เทียบเป็นเวลา (offset ต่างกันก็ถูก) แล้วแสดงข้อความเดิมของค่านั้น
         "Earliest" => Some(
-            dates
+            dates()
                 .iter()
                 .min_by_key(|(at, _)| *at)
                 .map(|(_, raw)| raw.to_string())
                 .unwrap_or_default(),
         ),
         "Latest" => Some(
-            dates
+            dates()
                 .iter()
                 .max_by_key(|(at, _)| *at)
                 .map(|(_, raw)| raw.to_string())

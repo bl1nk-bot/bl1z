@@ -181,11 +181,10 @@ fn reaches(deps: &BTreeMap<&str, BTreeSet<&str>>, from: &str, target: &str) -> b
 pub fn value_to_cell(value: &Value) -> String {
     match value {
         Value::Null => String::new(),
-        Value::Array(items) => items
-            .iter()
-            .map(value_to_cell)
-            .collect::<Vec<_>>()
-            .join(", "),
+        Value::Array(items) => {
+            let cells: Vec<String> = items.iter().map(value_to_cell).collect();
+            crate::dataset::join_values(&cells)
+        }
         other => other.to_string(),
     }
 }

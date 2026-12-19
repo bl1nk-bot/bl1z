@@ -223,7 +223,7 @@ pub(crate) fn cell_value(property: &str, raw: Option<&str>) -> Value {
     match raw {
         None => Value::Null,
         Some(raw) if FILE_LIST_FIELDS.contains(&field) => Value::Array(
-            raw.split(", ")
+            raw.split(crate::dataset::LIST_SEPARATOR)
                 .filter(|item| !item.is_empty())
                 .map(|item| Value::String(item.to_owned()))
                 .collect(),

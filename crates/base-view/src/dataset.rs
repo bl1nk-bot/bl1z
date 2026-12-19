@@ -9,6 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// ตัวคั่นของ list ที่ loader เก็บเป็นข้อความในช่องเดียว (ต้องตรงกับตอน split/join ทุกที่)
+pub(crate) const LIST_SEPARATOR: &str = ", ";
+
 #[derive(Debug, thiserror::Error)]
 pub enum DatasetError {
     #[error("I/O error: {0}")]
@@ -324,7 +327,7 @@ fn merge_tags(cells: &mut BTreeMap<String, String>, frontmatter_tags: &[String])
         }
     }
     let inline = cells.get("file.tags").cloned().unwrap_or_default();
-    for tag in inline.split(", ").filter(|tag| !tag.is_empty()) {
+    for tag in inline.split(LIST_SEPARATOR).filter(|tag| !tag.is_empty()) {
         if !tags.iter().any(|existing| existing == tag) {
             tags.push(tag.to_owned());
         }
@@ -433,11 +436,11 @@ fn file_properties(path: &Path, label: &str, source: &str) -> BTreeMap<String, S
     cells.insert("file.day".to_owned(), file_day(label_path));
 
     let (tags, etags) = extract_tags(source);
-    cells.insert("file.tags".to_owned(), tags.join(", "));
-    cells.insert("file.etags".to_owned(), etags.join(", "));
+    cells.insert("file.tags".to_owned(), tags.join(LIST_SEPARATOR));
+    cells.insert("file.etags".to_owned(), etags.join(LIST_SEPARATOR));
     let (outlinks, embeds) = extract_links(source);
-    cells.insert("file.outlinks".to_owned(), outlinks.join(", "));
-    cells.insert("file.embeds".to_owned(), embeds.join(", "));
+    cells.insert("file.outlinks".to_owned(), outlinks.join(LIST_SEPARATOR));
+    cells.insert("file.embeds".to_owned(), embeds.join(LIST_SEPARATOR));
     cells.insert("file.inlinks".to_owned(), String::new());
     cells
 }
@@ -533,8 +536,8 @@ fn tags_from_value(value: &Value) -> (Vec<String>, Vec<String>) {
     (tags, etags)
 }
 
-fn join_values(values: &[String]) -> String {
-    values.join(", ")
+pub(crate) fn join_values(values: &[String]) -> String {
+    values.join(LIST_SEPARATOR)
 }
 
 fn extract_links(source: &str) -> (Vec<String>, Vec<String>) {
@@ -744,7 +747,7 @@ fn enrich_inlinks(root: &Path, table: &mut Table) -> Result<()> {
         let key = row_key(root, &row.path);
         if let Some(sources) = index.get(&key) {
             row.cells
-                .insert("file.inlinks".to_owned(), sources.join(", "));
+                .insert("file.inlinks".to_owned(), sources.join(LIST_SEPARATOR));
         }
     }
     Ok(())
