@@ -26,10 +26,15 @@ pub struct CellError {
     pub message: String,
 }
 
+/// ค่าที่มีชนิดของคอลัมน์สูตร: path ของแถว → คอลัมน์ `formula.<ชื่อ>` → ค่า
+pub type TypedCells = BTreeMap<String, BTreeMap<String, Value>>;
+
 /// ผลการคำนวณสูตรทั้งตาราง
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct FormulaReport {
     pub cell_errors: Vec<CellError>,
+    /// ค่าที่มีชนิดของทุกช่องสูตร (list ยังเป็น list) ให้ summary ที่นิยามเองใช้
+    pub values: TypedCells,
 }
 
 /// คำนวณทุกสูตรใส่ทุกแถวของ `table` เป็นคอลัมน์ `formula.<ชื่อ>`
@@ -38,6 +43,8 @@ pub struct FormulaReport {
 ///
 /// * `table` - ตารางที่จะเติมคอลัมน์สูตร
 /// * `formulas` - ชื่อสูตร → expression จาก `formulas:` ของ `.base`
+/// * `order` - `order:` ของ view: ว่าง = ต่อคอลัมน์สูตรท้าย `table.columns`;
+///   มีค่า = คอลัมน์ตาม order อยู่แล้ว สูตรที่ไม่อยู่ใน order คำนวณไว้แต่ไม่แสดง
 ///
 /// # Returns
 ///
@@ -56,12 +63,13 @@ pub struct FormulaReport {
 ///     }],
 /// };
 /// let formulas = BTreeMap::from([("total".to_string(), "price * qty".to_string())]);
-/// formula::apply(&mut table, &formulas).unwrap();
+/// formula::apply(&mut table, &formulas, &[]).unwrap();
 /// assert_eq!(table.rows[0].cells["formula.total"], "30");
 /// ```
 pub fn apply(
     table: &mut Table,
     formulas: &BTreeMap<String, String>,
+    order: &[String],
 ) -> Result<FormulaReport, FormulaError> {
     let mut compiled: BTreeMap<&str, CompiledExpr> = BTreeMap::new();
     for (name, expression) in formulas {
@@ -96,11 +104,18 @@ pub fn apply(
             };
             row.cells.insert(column.clone(), cell);
         }
-        // view ที่ไม่ได้ระบุ order แสดงตาม table.columns จึงต้องมีคอลัมน์สูตรด้วย
-        if !table.columns.contains(&column) {
+        // view ที่ไม่ได้ระบุ order แสดงตาม table.columns จึงต้องมีคอลัมน์สูตรด้วย;
+        // view ที่ระบุ order แสดงเฉพาะที่เลือก (สูตรที่ไม่ได้เลือกยังอยู่ในแถวให้ filter ใช้)
+        if order.is_empty() && !table.columns.contains(&column) {
             table.columns.push(column);
         }
     }
+    report.values = table
+        .rows
+        .iter()
+        .map(|row| row.path.clone())
+        .zip(known)
+        .collect();
     Ok(report)
 }
 

@@ -129,3 +129,18 @@ fn has_tag_checks_every_argument_and_arity_code() {
         other => panic!("expected E503, got {other:?}"),
     }
 }
+
+// note ที่มี property ชื่อ `file` เอง: `file.hasTag()` ยังต้องหมายถึงไฟล์ (สเปก Obsidian)
+// ส่วนค่าของผู้ใช้เข้าถึงผ่าน `note.file`
+#[test]
+fn note_property_named_file_does_not_hide_the_file() {
+    let row = Row {
+        path: "a.md".into(),
+        cells: BTreeMap::from([
+            ("file".to_string(), "reference".to_string()),
+            ("file.tags".to_string(), "#work".to_string()),
+        ]),
+    };
+    assert!(eval_bool(r#"file.hasTag("work")"#, &row).unwrap());
+    assert!(eval_bool(r#"note.file == "reference""#, &row).unwrap());
+}

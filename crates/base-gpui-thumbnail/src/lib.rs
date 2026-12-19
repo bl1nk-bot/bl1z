@@ -97,7 +97,7 @@ fn resolve_table(
 ) -> Result<(Table, Vec<base_view::formula::CellError>), ThumbnailError> {
     let mut table = vault.load(files, &view.order)?;
     // สูตรก่อน filter เพราะ filter อ้าง `formula.*` ได้; error รายช่องคืนไปใน plan
-    let report = base_view::formula::apply(&mut table, &base.formulas)?;
+    let report = base_view::formula::apply(&mut table, &base.formulas, &view.order)?;
     if let Some(filters) = &base.filters {
         base_view::filter::apply(&mut table, filters)?;
     }

@@ -700,7 +700,7 @@ fn is_external_target(target: &str) -> bool {
     }
 }
 
-/// Index vault links and fill `file.inlinks`.
+/// Index vault links and fill `file.inlinks` and `file.outlink_paths`.
 ///
 /// Link targets resolve against the linking note's folder (`./`, `../`),
 /// accept vault-absolute `/` paths, resolve extensionless links to `.md` or
@@ -720,6 +720,8 @@ fn enrich_inlinks(root: &Path, table: &mut Table) -> Result<()> {
     }
 
     let mut index: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    // path ในคลังที่ลิงก์ของแต่ละไฟล์ชี้ไปจริง ให้ `file.hasLink()` เทียบได้
+    let mut outlink_paths: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for source in &sources {
         if Format::from_path(source) != Some(Format::Frontmatter) {
             continue;
@@ -731,14 +733,18 @@ fn enrich_inlinks(root: &Path, table: &mut Table) -> Result<()> {
         let (_, body) = split_frontmatter(&contents);
         let (links, _) = extract_links(body);
         let directory = source.parent().unwrap_or(Path::new(""));
+        let source = normalize(source);
         for target in links {
             let Some(target) = resolve_link_target(&target, directory, &known, &by_name) else {
                 continue;
             };
+            let targets = outlink_paths.entry(source.clone()).or_default();
+            if !targets.contains(&target) {
+                targets.push(target.clone());
+            }
             let entry = index.entry(target).or_default();
-            let source = normalize(source);
             if !entry.contains(&source) {
-                entry.push(source);
+                entry.push(source.clone());
             }
         }
     }
@@ -748,6 +754,12 @@ fn enrich_inlinks(root: &Path, table: &mut Table) -> Result<()> {
         if let Some(sources) = index.get(&key) {
             row.cells
                 .insert("file.inlinks".to_owned(), sources.join(LIST_SEPARATOR));
+        }
+        if let Some(targets) = outlink_paths.get(&key) {
+            row.cells.insert(
+                "file.outlink_paths".to_owned(),
+                targets.join(LIST_SEPARATOR),
+            );
         }
     }
     Ok(())
