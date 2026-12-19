@@ -1,6 +1,6 @@
 # แผนจัดโครงสร้างและสร้างแอปเดสก์ท็อป mylist
 
-> สำหรับผู้ปฏิบัติงาน: อ่าน `docs/mylist-desktop-spec.md`, `docs/GLOSSARY.md` และ `docs/adr/0001-document-property-query-view.md` ก่อนเริ่ม ทำทีละ task และห้ามสร้าง abstraction นอก contract
+> สำหรับผู้ปฏิบัติงาน: อ่าน `docs/mylist-desktop-spec.md`, `GLOSSARY.md` และ `docs/adr/0001-document-property-query-view.md` ก่อนเริ่ม ทำทีละ task และห้ามสร้าง abstraction นอก contract
 
 **เป้าหมาย:** สร้าง monorepo ที่มี `apps/mylist` เป็น executable และมี reusable core สำหรับ Document, Property, Dataset, Query, Projection, ViewDefinition และ Vault โดยให้ table/list/card/kanban/dashboard เป็น views ของข้อมูลชุดเดียวกัน
 
@@ -35,7 +35,7 @@
 
 ### Task 1: ล็อก domain vocabulary และ package ownership
 
-**Files:** `docs/GLOSSARY.md`, `docs/adr/0001-document-property-query-view.md`, `Cargo.toml`, package manifests
+**Files:** `GLOSSARY.md`, `docs/adr/0001-document-property-query-view.md`, `Cargo.toml`, package manifests
 
 **Produces:** workspace ownership ที่ชัดเจน; `apps/mylist` เป็น binary; `crates/mylist-core` เป็น library ที่ compile ได้โดยไม่มี UI dependency
 

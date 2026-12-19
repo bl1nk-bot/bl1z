@@ -14,4 +14,4 @@ GitHub Issues ของ `bl1nk-bot/bl1z` (ใช้ `gh`). ดู `docs/agents/i
 
 ### Domain skills
 
-single-context: `docs/GLOSSARY.md` + `docs/adr/`. ดู `docs/agents/domain.md`.
+single-context: `GLOSSARY.md` + `docs/adr/`. ดู `docs/agents/domain.md`.
