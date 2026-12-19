@@ -3,6 +3,7 @@
 //! คีย์ทุกตัวยึดสเปก Obsidian: <https://obsidian.md/help/bases/syntax>
 //! คีย์นอกสเปกจะถูก reject (ADR-0003) — ไม่มี dialect ของ repo เอง
 
+pub mod asset;
 pub mod dataset;
 pub mod expr;
 pub mod filter;

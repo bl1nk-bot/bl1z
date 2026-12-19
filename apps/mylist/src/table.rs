@@ -3,11 +3,15 @@
 //! ทุกสีมาจากธีม: `tokens.table_head`, `tokens.table`, `table_row_border`,
 //! `foreground`, `muted_foreground` — ไม่มีสี hardcode
 
+use base_view::asset::AssetIndex;
 use base_view::dataset::Row;
-use base_view::{infer_property_type, PropertyType, RowGroup, Table};
+use base_view::{
+    display_property_value, infer_property_type, DisplayContext, DisplayValue, PropertyType,
+    RowGroup, Table,
+};
 use gpui::component::ActiveTheme;
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, SharedString};
+use gpui::{div, img, px, AnyElement, App, SharedString};
 use std::collections::BTreeMap;
 
 /// ความสูงหัวตาราง/แถว และ padding ของ cell
@@ -21,6 +25,7 @@ const CELL_PX: f32 = 10.0;
 /// `summaries` = แถวสรุปท้ายตาราง
 pub fn render(
     table: &Table,
+    assets: Option<&AssetIndex>,
     groups: Option<&[RowGroup]>,
     summaries: &BTreeMap<String, String>,
     labels: &[(String, String)],
@@ -79,16 +84,17 @@ pub fn render(
                 let value = row.cells.get(column).cloned().unwrap_or_default();
                 let empty = value.is_empty();
                 let numeric = base_view::property_type::is_numeric_text(&value);
+                let content: AnyElement = if empty {
+                    SharedString::from("—").into_any_element()
+                } else {
+                    cell_content(column, value, assets)
+                };
                 let mut el = cell()
                     .bg(row_bg)
                     .hover(move |style| style.bg(row_hover))
                     .text_color(if empty { muted } else { fg })
                     .border_color(line)
-                    .child(SharedString::from(if empty {
-                        "—".to_owned()
-                    } else {
-                        value
-                    }));
+                    .child(content);
                 if numeric {
                     el = el.justify_end();
                 }
@@ -200,6 +206,42 @@ pub fn render(
                 .children(rows),
         )
         .into_any_element()
+}
+
+/// ค่าในช่องตามนโยบายแสดงผลของ base-view: รูปเป็นรูป, ลิงก์ขีดเส้นใต้
+fn cell_content(column: &str, value: String, assets: Option<&AssetIndex>) -> AnyElement {
+    match display_property_value(column, &value, DisplayContext::preview()) {
+        DisplayValue::Image { source } => {
+            let resolved = assets
+                .map(|assets| assets.resolve_image(&source))
+                .unwrap_or(Err(base_view::asset::AssetError::NotFound));
+            match resolved {
+                Ok(path) => {
+                    // ไฟล์มีแต่ถอดรหัสไม่ได้ = แสดง path พร้อมเตือน ไม่ใช่ช่องว่าง
+                    let fallback = SharedString::from(format!("⚠ {source}"));
+                    // ย่อรูปก่อนให้ GPUI เก็บ: cache ถือแค่รูปเล็ก ไม่ถือรูปเต็มขนาดของทุกแถว
+                    img(crate::preview::source(path, ROW_H - 8.0))
+                        .h(px(ROW_H - 8.0))
+                        .rounded(px(crate::metrics::RADIUS_SM))
+                        .with_fallback(move || fallback.clone().into_any_element())
+                        .into_any_element()
+                }
+                // ใช้รูปไม่ได้ = แสดง path และเหตุผลให้เห็น ไม่ซ่อน
+                Err(error) => SharedString::from(format!("⚠ {source}: {error}")).into_any_element(),
+            }
+        }
+        DisplayValue::UnderlinedUrl { label, .. } => div()
+            .underline()
+            .child(SharedString::from(label))
+            .into_any_element(),
+        DisplayValue::UnderlinedUrls { urls } => div()
+            .underline()
+            .child(SharedString::from(urls.join(" · ")))
+            .into_any_element(),
+        DisplayValue::Text(text) | DisplayValue::Source(text) => {
+            SharedString::from(text).into_any_element()
+        }
+    }
 }
 
 /// ไอคอนประจำชนิด property

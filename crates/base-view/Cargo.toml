@@ -9,6 +9,9 @@ bl1z = { path = "../bl1z" }
 csv = "1"
 chrono = "0.4"
 jiff = "1.1"
+imagesize = "0.15"
+# ถอดรหัสรูปแล้วย่อเหลือขนาดที่แสดง (ไม่เก็บรูปเต็มขนาดไว้ในหน่วยความจำ)
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 serde = { version = "1", features = ["derive"] }
 serde_yaml = "0.9"
 thiserror = "2"
