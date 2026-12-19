@@ -44,6 +44,8 @@ pub enum PlanLayout {
     List,
     Kanban {
         columns: Vec<KanbanColumn>,
+        /// แถวที่ไม่ได้วาด รวมแถวของคอลัมน์ที่ไม่ได้วาดทั้งคอลัมน์
+        hidden: usize,
     },
     Map {
         graph: base_view::layout::MapGraph,
@@ -111,6 +113,9 @@ impl Default for ThumbnailPalette {
 /// ใช้หลัง `limit` ของ view (ได้ค่าที่น้อยกว่า) และใช้เฉพาะเส้นทางภาพย่อ
 /// loader ของ dataset เต็มไม่ถูกจำกัด
 pub const MAX_THUMBNAIL_ROWS: usize = 20;
+
+/// จำนวนคอลัมน์ kanban สูงสุดที่ภาพย่อวาด (groupBy ที่มีค่ามากไม่สร้าง element ตามจำนวนค่า)
+pub const MAX_KANBAN_COLUMNS: usize = 6;
 
 /// ความกว้าง/สูงสูงสุดของภาพย่อ (pixel)
 pub const MAX_THUMBNAIL_SIDE: u32 = 4096;
@@ -231,24 +236,7 @@ pub fn resolve_view(
             image: layout::view_option(view, "image"),
         },
         ViewKind::List => PlanLayout::List,
-        ViewKind::Kanban => PlanLayout::Kanban {
-            columns: layout::kanban_columns(&table, view)?
-                .into_iter()
-                .map(|group| KanbanColumn {
-                    key: group.key,
-                    total: group.rows.len(),
-                    rows: group
-                        .rows
-                        .into_iter()
-                        .take(MAX_THUMBNAIL_ROWS)
-                        .map(|row| RenderRow {
-                            path: row.path,
-                            cells: row.cells,
-                        })
-                        .collect(),
-                })
-                .collect(),
-        },
+        ViewKind::Kanban => kanban_layout(layout::kanban_columns(&table, view)?),
         ViewKind::Map => PlanLayout::Map {
             graph: layout::map_graph(&table, vault.root(), MAX_THUMBNAIL_ROWS),
         },
@@ -324,6 +312,50 @@ mod gpui_renderer;
 pub use gpui_renderer::{
     is_renderer_unavailable, painted_pixels, render_thumbnail, NO_ADAPTER, NO_RENDERER,
 };
+
+/// แบ่งเพดานแถวของภาพย่อให้คอลัมน์ kanban แบบวนทีละแถว (ทุกคอลัมน์ที่วาดได้อย่างน้อยหนึ่งแถว)
+/// วาดไม่เกิน [`MAX_KANBAN_COLUMNS`] คอลัมน์ และนับแถวที่ไม่ได้วาดทั้งหมดไว้ใน `hidden`
+fn kanban_layout(groups: Vec<base_view::RowGroup>) -> PlanLayout {
+    let total: usize = groups.iter().map(|group| group.rows.len()).sum();
+    let shown = &groups[..groups.len().min(MAX_KANBAN_COLUMNS)];
+    let mut take = vec![0usize; shown.len()];
+    let mut budget = MAX_THUMBNAIL_ROWS;
+    while budget > 0 {
+        let mut gave = false;
+        for (count, group) in take.iter_mut().zip(shown) {
+            if budget > 0 && *count < group.rows.len() {
+                *count += 1;
+                budget -= 1;
+                gave = true;
+            }
+        }
+        if !gave {
+            break;
+        }
+    }
+    let columns: Vec<KanbanColumn> = groups
+        .into_iter()
+        .zip(take)
+        .map(|(group, count)| KanbanColumn {
+            key: group.key,
+            total: group.rows.len(),
+            rows: group
+                .rows
+                .into_iter()
+                .take(count)
+                .map(|row| RenderRow {
+                    path: row.path,
+                    cells: row.cells,
+                })
+                .collect(),
+        })
+        .collect();
+    let drawn: usize = columns.iter().map(|column| column.rows.len()).sum();
+    PlanLayout::Kanban {
+        columns,
+        hidden: total - drawn,
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -471,7 +503,7 @@ mod tests {
             }
         );
         assert_eq!(plan("L"), PlanLayout::List);
-        let PlanLayout::Kanban { columns } = plan("K") else {
+        let PlanLayout::Kanban { columns, .. } = plan("K") else {
             panic!("kanban view resolved to another layout");
         };
         assert_eq!(
@@ -563,6 +595,81 @@ mod tests {
         }
     }
 
+    // kanban ที่ groupBy มีค่าต่างกัน 30 ค่า (ค่าละ 3 แถว) ต้องวาดไม่เกินเพดานทั้งภาพ:
+    // คอลัมน์ไม่เกิน MAX_KANBAN_COLUMNS, แถวรวมทุกคอลัมน์ไม่เกิน MAX_THUMBNAIL_ROWS,
+    // ทุกคอลัมน์ที่วาดมีอย่างน้อยหนึ่งแถว และจำนวนที่ซ่อนบอกครบ (90 - ที่วาด)
+    #[test]
+    fn kanban_shares_one_row_budget_and_caps_columns() {
+        let groups: Vec<base_view::RowGroup> = (0..30)
+            .map(|g| base_view::RowGroup {
+                key: format!("s{g:02}"),
+                rows: (0..3)
+                    .map(|r| base_view::Row {
+                        path: format!("{g}-{r}.md"),
+                        cells: BTreeMap::new(),
+                    })
+                    .collect(),
+            })
+            .collect();
+        let PlanLayout::Kanban { columns, hidden } = kanban_layout(groups) else {
+            panic!("kanban_layout must build a kanban layout");
+        };
+        let drawn: usize = columns.iter().map(|column| column.rows.len()).sum();
+        assert!(
+            columns.len() <= MAX_KANBAN_COLUMNS,
+            "{} columns",
+            columns.len()
+        );
+        assert!(drawn <= MAX_THUMBNAIL_ROWS, "{drawn} rows");
+        assert!(columns.iter().all(|column| !column.rows.is_empty()));
+        assert_eq!(hidden, 90 - drawn);
+    }
+
+    // แผนที่ที่เส้นชี้ไปจุดที่ไม่มี (RenderPlan สร้างจากภายนอกได้) ต้องข้ามเส้นนั้น ไม่ panic
+    #[cfg(feature = "gpui-render")]
+    #[test]
+    fn map_edges_to_missing_nodes_are_skipped() {
+        let positions = [(0.1, 0.1), (0.9, 0.9)];
+        let segments = super::gpui_renderer::edge_segments(&positions, &[(0, 1), (0, 5), (7, 1)]);
+        assert_eq!(segments, vec![((0.1, 0.1), (0.9, 0.9))]);
+    }
+
+    // จุดของโหนดในแผนที่ต้องอยู่บนปลายเส้นพอดี: สองโหนดที่ความสูงเดียวกันมีเส้นแนวนอน
+    // แถว pixel ที่เส้นผ่านต้องตรงกับกึ่งกลางแนวตั้งของจุด (คลาดได้ไม่เกิน 1.5 pixel)
+    #[cfg(feature = "gpui-render")]
+    #[test]
+    fn map_dots_sit_on_the_edge_line() {
+        let mut plan = probe_plan("Title");
+        plan.layout = PlanLayout::Map {
+            graph: base_view::layout::MapGraph {
+                nodes: vec![
+                    base_view::layout::MapNode {
+                        path: "a.md".into(),
+                        label: "alpha".into(),
+                        x: 0.2,
+                        y: 0.5,
+                    },
+                    base_view::layout::MapNode {
+                        path: "b.md".into(),
+                        label: "beta".into(),
+                        x: 0.8,
+                        y: 0.5,
+                    },
+                ],
+                edges: vec![(0, 1)],
+                hidden: 0,
+            },
+        };
+        let Some(image) = render_or_skip(&plan) else {
+            return;
+        };
+        let (dot_y, line_y) = super::gpui_renderer::dot_and_line_rows(&image, &plan.palette);
+        assert!(
+            (dot_y - line_y).abs() <= 1.5,
+            "dot centre at y={dot_y}, line at y={line_y}"
+        );
+    }
+
     #[cfg(feature = "gpui-render")]
     fn render_or_skip(plan: &RenderPlan) -> Option<image::RgbaImage> {
         match render_thumbnail(plan, ThumbnailSize::new(320, 180)) {
@@ -642,6 +749,7 @@ mod tests {
                     rows: plan.rows.clone(),
                     total: 2,
                 }],
+                hidden: 0,
             },
             PlanLayout::Map { graph },
         ];

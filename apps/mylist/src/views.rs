@@ -161,7 +161,10 @@ fn render_list(model: Rc<ViewModel>, _cx: &App) -> AnyElement {
                     .columns
                     .iter()
                     .skip(1)
-                    .filter_map(|column| row.cells.get(column).filter(|v| !v.is_empty()).cloned())
+                    .filter_map(|column| {
+                        let value = row.cells.get(column).filter(|v| !v.is_empty())?;
+                        Some(base_view::display_text(column, value))
+                    })
                     .collect();
                 div()
                     .id(SharedString::from(format!("list-{index}")))

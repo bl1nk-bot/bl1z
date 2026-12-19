@@ -84,3 +84,28 @@ fn huge_range_to_array_is_an_error() {
     let ast = parse(&tokenize("range_to_array(range(0, 1000000000))").unwrap()).unwrap();
     assert!(evaluate(&ast, &Context::new(), &registry).is_err());
 }
+
+// ตัวเลขที่ลงท้ายด้วยจุด (`2.`) ยังเป็นตัวเลขเหมือนเดิม
+// ส่วน `2.abs()` คือเรียก method กับ 2 และ `2.5.abs()` คือ 2.5 แล้วเรียก method
+#[test]
+fn trailing_dot_number_and_method_on_number() {
+    assert_eq!(eval("2. + 1"), Value::Number(3.0));
+    assert_eq!(eval("2."), Value::Number(2.0));
+    assert_eq!(eval("(0 - 2).abs()"), Value::Number(2.0));
+    assert_eq!(eval("2.abs()"), Value::Number(2.0));
+    assert_eq!(eval("2.5.abs()"), Value::Number(2.5));
+}
+
+// max/min/sum/avg ข้าม null แบบสเปรดชีต (ช่องว่างไม่ใช่ศูนย์และไม่ทำให้ล้ม)
+#[test]
+fn aggregates_skip_null() {
+    let mut context = Context::new();
+    context.set(
+        "xs",
+        Value::Array(vec![Value::Number(4.0), Value::Null, Value::Number(2.0)]),
+    );
+    assert_eq!(eval_with("max(xs)", &context), Value::Number(4.0));
+    assert_eq!(eval_with("min(xs)", &context), Value::Number(2.0));
+    assert_eq!(eval_with("sum(xs)", &context), Value::Number(6.0));
+    assert_eq!(eval_with("avg(xs)", &context), Value::Number(3.0));
+}

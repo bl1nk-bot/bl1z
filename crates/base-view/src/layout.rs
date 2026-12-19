@@ -62,7 +62,7 @@ impl ViewKind {
 /// เครื่องหมายแทนค่าว่าง (ช่องว่างในตาราง, กลุ่มที่ไม่มีค่า)
 pub const EMPTY_VALUE: &str = "—";
 
-/// ชื่อที่แสดงของแถว: ค่าคอลัมน์แรกถ้ามี ไม่มีก็ชื่อไฟล์ไม่รวมนามสกุล
+/// ชื่อที่แสดงของแถว: ข้อความที่ตารางแสดงของคอลัมน์แรกถ้ามี ไม่มีก็ชื่อไฟล์ไม่รวมนามสกุล
 ///
 /// # Arguments
 ///
@@ -88,9 +88,11 @@ pub fn row_title(
     cells: &BTreeMap<String, String>,
 ) -> String {
     first_column
-        .and_then(|column| cells.get(column))
-        .filter(|value| !value.is_empty())
-        .cloned()
+        .and_then(|column| {
+            let value = cells.get(column).filter(|value| !value.is_empty())?;
+            // ข้อความเดียวกับที่ตารางแสดง (ลิงก์ไม่มีวงเล็บ)
+            Some(crate::display_text(column, value))
+        })
         .unwrap_or_else(|| {
             Path::new(path)
                 .file_stem()
@@ -214,7 +216,10 @@ pub struct MapGraph {
 pub fn map_graph(table: &Table, root: &Path, max_nodes: usize) -> MapGraph {
     let shown = table.rows.len().min(max_nodes);
     let rows = &table.rows[..shown];
-    let keys: Vec<String> = rows.iter().map(|row| vault_key(root, &row.path)).collect();
+    let keys: Vec<String> = rows
+        .iter()
+        .map(|row| crate::dataset::row_key(root, &row.path))
+        .collect();
     let index: BTreeMap<&str, usize> = keys
         .iter()
         .enumerate()
@@ -255,13 +260,12 @@ pub fn map_graph(table: &Table, root: &Path, max_nodes: usize) -> MapGraph {
         };
         for source in sources.split(',').map(str::trim) {
             if let Some(&from) = index.get(source) {
-                if !edges.contains(&(from, target)) {
-                    edges.push((from, target));
-                }
+                edges.push((from, target));
             }
         }
     }
     edges.sort_unstable();
+    edges.dedup();
 
     MapGraph {
         nodes,
@@ -270,13 +274,17 @@ pub fn map_graph(table: &Table, root: &Path, max_nodes: usize) -> MapGraph {
     }
 }
 
-/// path ของแถวแบบสัมพัทธ์กับ vault ใช้ `/` เสมอ (รูปเดียวกับ `file.inlinks`)
-fn vault_key(root: &Path, row_path: &str) -> String {
-    let path = Path::new(row_path);
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .components()
-        .map(|part| part.as_os_str().to_string_lossy())
-        .collect::<Vec<_>>()
-        .join("/")
+#[cfg(test)]
+mod row_title_tests {
+    use std::collections::BTreeMap;
+
+    /// แถวที่คอลัมน์แรกเป็นลิงก์: ชื่อแถวต้องเป็นข้อความเดียวกับที่ตารางแสดง ไม่ใช่วงเล็บดิบ
+    #[test]
+    fn link_title_shows_what_the_table_shows() {
+        let cells = BTreeMap::from([("related".to_string(), "[[notes/a|A]]".to_string())]);
+        assert_eq!(
+            super::row_title(Some("related"), "x.md", &cells),
+            crate::display_text("related", "[[notes/a|A]]")
+        );
+    }
 }
