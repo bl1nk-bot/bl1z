@@ -199,6 +199,25 @@ fn whole_table_stops_at_the_total_time_limit() {
         "{:?}",
         started.elapsed()
     );
+    // หมดเวลากลางทาง = ตารางต้องเหมือนก่อนเรียก (เหมือน error ไวยากรณ์และวง)
+    // ไม่ใช่มีคอลัมน์สูตรครึ่งเดียวค้างอยู่
+    assert!(table.columns.is_empty(), "{:?}", table.columns);
+    assert!(
+        table.rows.iter().all(|row| row.cells.is_empty()),
+        "{:?}",
+        table.rows.iter().find(|row| !row.cells.is_empty())
+    );
+}
+
+// view ที่ไม่ระบุ order: คอลัมน์สูตรเรียงทีละชั้น สูตรที่ไม่พึ่งใคร (a, t) มาก่อน
+// สูตรที่พึ่งสูตรอื่น (r พึ่ง a) แม้ชื่อ r จะมาก่อน t
+#[test]
+fn formula_columns_follow_dependency_layers() {
+    let mut table = table();
+    table.columns = vec![];
+    let formulas = formulas(&[("a", "price"), ("r", "formula.a * 2"), ("t", "qty")]);
+    formula::apply(&mut table, &formulas, &[]).unwrap();
+    assert_eq!(table.columns, ["formula.a", "formula.t", "formula.r"]);
 }
 
 // สูตรที่อ้างกันเป็นสายยาว 3000 ตัวต้องจัดลำดับได้เร็ว (ไม่สแกนทุกสูตรซ้ำทุกชั้น)
