@@ -9,6 +9,10 @@ use crate::Table;
 use bl1z::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// เพดานเวลารวมของทุกสูตรทุกแถวในตารางเดียว (แต่ละครั้งที่ประเมินมีเพดานของตัวเองอยู่แล้ว
+/// แต่ตารางหลายพันแถวที่ชนเพดานทุกแถวจะค้างนานเกินรับได้)
+const MAX_TABLE_EVAL_MS: u64 = 2_000;
+
 /// error ระดับสูตร (ทั้งคอลัมน์ใช้ไม่ได้)
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum FormulaError {
@@ -16,6 +20,8 @@ pub enum FormulaError {
     Syntax { name: String, message: String },
     #[error("สูตรอ้างกันเป็นวง: {}", .0.join(", "))]
     Cycle(Vec<String>),
+    #[error("สูตรทั้งตารางใช้เวลาเกิน {limit_ms}ms (หยุดที่สูตร `{name}`)")]
+    Timeout { name: String, limit_ms: u64 },
 }
 
 /// error รายแถว: ช่องนั้นถูกปล่อยว่าง
@@ -48,7 +54,8 @@ pub struct FormulaReport {
 ///
 /// # Returns
 ///
-/// รายงาน error รายช่อง หรือ [`FormulaError`] เมื่อสูตร syntax ผิดหรืออ้างกันเป็นวง
+/// รายงาน error รายช่อง หรือ [`FormulaError`] เมื่อสูตร syntax ผิด อ้างกันเป็นวง
+/// หรือเวลารวมทั้งตารางเกินเพดาน
 ///
 /// # Examples
 ///
@@ -81,6 +88,8 @@ pub fn apply(
     }
 
     let mut report = FormulaReport::default();
+    let started = std::time::Instant::now();
+    let limit = std::time::Duration::from_millis(MAX_TABLE_EVAL_MS);
     // ค่าที่มีชนิดของสูตรก่อนหน้าแยกตามแถว ให้สูตรที่พึ่งกันเห็น list เป็น list
     let mut known: Vec<BTreeMap<String, Value>> = vec![BTreeMap::new(); table.rows.len()];
     for name in evaluation_order(&compiled)? {
@@ -103,6 +112,12 @@ pub fn apply(
                 }
             };
             row.cells.insert(column.clone(), cell);
+            if started.elapsed() > limit {
+                return Err(FormulaError::Timeout {
+                    name: name.to_owned(),
+                    limit_ms: MAX_TABLE_EVAL_MS,
+                });
+            }
         }
         // view ที่ไม่ได้ระบุ order แสดงตาม table.columns จึงต้องมีคอลัมน์สูตรด้วย;
         // view ที่ระบุ order แสดงเฉพาะที่เลือก (สูตรที่ไม่ได้เลือกยังอยู่ในแถวให้ filter ใช้)
@@ -135,27 +150,43 @@ fn evaluation_order<'a>(
         })
         .collect();
 
-    let mut done: BTreeSet<&str> = BTreeSet::new();
+    // Kahn แบบคิว: นับจำนวนสูตรที่แต่ละสูตรยังรอ แล้วปล่อยสูตรที่ไม่รอใครทีละตัว
+    // (ชื่อน้อยสุดก่อนเพื่อผลคงที่) ทำงานเป็นเส้นตรงตามจำนวนสูตรและการอ้าง
+    let mut waiting: BTreeMap<&str, usize> = deps
+        .iter()
+        .map(|(name, used)| (*name, used.len()))
+        .collect();
+    let mut users: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (name, used) in &deps {
+        for dependency in used {
+            users.entry(*dependency).or_default().push(*name);
+        }
+    }
+    let mut ready: BTreeSet<&str> = waiting
+        .iter()
+        .filter(|(_, count)| **count == 0)
+        .map(|(name, _)| *name)
+        .collect();
     let mut order = Vec::with_capacity(deps.len());
-    while order.len() < deps.len() {
-        let ready: Vec<&str> = deps
-            .iter()
-            .filter(|(name, used)| !done.contains(*name) && used.iter().all(|d| done.contains(d)))
-            .map(|(name, _)| *name)
+    while let Some(name) = ready.pop_first() {
+        order.push(name);
+        for user in users.get(name).into_iter().flatten() {
+            let count = waiting.get_mut(user).expect("every formula is counted");
+            *count -= 1;
+            if *count == 0 {
+                ready.insert(*user);
+            }
+        }
+    }
+    if order.len() < deps.len() {
+        // รายงานเฉพาะสูตรที่อยู่บนวง (สูตรที่แค่พึ่งวงไม่นับ)
+        let done: BTreeSet<&str> = order.iter().copied().collect();
+        let on_cycle = deps
+            .keys()
+            .filter(|name| !done.contains(*name) && reaches(&deps, name, name))
+            .map(|name| (*name).to_owned())
             .collect();
-        if ready.is_empty() {
-            // รายงานเฉพาะสูตรที่อยู่บนวง (สูตรที่แค่พึ่งวงไม่นับ)
-            let on_cycle = deps
-                .keys()
-                .filter(|name| !done.contains(*name) && reaches(&deps, name, name))
-                .map(|name| (*name).to_owned())
-                .collect();
-            return Err(FormulaError::Cycle(on_cycle));
-        }
-        for name in ready {
-            done.insert(name);
-            order.push(name);
-        }
+        return Err(FormulaError::Cycle(on_cycle));
     }
     Ok(order)
 }

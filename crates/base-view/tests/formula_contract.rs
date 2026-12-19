@@ -174,3 +174,54 @@ fn custom_summary_sees_formula_lists_as_lists() {
     let result = base_view::summary::compute(&table, &view, &custom, &report.values);
     assert_eq!(result["formula.parts"], Ok("4".to_string()));
 }
+
+// สูตรหนักทุกแถว (แต่ละแถวชนเพดานเวลาของตัวเอง): ทั้งตารางต้องหยุดเมื่อเวลารวมเกินเพดาน
+// และคืน error หมดเวลา ไม่ใช่ค้างไปจนครบทุกแถว
+#[test]
+fn whole_table_stops_at_the_total_time_limit() {
+    let row = |n: usize| Row {
+        path: format!("{n}.md"),
+        cells: BTreeMap::new(),
+    };
+    let mut table = Table {
+        columns: vec![],
+        rows: (0..40).map(row).collect(),
+    };
+    let heavy = "range(3000).range_to_array().map(x => range(3000).range_to_array().sum()).sum()";
+    let started = std::time::Instant::now();
+    let result = formula::apply(&mut table, &formulas(&[("heavy", heavy)]), &[]);
+    assert!(
+        matches!(result, Err(FormulaError::Timeout { ref name, .. }) if name == "heavy"),
+        "{result:?}"
+    );
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+// สูตรที่อ้างกันเป็นสายยาว 3000 ตัวต้องจัดลำดับได้เร็ว (ไม่สแกนทุกสูตรซ้ำทุกชั้น)
+#[test]
+fn long_formula_chain_is_ordered_quickly() {
+    let mut chain = vec![("f0".to_string(), "1".to_string())];
+    for n in 1..3000 {
+        chain.push((format!("f{n}"), format!("formula.f{} + 1", n - 1)));
+    }
+    let chain: BTreeMap<String, String> = chain.into_iter().collect();
+    let mut table = Table {
+        columns: vec![],
+        rows: vec![Row {
+            path: "a.md".into(),
+            cells: BTreeMap::new(),
+        }],
+    };
+    let started = std::time::Instant::now();
+    formula::apply(&mut table, &chain, &[]).unwrap();
+    assert_eq!(cell(&table, 0, "formula.f2999"), Some("3000"));
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+}
