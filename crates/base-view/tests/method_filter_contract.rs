@@ -114,3 +114,18 @@ fn file_list_fields_are_lists_for_methods() {
     assert!(eval_bool(r##"file.tags.contains("#work")"##, &row).unwrap());
     assert!(!eval_bool(r##"file.tags.contains("#wor")"##, &row).unwrap());
 }
+
+// hasTag ตรวจชนิดทุกอาร์กิวเมนต์ก่อนค้น: ผลต้องไม่ขึ้นกับข้อมูลของแถว
+// แถวที่มี #work กับแถวที่ไม่มี ต้อง error เหมือนกันเมื่ออาร์กิวเมนต์หลังเป็นตัวเลข
+// และเรียกโดยไม่ส่ง tag เลยต้องได้รหัส E503 (จำนวนอาร์กิวเมนต์ผิด) ไม่ใช่ E502 (ไม่มีฟังก์ชัน)
+#[test]
+fn has_tag_checks_every_argument_and_arity_code() {
+    let with_tag = one(&[("file.tags", "#work")]);
+    let without_tag = one(&[("file.tags", "#home")]);
+    assert!(eval_bool(r#"file.hasTag("work", 1)"#, &with_tag).is_err());
+    assert!(eval_bool(r#"file.hasTag("work", 1)"#, &without_tag).is_err());
+    match eval_bool(r#"file.hasTag()"#, &with_tag) {
+        Err(base_view::expr::ExprError::Formula(error)) => assert_eq!(error.code, "E503"),
+        other => panic!("expected E503, got {other:?}"),
+    }
+}
