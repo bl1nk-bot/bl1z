@@ -21,7 +21,7 @@ cargo test --workspace --all-features
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo clippy --workspace --all-targets -- -D warnings
 # clippy::allow_attributes มองไม่เห็น #![allow] ระดับ crate จึงตรวจเอง: ปิดคำเตือนได้เฉพาะ expect พร้อม reason
-if grep -rnE '#!\[(cfg_attr\([^]]*, *)?allow\(' --include=*.rs crates apps; then
+if grep -rlPz '#!\s*\[\s*(?:cfg_attr\s*\([^\]]*?,\s*)?allow\s*\(' --include=*.rs crates apps; then
     echo "พบ #![allow(...)] ระดับ crate: ใช้ #![expect(..., reason = \"...\")] แทน" >&2
     exit 1
 fi
