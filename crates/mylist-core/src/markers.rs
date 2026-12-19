@@ -102,6 +102,18 @@ impl Markers {
             .or_else(|| set.iter().next_back().copied())
     }
 
+    /// รวม marker สองชุด (บรรทัดที่มีในชุดใดชุดหนึ่ง)
+    fn union(&self, other: &Markers) -> Markers {
+        Markers {
+            bookmarks: self.bookmarks.union(&other.bookmarks).copied().collect(),
+            breakpoints: self
+                .breakpoints
+                .union(&other.breakpoints)
+                .copied()
+                .collect(),
+        }
+    }
+
     pub fn clear(&mut self, kind: MarkerKind) {
         self.set_mut(kind).clear();
     }
@@ -341,9 +353,14 @@ impl MarkerFile {
         if self.load_error.is_some() {
             match read_store(&self.path) {
                 Ok(mut on_disk) => {
-                    // store ในหน่วยความจำเริ่มว่างตอนไฟล์เสีย จึงมีแค่ไฟล์ที่ผู้ใช้เพิ่งตั้ง
+                    // store ในหน่วยความจำเริ่มว่างตอนไฟล์เสีย ผู้ใช้จึงไม่เคยเห็น marker เดิม
+                    // ของไฟล์เดียวกัน: รวมสองชุดต่อไฟล์ ไม่ใช่ให้ชุดใหม่ (อาจว่าง) ทับของเดิม
                     for (path, markers) in std::mem::take(&mut self.store.files) {
-                        on_disk.set(path, markers);
+                        let merged = match on_disk.get(&path) {
+                            Some(saved) => saved.union(&markers),
+                            None => markers,
+                        };
+                        on_disk.set(path, merged);
                     }
                     self.store = on_disk;
                     self.load_error = None;

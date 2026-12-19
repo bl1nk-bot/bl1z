@@ -151,3 +151,30 @@ fn fixed_file_saves_again_and_keeps_its_markers() {
         .expect("b.md saved")
         .is_set(MarkerKind::Bookmark, 7));
 }
+
+// ไฟล์เสียตอนเปิดแอป ผู้ใช้เปิด a.md (แอปบันทึกรายการว่างของ a.md) แล้วตั้ง bookmark บรรทัด 9
+// จากนั้นแก้ไฟล์ให้ถูก (ในไฟล์มี bookmark บรรทัด 3 ของ a.md) แล้วบันทึก
+// a.md ต้องมีทั้งบรรทัด 3 (ของเดิมในไฟล์) และ 9 (ที่เพิ่งตั้ง) ไม่ใช่ของใหม่ทับของเดิม
+#[test]
+fn fixed_file_merges_markers_of_the_same_file() {
+    let dir = unique_dir("merge");
+    let path = dir.join("markers.json");
+    fs::write(&path, b"{ broken").expect("write broken file");
+    let mut file = MarkerFile::open(&path);
+    let mut markers = Markers::default();
+    markers.toggle(MarkerKind::Bookmark, 9);
+    file.store_mut().set("a.md", markers);
+
+    fs::write(
+        &path,
+        r#"{"files":{"a.md":{"bookmarks":[3],"breakpoints":[5]}}}"#,
+    )
+    .expect("user fixes the file");
+    file.save().expect("save after the file was fixed");
+
+    let reopened = MarkerFile::open(&path);
+    let saved = reopened.store().get("a.md").expect("a.md kept").clone();
+    assert!(saved.is_set(MarkerKind::Bookmark, 3));
+    assert!(saved.is_set(MarkerKind::Bookmark, 9));
+    assert!(saved.is_set(MarkerKind::Breakpoint, 5));
+}
