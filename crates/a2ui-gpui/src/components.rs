@@ -574,7 +574,7 @@ fn render_labeled_input(
 /// value from `resolved` and subscribing for write-back to `value_binding`'s
 /// path. The entity is cached in [`Walk::text_states`]; the subscription lives
 /// in [`Walk::subscriptions`].
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "ยังไม่ได้รวมพารามิเตอร์เป็น struct")]
 fn ensure_input_state(
     walk: &Walk,
     ctx: &ComponentContext,
@@ -714,7 +714,7 @@ pub(super) fn render_slider(
 
 /// Lazily create (or fetch) the [`SliderState`] for `id`, configuring min/max/
 /// step and seeding `value`. Subscribed once for write-back to the binding.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "ยังไม่ได้รวมพารามิเตอร์เป็น struct")]
 fn ensure_slider_state(
     walk: &Walk,
     id: &str,
@@ -869,7 +869,6 @@ fn value_for_label(options: &[(String, String)], label: &str) -> Option<String> 
 /// Lazily create (or fetch) the single-select [`SelectState`] for `id`,
 /// populating option labels, the selected index, and subscribing for write-back
 /// of `json!([value])` on confirm.
-#[allow(clippy::too_many_arguments)]
 fn ensure_select_state(
     walk: &Walk,
     id: &str,

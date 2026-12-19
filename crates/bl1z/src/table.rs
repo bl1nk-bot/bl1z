@@ -13,9 +13,7 @@ use std::sync::OnceLock;
 
 use unicode_width::UnicodeWidthStr;
 
-// Full palette/alignment is the public API for future table kinds in bl1z;
-// unused variants stay for reuse.
-#[allow(dead_code)]
+#[cfg_attr(not(test), expect(dead_code, reason = "Center/Right ใช้เฉพาะในเทสต์และ markdown เท่านั้น ยังไม่มีคำสั่ง CLI ไหนสร้าง รอเจ้าของตัดสินว่าจะตัดหรือเก็บ"))]
 #[derive(Clone, Copy)]
 pub enum Align {
     Left,
@@ -23,23 +21,12 @@ pub enum Align {
     Right,
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Copy)]
 pub enum Color {
     Reset,
-    Black,
-    Red,
-    Green,
-    Yellow,
-    Blue,
-    Magenta,
     Cyan,
-    White,
-    Gray,
-    Bold,
     BoldRed,
     BoldGreen,
-    BoldCyan,
     BoldWhite,
 }
 
@@ -47,19 +34,9 @@ impl Color {
     pub fn ansi(self) -> &'static str {
         match self {
             Color::Reset => "\x1b[0m",
-            Color::Black => "\x1b[30m",
-            Color::Red => "\x1b[31m",
-            Color::Green => "\x1b[32m",
-            Color::Yellow => "\x1b[33m",
-            Color::Blue => "\x1b[34m",
-            Color::Magenta => "\x1b[35m",
             Color::Cyan => "\x1b[36m",
-            Color::White => "\x1b[37m",
-            Color::Gray => "\x1b[90m",
-            Color::Bold => "\x1b[1m",
             Color::BoldRed => "\x1b[1;31m",
             Color::BoldGreen => "\x1b[1;32m",
-            Color::BoldCyan => "\x1b[1;36m",
             Color::BoldWhite => "\x1b[1;37m",
         }
     }

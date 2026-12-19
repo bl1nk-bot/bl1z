@@ -30,7 +30,7 @@
 //! [GPUI]: https://gpui.rs
 //! [gpui-component]: https://github.com/longbridge/gpui-component
 
-#![cfg_attr(not(feature = "backend"), allow(unused_imports))]
+#![cfg_attr(not(feature = "backend"), expect(unused_imports, reason = "import ฝั่ง backend ใช้เมื่อเปิด feature backend เท่านั้น"))]
 
 #[cfg(feature = "backend")]
 pub mod app;

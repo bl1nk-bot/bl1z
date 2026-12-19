@@ -52,10 +52,6 @@ pub(crate) const MANTLE: Rgba = rgb(0x18, 0x18, 0x25);
 pub(crate) const BASE: Rgba = rgb(0x1E, 0x1E, 0x2E);
 /// Elevated surface — cards, inputs, selected list rows.
 pub(crate) const SURFACE0: Rgba = rgb(0x31, 0x32, 0x44);
-/// Hover surface — one step above [`SURFACE0`]. (Reserved for future hover
-/// states; kept for palette completeness.)
-#[allow(dead_code)]
-pub(crate) const SURFACE1: Rgba = rgb(0x45, 0x47, 0x5A);
 
 /// Subtle 1px hairline between panels.
 pub(crate) const LINE: Rgba = rgba(0xC6, 0xD0, 0xF5, 0.06);
@@ -71,10 +67,6 @@ pub(crate) const SUBTEXT1: Rgba = rgb(0x93, 0x99, 0xB0);
 
 /// Accent (green) — the gallery's brand color; primary buttons + selection.
 pub(crate) const ACCENT: Rgba = rgb(0x3D, 0xD6, 0x8C);
-/// Brighter accent for hover states. (Reserved for future hover styling; kept
-/// for palette completeness.)
-#[allow(dead_code)]
-pub(crate) const ACCENT_HI: Rgba = rgb(0x6B, 0xE9, 0xB0);
 /// Translucent accent — selected-row washes, focus rings.
 pub(crate) const ACCENT_WASH: Rgba = rgba(0x3D, 0xD6, 0x8C, 0.16);
 

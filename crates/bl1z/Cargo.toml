@@ -46,3 +46,6 @@ required-features = ["serialization"]
 [[example]]
 name = "plugin_json"
 required-features = ["serialization"]
+
+[lints]
+workspace = true
