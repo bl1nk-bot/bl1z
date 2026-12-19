@@ -3,7 +3,7 @@
 //! สูตรที่นิยามเองอยู่ใน `summaries:` ระดับไฟล์ และได้ตัวแปร `values` เป็น list ของทุกค่า
 //! ในคอลัมน์นั้น (ค่าว่างเป็น null ตามสเปก Obsidian) เช่น `max(values)`
 
-use crate::formula::{value_to_cell, TypedCells};
+use crate::formula::{value_to_cell, TypedCells, MAX_TABLE_EVAL_MS};
 use crate::Table;
 use bl1z::builtins::date::parse_timestamp;
 use bl1z::{evaluate_with_config, parse, tokenize, Context, Value};
@@ -15,6 +15,8 @@ pub enum SummaryError {
     Unknown(String),
     #[error("summary `{name}` คำนวณไม่ได้: {message}")]
     Formula { name: String, message: String },
+    #[error("summary ทั้งตารางใช้เวลาเกิน {limit_ms}ms คอลัมน์นี้จึงไม่ได้คำนวณ")]
+    Timeout { limit_ms: u64 },
 }
 
 /// คำนวณ summary ของแต่ละคอลัมน์ใน `view_summaries` (คอลัมน์ → ชื่อ summary)
@@ -30,7 +32,8 @@ pub enum SummaryError {
 /// # Returns
 ///
 /// คอลัมน์ → ข้อความสรุป หรือ [`SummaryError`] ของคอลัมน์นั้นเมื่อไม่รู้จักชื่อหรือสูตรคำนวณไม่ได้
-/// (คอลัมน์ที่เสียไม่ทำให้คอลัมน์อื่นหาย)
+/// (คอลัมน์ที่เสียไม่ทำให้คอลัมน์อื่นหาย); summary ที่นิยามเองทั้งตารางใช้เวลารวมได้ไม่เกินเพดาน
+/// เดียวกับสูตร คอลัมน์ที่ถึงคิวหลังหมดเวลาได้ [`SummaryError::Timeout`]
 ///
 /// # Examples
 ///
@@ -50,6 +53,10 @@ pub fn compute(
     typed: &TypedCells,
 ) -> BTreeMap<String, Result<String, SummaryError>> {
     let mut out = BTreeMap::new();
+    let started = std::time::Instant::now();
+    let limit = std::time::Duration::from_millis(MAX_TABLE_EVAL_MS);
+    // สูตรที่นิยามเองแปลครั้งเดียวต่อชื่อ แม้หลายคอลัมน์จะใช้สูตรเดียวกัน
+    let mut compiled: BTreeMap<&str, Result<bl1z::ast::SpannedExpr, String>> = BTreeMap::new();
     for (column, name) in view_summaries {
         let values: Vec<&str> = table
             .rows
@@ -63,7 +70,15 @@ pub fn compute(
             })
             .collect();
         let result = match custom.get(name) {
+            Some(_) if started.elapsed() > limit => Err(SummaryError::Timeout {
+                limit_ms: MAX_TABLE_EVAL_MS,
+            }),
             Some(expression) => {
+                let ast = compiled.entry(name.as_str()).or_insert_with(|| {
+                    tokenize(expression)
+                        .and_then(|tokens| parse(&tokens))
+                        .map_err(|error| error.to_string())
+                });
                 // ช่องสูตรใช้ค่าที่มีชนิดจากตอนคำนวณ (list ยังเป็น list); ช่องอื่นแปลงจากข้อความ
                 let typed_values = table
                     .rows
@@ -77,7 +92,7 @@ pub fn compute(
                         }
                     })
                     .collect();
-                custom_summary(name, expression, typed_values)
+                custom_summary(name, ast, typed_values)
             }
             None => builtin(name, &values).ok_or_else(|| SummaryError::Unknown(name.clone())),
         };
@@ -174,20 +189,18 @@ fn date_range(dates: &[(jiff::Timestamp, &str)]) -> String {
 
 fn custom_summary(
     name: &str,
-    expression: &str,
+    ast: &Result<bl1z::ast::SpannedExpr, String>,
     values: Vec<Value>,
 ) -> Result<String, SummaryError> {
     let fail = |message: String| SummaryError::Formula {
         name: name.to_owned(),
         message,
     };
-    let ast = tokenize(expression)
-        .and_then(|tokens| parse(&tokens))
-        .map_err(|error| fail(error.to_string()))?;
+    let ast = ast.as_ref().map_err(|message| fail(message.clone()))?;
     let mut context = Context::new();
     context.set("values", Value::Array(values));
     let value = evaluate_with_config(
-        &ast,
+        ast,
         &context,
         &crate::expr::registry(),
         &crate::expr::eval_config(),
