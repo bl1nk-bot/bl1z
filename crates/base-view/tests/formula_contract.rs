@@ -311,4 +311,39 @@ fn lambda_parameter_properties_are_not_row_properties() {
     .unwrap();
     assert!(report.cell_errors.is_empty(), "{:?}", report.cell_errors);
     assert_eq!(cell(&table, 0, "formula.first"), Some("2"));
+    assert_eq!(cell(&table, 1, "formula.first"), Some("2"));
+}
+
+// ทั้งสายจุดที่ขึ้นต้นด้วยพารามิเตอร์ lambda เป็นของค่าที่ผูกไว้:
+// `t.p.n` ใน `[{p: {n: 3}}].map(t => t.p.n)[0]` ต้องได้ 3 ทุกแถว ไม่ใช่ช่อง `p.n` ของแถว
+#[test]
+fn lambda_parameter_property_chains_are_not_row_properties() {
+    let mut table = table();
+    let report = formula::apply(
+        &mut table,
+        &formulas(&[("deep", "[{p: {n: 3}}].map(t => t.p.n)[0]")]),
+        &[],
+        &budget(),
+    )
+    .unwrap();
+    assert!(report.cell_errors.is_empty(), "{:?}", report.cell_errors);
+    assert_eq!(cell(&table, 0, "formula.deep"), Some("3"));
+    assert_eq!(cell(&table, 1, "formula.deep"), Some("3"));
+}
+
+// ชื่อพารามิเตอร์ lambda มีผลแค่ในตัว lambda: `note.price` ที่อยู่นอก lambda
+// ซึ่งผูกชื่อ `note` ยังอ่านช่อง price ของแถว แถวแรกได้ 10 + 1 = 11 แถวสองได้ 5 + 1 = 6
+#[test]
+fn row_property_outside_a_lambda_still_reads_the_row() {
+    let mut table = table();
+    let report = formula::apply(
+        &mut table,
+        &formulas(&[("mixed", "note.price + [1].map(note => note)[0]")]),
+        &[],
+        &budget(),
+    )
+    .unwrap();
+    assert!(report.cell_errors.is_empty(), "{:?}", report.cell_errors);
+    assert_eq!(cell(&table, 0, "formula.mixed"), Some("11"));
+    assert_eq!(cell(&table, 1, "formula.mixed"), Some("6"));
 }
