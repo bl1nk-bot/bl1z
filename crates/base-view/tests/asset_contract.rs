@@ -156,3 +156,38 @@ fn oversized_image_is_rejected_before_decoding() {
         })
     );
 }
+
+// รูป 2000x1000 ที่แสดงสูง 24 จุด: ต้องได้รูปย่อสูง 24 กว้าง 48 (สัดส่วนเดิม)
+// และ pixel เรียงแบบ BGRA ที่ GPUI ใช้ (แดงล้วน = 0,0,255,255)
+#[test]
+fn preview_is_decoded_at_the_display_height() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("big.png");
+    image::RgbaImage::from_pixel(2000, 1000, image::Rgba([255, 0, 0, 255]))
+        .save(&path)
+        .unwrap();
+    let preview = base_view::asset::decode_preview(&path, 24).unwrap();
+    assert_eq!(preview.dimensions(), (48, 24));
+    assert_eq!(preview.get_pixel(0, 0).0, [0, 0, 255, 255]);
+}
+
+// รูปที่เล็กกว่าความสูงที่แสดงอยู่แล้วไม่ถูกขยาย
+#[test]
+fn small_preview_is_not_enlarged() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("small.png");
+    image::RgbaImage::from_pixel(10, 5, image::Rgba([0, 0, 255, 255]))
+        .save(&path)
+        .unwrap();
+    let preview = base_view::asset::decode_preview(&path, 24).unwrap();
+    assert_eq!(preview.dimensions(), (10, 5));
+}
+
+// ไฟล์ที่ไม่ใช่รูปจริงต้องได้ error บอกเหตุ ไม่ใช่ panic
+#[test]
+fn broken_preview_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("broken.png");
+    std::fs::write(&path, b"not an image").unwrap();
+    assert!(base_view::asset::decode_preview(&path, 24).is_err());
+}

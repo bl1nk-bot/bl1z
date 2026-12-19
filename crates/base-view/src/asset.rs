@@ -197,3 +197,60 @@ fn check_size(path: &Path) -> Result<(), AssetError> {
     }
     Ok(())
 }
+
+/// ถอดรหัสรูปแล้วย่อให้สูงไม่เกิน `max_height` สำหรับแสดงในช่องตารางหรือการ์ด
+///
+/// รูปเต็มขนาดอยู่ในหน่วยความจำแค่ระหว่างย่อ: ตารางหลายร้อยแถวจึงถือเฉพาะรูปเล็ก
+/// pixel ที่คืนเรียงแบบ BGRA ตามที่ GPUI วาด ใช้กับ path ที่ผ่าน [`AssetIndex::resolve_image`]
+/// แล้วเท่านั้น (ตรวจขนาดจากหัวไฟล์ก่อนถอดรหัส); SVG ไม่รองรับ (วาดตามขนาดที่แสดงอยู่แล้ว)
+///
+/// # Arguments
+///
+/// * `path` - ไฟล์รูป
+/// * `max_height` - ความสูงสูงสุดเป็น pixel จริงของจอ (รูปเล็กกว่านี้ไม่ถูกขยาย)
+///
+/// # Returns
+///
+/// รูปย่อในลำดับ BGRA หรือ [`AssetError::Unreadable`] เมื่อเปิดหรือถอดรหัสไม่ได้
+///
+/// # Examples
+///
+/// ```
+/// let dir = std::env::temp_dir().join(format!("preview-doc-{}", std::process::id()));
+/// std::fs::create_dir_all(&dir).unwrap();
+/// let path = dir.join("a.png");
+/// image::RgbaImage::new(40, 20).save(&path).unwrap();
+/// let preview = base_view::asset::decode_preview(&path, 10).unwrap();
+/// assert_eq!(preview.dimensions(), (20, 10));
+/// std::fs::remove_dir_all(dir).unwrap();
+/// ```
+pub fn decode_preview(path: &Path, max_height: u32) -> Result<image::RgbaImage, AssetError> {
+    use image::ImageDecoder;
+    let unreadable = |error: &dyn std::fmt::Display| AssetError::Unreadable(error.to_string());
+    let mut decoder = image::ImageReader::open(path)
+        .map_err(|error| unreadable(&error))?
+        .with_guessed_format()
+        .map_err(|error| unreadable(&error))?
+        .into_decoder()
+        .map_err(|error| unreadable(&error))?;
+    // หมุนตาม EXIF เหมือนที่ GPUI ทำกับรูปเต็ม
+    let orientation = decoder.orientation().map_err(|error| unreadable(&error))?;
+    let mut decoded =
+        image::DynamicImage::from_decoder(decoder).map_err(|error| unreadable(&error))?;
+    decoded.apply_orientation(orientation);
+    let height = max_height.max(1);
+    let shown = if decoded.height() > height {
+        // กว้างตามสัดส่วนเดิม ปัดขึ้นอย่างน้อย 1 pixel
+        let width = (u64::from(decoded.width()) * u64::from(height))
+            .div_ceil(u64::from(decoded.height()))
+            .max(1) as u32;
+        decoded.resize_exact(width, height, image::imageops::FilterType::Triangle)
+    } else {
+        decoded
+    };
+    let mut pixels = shown.into_rgba8();
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    Ok(pixels)
+}

@@ -253,3 +253,25 @@ fn numeric_group_order_matches_by_value() {
     };
     assert_eq!(keys(&group_rows(&spelled, &by, Some(&order))), vec!["1.0"]);
 }
+
+// groupOrder ตัวเลข 1 ต้องได้ทุกกลุ่มที่มีค่าเท่ากัน ("1" และ "1.0") ไม่ใช่กลุ่มแรกกลุ่มเดียว
+#[test]
+fn numeric_group_order_keeps_every_group_with_that_value() {
+    let row = |path: &str, rank: &str| Row {
+        path: path.into(),
+        cells: BTreeMap::from([("rank".to_string(), rank.to_string())]),
+    };
+    let table = Table {
+        columns: vec!["rank".into()],
+        rows: vec![row("a.md", "1"), row("b.md", "1.0"), row("c.md", "2")],
+    };
+    let by = GroupBy {
+        property: "rank".into(),
+        direction: None,
+    };
+    let order: Vec<serde_yaml::Value> = serde_yaml::from_str("[1]").unwrap();
+    assert_eq!(
+        keys(&group_rows(&table, &by, Some(&order))),
+        vec!["1", "1.0"]
+    );
+}

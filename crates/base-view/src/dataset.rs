@@ -755,12 +755,14 @@ fn enrich_inlinks(root: &Path, table: &mut Table) -> Result<()> {
             row.cells
                 .insert("file.inlinks".to_owned(), sources.join(LIST_SEPARATOR));
         }
-        if let Some(targets) = outlink_paths.get(&key) {
-            row.cells.insert(
-                "file.outlink_paths".to_owned(),
-                targets.join(LIST_SEPARATOR),
-            );
-        }
+        // ใส่ทุกแถวแม้ไม่มีลิงก์ ให้ค่าเป็น list ว่าง ไม่ใช่ไม่มีค่า (ชนิดเดียวกันทุกแถว)
+        row.cells.insert(
+            "file.outlink_paths".to_owned(),
+            outlink_paths
+                .get(&key)
+                .map(|targets| targets.join(LIST_SEPARATOR))
+                .unwrap_or_default(),
+        );
     }
     Ok(())
 }

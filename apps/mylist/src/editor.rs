@@ -1053,7 +1053,7 @@ impl Render for EditorView {
             .flex()
             .flex_col()
             .child(header);
-        if let Some(error) = self.error.message().map(str::to_owned) {
+        if let Some(error) = self.error.message() {
             main_col = main_col.child(
                 div()
                     .mx(px(metrics::SPACE_MD))
@@ -1388,32 +1388,37 @@ fn find_button(
         .into_any_element()
 }
 
-/// error ล่าสุดบนจอ พร้อมบอกว่ามาจาก markers.json หรือไม่
+/// error บนจอ แยกช่องของ markers.json กับของที่อื่น (เช่น settings)
 ///
-/// บันทึก markers สำเร็จ = ล้างเฉพาะ error ของ markers; error จากที่อื่น (เช่น settings)
-/// ยังแสดงต่อ
+/// บันทึก markers สำเร็จ = ล้างเฉพาะช่องของ markers; error ของที่อื่นอยู่ต่อจนมีอันใหม่มาแทน
 #[derive(Debug, Default)]
 struct ScreenError {
-    message: Option<String>,
-    from_markers: bool,
+    markers: Option<String>,
+    other: Option<String>,
 }
 
 impl ScreenError {
-    /// แสดง `message` แทน error เดิม
+    /// แสดง `message` แทน error เดิมของแหล่งเดียวกัน
     fn report(&mut self, message: String, from_markers: bool) {
-        self.message = Some(message);
-        self.from_markers = from_markers;
+        if from_markers {
+            self.markers = Some(message);
+        } else {
+            self.other = Some(message);
+        }
     }
 
     /// markers บันทึกได้แล้ว: error ของ markers ที่ค้างอยู่หมดความหมาย
     fn markers_saved(&mut self) {
-        if self.from_markers {
-            *self = Self::default();
-        }
+        self.markers = None;
     }
 
-    fn message(&self) -> Option<&str> {
-        self.message.as_deref()
+    /// ข้อความที่แสดง: ทุก error ที่ยังค้าง คั่นด้วย " · "
+    fn message(&self) -> Option<String> {
+        let parts: Vec<&str> = [self.other.as_deref(), self.markers.as_deref()]
+            .into_iter()
+            .flatten()
+            .collect();
+        (!parts.is_empty()).then(|| parts.join(" · "))
     }
 }
 
@@ -1437,7 +1442,21 @@ mod tests {
         error.report("markers.json เสีย".into(), true);
         error.report("บันทึก settings ไม่ได้".into(), false);
         error.markers_saved();
-        assert_eq!(error.message(), Some("บันทึก settings ไม่ได้"));
+        assert_eq!(error.message().as_deref(), Some("บันทึก settings ไม่ได้"));
+    }
+
+    // error ของ settings ที่มาก่อนต้องยังอยู่ ทั้งตอน markers บันทึกไม่ได้และตอนบันทึกได้แล้ว
+    #[test]
+    fn settings_error_survives_marker_failure_and_recovery() {
+        let mut error = ScreenError::default();
+        error.report("บันทึก settings ไม่ได้".into(), false);
+        error.report("markers.json เสีย".into(), true);
+        assert_eq!(
+            error.message().as_deref(),
+            Some("บันทึก settings ไม่ได้ · markers.json เสีย")
+        );
+        error.markers_saved();
+        assert_eq!(error.message().as_deref(), Some("บันทึก settings ไม่ได้"));
     }
 
     #[test]
