@@ -65,6 +65,45 @@ pub struct RenderPlan {
     pub asset_root: PathBuf,
     /// วาดเป็นตาราง การ์ด รายการ kanban หรือกราฟลิงก์
     pub layout: PlanLayout,
+    /// สีที่ใช้วาด (ค่าเริ่มต้นเป็นธีมมืด; host ที่มีธีมส่งสีของตัวเองได้)
+    pub palette: ThumbnailPalette,
+}
+
+/// สีทุกสีของภาพย่อ อยู่ที่นี่ที่เดียว (0xRRGGBB) แต่ละช่องบอกจุดที่ใช้ในภาพ
+/// และคีย์ธีม Zed ที่ตรงกัน ให้ host ที่มีธีมเติมได้
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ThumbnailPalette {
+    /// พื้นหลังทั้งภาพ (Zed `background`)
+    pub background: u32,
+    /// ชื่อวิวบนสุด (Zed `text`)
+    pub title: u32,
+    /// ข้อความในช่อง การ์ด รายการ kanban และชื่อจุดบน map (Zed `text`)
+    pub text: u32,
+    /// หัวคอลัมน์, รายละเอียดรอง, หัวคอลัมน์ kanban, "+N more" (Zed `text.muted`)
+    pub muted: u32,
+    /// เส้นคั่นแถว, ขอบการ์ด/คอลัมน์ kanban, เส้นบน map (Zed `border`)
+    pub line: u32,
+    /// พื้นการ์ดและคอลัมน์ kanban (Zed `element.background`)
+    pub surface: u32,
+    /// จุดหน้ารายการและจุดบน map (Zed `text.accent`)
+    pub accent: u32,
+    /// ข้อความเตือนรูปที่ใช้ไม่ได้ (Zed `warning`)
+    pub warning: u32,
+}
+
+impl Default for ThumbnailPalette {
+    fn default() -> Self {
+        Self {
+            background: 0x20242b,
+            title: 0xffffff,
+            text: 0xd7dce5,
+            muted: 0x8b93a1,
+            line: 0x3a414d,
+            surface: 0x2b313b,
+            accent: 0x5fb3a1,
+            warning: 0xe5a050,
+        }
+    }
 }
 
 /// จำนวนแถวสูงสุดที่ภาพย่อวาด: ภาพย่อเล็ก จึงไม่ต้องสร้าง element ตามขนาด vault
@@ -232,6 +271,7 @@ pub fn resolve_view(
         total_rows,
         asset_root: vault.root().to_path_buf(),
         layout,
+        palette: ThumbnailPalette::default(),
     })
 }
 
@@ -282,7 +322,7 @@ mod gpui_renderer;
 
 #[cfg(feature = "gpui-render")]
 pub use gpui_renderer::{
-    is_renderer_unavailable, render_thumbnail, BACKGROUND, NO_ADAPTER, NO_RENDERER,
+    is_renderer_unavailable, painted_pixels, render_thumbnail, NO_ADAPTER, NO_RENDERER,
 };
 
 #[cfg(test)]
@@ -291,6 +331,20 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    // โค้ดวาดภาพย่อต้องไม่มีสี hardcode: ทุกสีมาจาก ThumbnailPalette ที่เดียว
+    #[test]
+    fn renderer_has_no_hardcoded_colors() {
+        let source = include_str!("gpui_renderer.rs");
+        for (number, line) in source.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or_default();
+            assert!(
+                !code.contains("rgb(0x") && !code.contains(": u32 = 0x"),
+                "gpui_renderer.rs:{}: {line}",
+                number + 1
+            );
+        }
+    }
 
     #[test]
     fn resolves_base_view_into_fixed_render_plan() {
@@ -505,6 +559,7 @@ mod tests {
             total_rows: 1,
             asset_root: PathBuf::new(),
             layout: PlanLayout::Table,
+            palette: ThumbnailPalette::default(),
         }
     }
 
@@ -528,7 +583,7 @@ mod tests {
             return;
         };
         assert_eq!((image.width(), image.height()), (320, 180));
-        let drawn = super::gpui_renderer::non_background_pixels(&image);
+        let drawn = super::painted_pixels(&image, &ThumbnailPalette::default());
         assert!(drawn > 50, "expected painted text pixels, got {drawn}");
     }
 
@@ -594,7 +649,7 @@ mod tests {
             plan.layout = layout.clone();
             let image =
                 render_or_skip(&plan).expect("renderer available for table but not for layout");
-            let drawn = super::gpui_renderer::non_background_pixels(&image);
+            let drawn = super::painted_pixels(&image, &ThumbnailPalette::default());
             assert!(
                 drawn > 50,
                 "{layout:?}: expected painted pixels, got {drawn}"

@@ -46,15 +46,20 @@ pub fn themes_dir() -> PathBuf {
     Settings::config_dir().join("themes")
 }
 
-/// อ่านไฟล์ธีม Zed เป็น ThemeSet ของไลบรารี UI; อ่านไม่ได้ = สาเหตุ (JSON เสียบอกบรรทัด)
+/// อ่านไฟล์ธีม Zed เป็น ThemeSet ของไลบรารี UI
+///
+/// ทั้งไฟล์อ่านไม่ได้ = Err สาเหตุ (JSON เสียบอกบรรทัด) แล้วผู้เรียกใช้ธีมเริ่มต้นทั้งชุด;
+/// บางคีย์เสีย = Ok พร้อมรายการปัญหารายคีย์สำหรับ log (คีย์นั้นใช้สีของธีมเริ่มต้น)
 /// ไลบรารีใช้ชื่อคีย์ของตัวเองภายใน จึงต้องจับคู่คีย์ Zed → คีย์ไลบรารีตรงนี้
-fn parse_set(bytes: &[u8]) -> Result<ThemeSet, String> {
+fn parse_set(bytes: &[u8]) -> Result<(ThemeSet, Vec<String>), String> {
     let value: serde_json::Value =
         serde_json::from_slice(bytes).map_err(|error| format!("JSON เสีย: {error}"))?;
     if !adapter::is_theme_file(&value) {
         return Err("ไม่ใช่ไฟล์ธีม Zed (schema v0.2.0)".to_owned());
     }
-    serde_json::from_value(adapter::to_theme_set(&value))
+    let (set, problems) = adapter::to_theme_set(&value);
+    serde_json::from_value(set)
+        .map(|set| (set, problems))
         .map_err(|error| format!("ค่าในธีมไม่ถูกต้อง: {error}"))
 }
 
@@ -100,7 +105,10 @@ fn load_from(bundled: Vec<(String, Vec<u8>)>, dir: &std::path::Path) -> Loaded {
     let mut problems = Vec::new();
     for (name, bytes) in bundled {
         match parse_set(&bytes) {
-            Ok(set) => sets.push(set),
+            Ok((set, keys)) => {
+                sets.push(set);
+                problems.extend(keys.into_iter().map(|key| format!("{name}: {key}")));
+            }
             Err(why) => problems.push(format!("ธีมที่ฝังมาอ่านไม่ได้: {name}: {why}")),
         }
     }
@@ -111,7 +119,11 @@ fn load_from(bundled: Vec<(String, Vec<u8>)>, dir: &std::path::Path) -> Loaded {
             .map_err(|error| error.to_string())
             .and_then(|bytes| parse_set(&bytes));
         match parsed {
-            Ok(set) => sets.push(set),
+            Ok((set, keys)) => {
+                sets.push(set);
+                let file = path.display();
+                problems.extend(keys.into_iter().map(|key| format!("{file}: {key}")));
+            }
             Err(why) => problems.push(format!("อ่านธีมไม่ได้: {}: {why}", path.display())),
         }
     }
@@ -220,8 +232,10 @@ mod tests {
         let mut count = 0;
         for file in ThemeAssets::iter().filter(|f| f.ends_with(".json")) {
             let asset = ThemeAssets::get(file.as_ref()).unwrap();
-            let set = parse_set(&asset.data).unwrap_or_else(|why| panic!("{file}: {why}"));
+            let (set, problems) =
+                parse_set(&asset.data).unwrap_or_else(|why| panic!("{file}: {why}"));
             assert!(!set.themes.is_empty(), "{file}");
+            assert!(problems.is_empty(), "{file}: {problems:?}");
             count += 1;
         }
         assert_eq!(count, 21);
@@ -304,6 +318,84 @@ mod tests {
             .find(|p| p.contains("other-app.json"))
             .unwrap();
         assert!(other.contains("Zed"), "{other}");
+    }
+
+    /// ไฟล์ธีม Zed หนึ่งธีมจาก `style`
+    fn zed_theme(appearance: &str, style: serde_json::Value) -> Vec<u8> {
+        serde_json::to_vec(&serde_json::json!({
+            "name": "Mine",
+            "themes": [{"name": "Mine", "appearance": appearance, "style": style}]
+        }))
+        .unwrap()
+    }
+
+    // ธีมที่บางคีย์ค่าเสีย (สีผิดรูป, ผิดชนิด) ยังโหลดได้: คีย์ที่ดีใช้สีของธีมนั้น
+    // คีย์ที่เสียใช้สีของธีมเริ่มต้นเฉพาะคีย์นั้น และ log บอกชื่อคีย์
+    #[test]
+    fn bad_color_keys_fall_back_one_by_one() {
+        let bytes = zed_theme(
+            "dark",
+            serde_json::json!({
+                "background": "#102030ff",
+                "text": "not-a-color",
+                "border": 5,
+                "syntax": {
+                    "comment": {"color": 5},
+                    "keyword": {"color": "#ff0000ff"}
+                }
+            }),
+        );
+        let (set, problems) = parse_set(&bytes).expect("theme still loads");
+        let config = std::rc::Rc::new(set.themes[0].clone());
+        let mut theme = gpui::component::Theme::default();
+        theme.apply_config(&config);
+        let default = gpui::component::ThemeColor::dark();
+        let parse = |c: &str| gpui::component::try_parse_color(c).unwrap();
+        assert_eq!(theme.background, parse("#102030ff"));
+        assert_eq!(theme.foreground, default.foreground);
+        assert_eq!(theme.border, default.border);
+        let syntax = &set.themes[0].highlight.as_ref().unwrap().syntax;
+        assert!(format!("{syntax:?}").contains("keyword"), "{syntax:?}");
+        for key in ["text", "border", "syntax.comment"] {
+            assert!(
+                problems.iter().any(|p| p.contains(key)),
+                "{key}: {problems:?}"
+            );
+        }
+    }
+
+    // appearance ที่ไม่ใช่ light/dark ใช้ dark แทน ไม่ทิ้งทั้งธีม
+    #[test]
+    fn bad_appearance_falls_back_to_dark() {
+        let bytes = zed_theme("blue", serde_json::json!({"background": "#102030ff"}));
+        let (set, problems) = parse_set(&bytes).expect("theme still loads");
+        assert!(set.themes[0].mode.is_dark());
+        assert!(
+            problems.iter().any(|p| p.contains("appearance")),
+            "{problems:?}"
+        );
+    }
+
+    // ตารางในแอปอ่านสีจากคีย์ table.* จึงต้องได้สีจากธีม Zed ไม่ใช่ค่าตั้งต้นของไลบรารี
+    #[test]
+    fn table_keys_come_from_the_theme() {
+        let bytes = zed_theme(
+            "dark",
+            serde_json::json!({
+                "editor.background": "#101010ff",
+                "surface.background": "#202020ff",
+                "text.muted": "#303030ff",
+                "ghost_element.hover": "#404040ff",
+                "border.variant": "#505050ff"
+            }),
+        );
+        let (set, _) = parse_set(&bytes).unwrap();
+        let colors = serde_json::to_value(&set.themes[0].colors).unwrap();
+        assert_eq!(colors["table.background"], "#101010ff");
+        assert_eq!(colors["table.head.background"], "#202020ff");
+        assert_eq!(colors["table.head.foreground"], "#303030ff");
+        assert_eq!(colors["table.hover.background"], "#404040ff");
+        assert_eq!(colors["table.row.border"], "#505050ff");
     }
 
     // สร้างโฟลเดอร์ธีมไม่ได้ (มีไฟล์ชื่อเดียวกันขวาง) ต้องได้ข้อความบอก path ไม่ใช่เงียบ

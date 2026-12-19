@@ -3,16 +3,17 @@
 //! ทุกสีมาจากธีม: `tokens.table_head`, `tokens.table`, `table_row_border`,
 //! `foreground`, `muted_foreground` — ไม่มีสี hardcode
 
+use crate::palette::Palette;
 use crate::views::ViewModel;
 use base_view::asset::AssetIndex;
 use base_view::dataset::Row;
+use base_view::layout;
 use base_view::{
     display_property_value, infer_property_type, DisplayContext, DisplayValue, PropertyType,
     RowGroup,
 };
-use gpui::component::ActiveTheme;
 use gpui::prelude::*;
-use gpui::{div, img, px, uniform_list, AnyElement, App, Background, Hsla, SharedString};
+use gpui::{div, img, px, uniform_list, AnyElement, App, SharedString};
 use std::rc::Rc;
 
 /// ความสูงหัวตาราง/แถว และ padding ของ cell
@@ -51,37 +52,10 @@ pub fn table_lines(row_count: usize, groups: &[RowGroup], has_summary: bool) -> 
     lines
 }
 
-/// สีของตารางจากธีม (copy เข้า closure ของ list ได้)
-#[derive(Clone, Copy)]
-struct TableColors {
-    head_bg: Background,
-    head_fg: Hsla,
-    row_bg: Background,
-    row_hover: Hsla,
-    line: Hsla,
-    fg: Hsla,
-    muted: Hsla,
-}
-
-impl TableColors {
-    fn from(cx: &App) -> Self {
-        let theme = cx.theme();
-        Self {
-            head_bg: theme.tokens.table_head.background,
-            head_fg: theme.table_head_foreground,
-            row_bg: theme.tokens.table.background,
-            row_hover: theme.table_hover,
-            line: theme.table_row_border,
-            fg: theme.foreground,
-            muted: theme.muted_foreground,
-        }
-    }
-}
-
 /// วาดตาราง: หัวตารางคงที่ ส่วนแถววาดด้วย uniform_list ซึ่งสร้าง element
 /// เฉพาะบรรทัดที่มองเห็น (ตารางหมื่นแถวไม่สร้างหมื่น element ทุก frame)
 pub fn render(model: Rc<ViewModel>, cx: &App) -> AnyElement {
-    let colors = TableColors::from(cx);
+    let colors = Palette::from(cx);
     let header: Vec<AnyElement> = model
         .table
         .columns
@@ -103,8 +77,8 @@ pub fn render(model: Rc<ViewModel>, cx: &App) -> AnyElement {
                     .map(String::as_str),
             );
             cell()
-                .bg(colors.head_bg)
-                .text_color(colors.head_fg)
+                .bg(colors.table_head)
+                .text_color(colors.table_head_text)
                 .text_size(px(crate::metrics::FONT_UI))
                 .gap(px(6.))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
@@ -116,7 +90,7 @@ pub fn render(model: Rc<ViewModel>, cx: &App) -> AnyElement {
                         .text_color(colors.muted),
                 )
                 .child(div().min_w_0().truncate().child(SharedString::from(label)))
-                .border_color(colors.line)
+                .border_color(colors.table_line)
                 .into_any_element()
         })
         .collect();
@@ -126,7 +100,7 @@ pub fn render(model: Rc<ViewModel>, cx: &App) -> AnyElement {
         "table-body",
         model.lines.len(),
         move |range, _window, cx| {
-            let colors = TableColors::from(cx);
+            let colors = Palette::from(cx);
             range
                 .map(|position| render_line(&list_model, position, colors))
                 .collect::<Vec<_>>()
@@ -140,7 +114,7 @@ pub fn render(model: Rc<ViewModel>, cx: &App) -> AnyElement {
         .size_full()
         .rounded(px(crate::metrics::RADIUS_SM))
         .border_1()
-        .border_color(colors.line)
+        .border_color(colors.table_line)
         .overflow_hidden()
         .child(
             div()
@@ -149,22 +123,17 @@ pub fn render(model: Rc<ViewModel>, cx: &App) -> AnyElement {
                 .flex_shrink_0()
                 .h(px(HEAD_H))
                 .border_b_1()
-                .border_color(colors.line)
+                .border_color(colors.table_line)
                 .children(header),
         )
         .child(body)
         .into_any_element()
 }
 
-fn render_line(model: &ViewModel, position: usize, colors: TableColors) -> AnyElement {
+fn render_line(model: &ViewModel, position: usize, colors: Palette) -> AnyElement {
     match model.lines[position] {
         TableLine::Group { index } => {
             let group = &model.groups[index];
-            let title = if group.key.is_empty() {
-                "—".to_owned()
-            } else {
-                group.key.clone()
-            };
             div()
                 .id(SharedString::from(format!("line-{position}")))
                 .w_full()
@@ -175,15 +144,15 @@ fn render_line(model: &ViewModel, position: usize, colors: TableColors) -> AnyEl
                 // ชื่อกลุ่มยาวต้องไม่ล้นทับบรรทัดข้างล่าง (สูงคงที่ ROW_H)
                 .overflow_hidden()
                 .whitespace_nowrap()
-                .bg(colors.head_bg)
-                .text_color(colors.head_fg)
+                .bg(colors.table_head)
+                .text_color(colors.table_head_text)
                 .text_size(px(crate::metrics::FONT_UI))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .border_b_1()
-                .border_color(colors.line)
-                .child(SharedString::from(format!(
-                    "{title} ({})",
-                    group.rows.len()
+                .border_color(colors.table_line)
+                .child(SharedString::from(layout::group_title(
+                    &group.key,
+                    group.rows.len(),
                 )))
                 .into_any_element()
         }
@@ -202,9 +171,9 @@ fn render_line(model: &ViewModel, position: usize, colors: TableColors) -> AnyEl
                 .map(|column| {
                     let value = model.summaries.get(column).cloned().unwrap_or_default();
                     cell()
-                        .bg(colors.head_bg)
-                        .text_color(colors.head_fg)
-                        .border_color(colors.line)
+                        .bg(colors.table_head)
+                        .text_color(colors.table_head_text)
+                        .border_color(colors.table_line)
                         .justify_end()
                         .child(SharedString::from(value))
                         .into_any_element()
@@ -222,7 +191,7 @@ fn render_line(model: &ViewModel, position: usize, colors: TableColors) -> AnyEl
     }
 }
 
-fn render_row(model: &ViewModel, row: &Row, position: usize, colors: TableColors) -> AnyElement {
+fn render_row(model: &ViewModel, row: &Row, position: usize, colors: Palette) -> AnyElement {
     let cells: Vec<AnyElement> = model
         .table
         .columns
@@ -232,16 +201,16 @@ fn render_row(model: &ViewModel, row: &Row, position: usize, colors: TableColors
             let empty = value.is_empty();
             let numeric = base_view::property_type::is_numeric_text(&value);
             let content: AnyElement = if empty {
-                SharedString::from("—").into_any_element()
+                SharedString::from(layout::EMPTY_VALUE).into_any_element()
             } else {
                 cell_content(column, value, model.assets.as_ref(), ROW_H - 8.0)
             };
-            let row_hover = colors.row_hover;
+            let row_hover = colors.table_hover;
             let mut el = cell()
-                .bg(colors.row_bg)
+                .bg(colors.table_row)
                 .hover(move |style| style.bg(row_hover))
-                .text_color(if empty { colors.muted } else { colors.fg })
-                .border_color(colors.line)
+                .text_color(if empty { colors.muted } else { colors.text })
+                .border_color(colors.table_line)
                 .child(content);
             if numeric {
                 el = el.justify_end();
@@ -250,7 +219,7 @@ fn render_row(model: &ViewModel, row: &Row, position: usize, colors: TableColors
         })
         .collect();
 
-    let row_hover = colors.row_hover;
+    let row_hover = colors.table_hover;
     div()
         .id(SharedString::from(format!("line-{position}")))
         .w_full()
@@ -258,7 +227,7 @@ fn render_row(model: &ViewModel, row: &Row, position: usize, colors: TableColors
         .flex_row()
         .h(px(ROW_H))
         .border_b_1()
-        .border_color(colors.line)
+        .border_color(colors.table_line)
         .hover(move |style| style.bg(row_hover))
         .children(cells)
         .into_any_element()

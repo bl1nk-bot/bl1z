@@ -5,6 +5,7 @@ use crate::actions::{
     AcceptCompletion, AcceptOrIndent, AcceptOrNewline, NextBookmark, PrevBookmark, SelectNext,
     SelectPrev, ToggleBookmark, ToggleBreakpoint, ToggleFind, ToggleStar, ToggleTable,
 };
+use crate::palette::Palette;
 use crate::settings::Settings;
 use crate::views::ViewModel;
 use crate::{autocomplete, icons, metrics, themes};
@@ -15,7 +16,7 @@ use base_view::asset::AssetIndex;
 use base_view::layout::{self, ViewKind};
 use gpui::component::input::{Editor, EditorState, Input, InputEvent, InputState, Position};
 use gpui::component::notification::Notification;
-use gpui::component::{ActiveTheme, WindowExt};
+use gpui::component::WindowExt;
 use gpui::prelude::*;
 use gpui::{
     div, px, AnyElement, Context, Entity, FocusHandle, Hsla, InteractiveElement, Render,
@@ -652,34 +653,20 @@ impl Render for EditorView {
                 }
             });
         }
-        let (
-            bg,
-            fg,
+        let Palette {
+            background: bg,
+            text: fg,
             sidebar,
-            sidebar_fg,
-            muted_fg,
+            sidebar_text: sidebar_fg,
+            muted: muted_fg,
             accent,
             popover,
-            popover_fg,
+            popover_text: popover_fg,
             border,
             selection,
             danger,
-        ) = {
-            let t = cx.theme();
-            (
-                t.background,
-                t.foreground,
-                t.sidebar,
-                t.sidebar_foreground,
-                t.muted_foreground,
-                t.primary,
-                t.popover,
-                t.popover_foreground,
-                t.border,
-                t.selection,
-                t.danger,
-            )
-        };
+            ..
+        } = Palette::from(cx);
 
         let starred = self.markers.is_starred();
         let star = if starred {
