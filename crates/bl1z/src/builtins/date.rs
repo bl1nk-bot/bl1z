@@ -5,7 +5,7 @@ use crate::functions::BuiltinFunction;
 use crate::value::Value;
 use std::str::FromStr;
 
-// ── Helper: แปลง Value เป็น jiff::Timestamp ────────────────────────────────
+// ── ตัวช่วย: แปลง Value เป็น jiff::Timestamp ────────────────────────────────
 
 /// แปลงค่าที่อาจเป็น Value::DateTime หรือ Value::String เป็น jiff::Timestamp
 /// - Value::DateTime(ts) → คืน ts โดยตรง

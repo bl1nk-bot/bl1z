@@ -9,6 +9,24 @@ use bl1z::builtins::date::parse_timestamp;
 use bl1z::{evaluate_with_config, parse_formula_with_config, Context, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// error ของ summary ระดับตาราง
+///
+/// # Arguments
+///
+/// * `Unknown(name)` - ชื่อ summary ที่ไม่รู้จัก
+/// * `name` / `message` - ชื่อ summary และสาเหตุที่คำนวณไม่ได้
+///
+/// # Returns
+///
+/// ค่า error ที่ [`compute`] ใช้รายงานรายคอลัมน์
+///
+/// # Examples
+///
+/// ```
+/// use base_view::summary::SummaryError;
+/// let err = SummaryError::Unknown("median".into());
+/// assert!(err.to_string().contains("median"));
+/// ```
 #[derive(Debug, Clone, thiserror::Error, PartialEq, Eq)]
 pub enum SummaryError {
     #[error("ไม่รู้จัก summary `{0}`")]

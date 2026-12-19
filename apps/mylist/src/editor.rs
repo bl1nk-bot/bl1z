@@ -402,9 +402,10 @@ impl EditorView {
                         Err(error) => notes.push(error.to_string()),
                     }
                 }
+                // ไม่มี groupBy = แสดงแถวตรง ๆ; มี groupBy แต่กลุ่มถูกซ่อนหมด = ไม่มีแถว
                 model.lines = crate::table::table_lines(
                     model.table.rows.len(),
-                    &model.groups,
+                    view.group_by.is_some().then_some(model.groups.as_slice()),
                     !model.summaries.is_empty(),
                 );
             }
@@ -427,7 +428,7 @@ impl EditorView {
 
     /// วิวพื้นฐานของตาราง (ยังไม่มีกลุ่ม/สรุป)
     fn view_model(&self, kind: ViewKind, table: base_view::Table, root: PathBuf) -> ViewModel {
-        let lines = crate::table::table_lines(table.rows.len(), &[], false);
+        let lines = crate::table::table_lines(table.rows.len(), None, false);
         ViewModel {
             kind,
             table,

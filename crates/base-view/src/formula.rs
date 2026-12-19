@@ -322,6 +322,8 @@ pub fn value_to_cell(value: &Value) -> String {
             let cells: Vec<String> = items.iter().map(value_to_cell).collect();
             crate::dataset::join_values(&cells)
         }
+        // Display ของ DateTime มี `@` นำหน้า; ช่องต้องเก็บ RFC 3339 ล้วน
+        Value::DateTime(timestamp) => timestamp.to_string(),
         other => other.to_string(),
     }
 }
