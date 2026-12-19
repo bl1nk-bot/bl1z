@@ -14,7 +14,7 @@ use std::str::FromStr;
 fn require_datetime_or_string(value: &Value) -> Result<jiff::Timestamp, FormulaError> {
     match value {
         Value::DateTime(ts) => Ok(*ts),
-        Value::String(s) => parse_to_timestamp(s),
+        Value::String(s) => parse_timestamp(s),
         _ => Err(FormulaError::new(
             ErrorKind::TypeError,
             "E501",
@@ -27,8 +27,29 @@ fn require_datetime_or_string(value: &Value) -> Result<jiff::Timestamp, FormulaE
     }
 }
 
-/// แปลง String เป็น jiff::Timestamp — ลอง Timestamp ก่อน แล้ว civil::Date
-fn parse_to_timestamp(s: &str) -> Result<jiff::Timestamp, FormulaError> {
+/// แปลงข้อความวันที่ ISO 8601 เป็น `jiff::Timestamp` ด้วยกติกาเดียวกับฟังก์ชันวันที่ในสูตร
+///
+/// ลองแบบมีเวลาและ offset ก่อน (`2024-01-15T10:30:00+07:00`) แล้วจึงลองวันที่ล้วน
+/// (`2024-01-15` นับเป็นเที่ยงคืน UTC)
+///
+/// # Arguments
+///
+/// * `s` - ข้อความวันที่ ISO 8601
+///
+/// # Returns
+///
+/// เวลาที่แปลงได้ หรือ [`FormulaError`] รหัส E301 เมื่อรูปแบบไม่ใช่ ISO 8601
+///
+/// # Examples
+///
+/// ```
+/// use bl1z::builtins::date::parse_timestamp;
+/// let early = parse_timestamp("2024-03-01T10:00:00+07:00").unwrap();
+/// let late = parse_timestamp("2024-03-01T09:00:00Z").unwrap();
+/// assert!(early < late);
+/// assert!(parse_timestamp("1 มีนา").is_err());
+/// ```
+pub fn parse_timestamp(s: &str) -> Result<jiff::Timestamp, FormulaError> {
     jiff::Timestamp::from_str(s)
         .or_else(|_| {
             jiff::civil::Date::from_str(s)
@@ -646,7 +667,7 @@ mod tests {
         assert!(err.message.contains("ต้องการ DateTime หรือ String"));
     }
 
-    // -- parse_to_timestamp error messages --
+    // -- parse_timestamp error messages --
 
     #[test]
     fn test_parse_error_message() {

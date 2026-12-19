@@ -78,28 +78,105 @@ fn invalid_group_direction_is_rejected() {
 #[test]
 fn builtin_summaries_per_column() {
     let view = BTreeMap::from([("price".to_string(), "Sum".to_string())]);
-    let result = summary::compute(&table(), &view, &BTreeMap::new()).unwrap();
-    assert_eq!(result.get("price").map(String::as_str), Some("20"));
+    let result = summary::compute(&table(), &view, &BTreeMap::new());
+    assert_eq!(result.get("price").cloned(), Some(Ok("20".to_string())));
 
     let view = BTreeMap::from([
         ("price".to_string(), "Average".to_string()),
         ("status".to_string(), "Empty".to_string()),
     ]);
-    let result = summary::compute(&table(), &view, &BTreeMap::new()).unwrap();
-    assert_eq!(result.get("price").map(String::as_str), Some("5"));
-    assert_eq!(result.get("status").map(String::as_str), Some("1"));
+    let result = summary::compute(&table(), &view, &BTreeMap::new());
+    assert_eq!(result.get("price").cloned(), Some(Ok("5".to_string())));
+    assert_eq!(result.get("status").cloned(), Some(Ok("1".to_string())));
 }
 
 #[test]
 fn custom_summary_formula_receives_values() {
     let custom = BTreeMap::from([("Top".to_string(), "max(values)".to_string())]);
     let view = BTreeMap::from([("price".to_string(), "Top".to_string())]);
-    let result = summary::compute(&table(), &view, &custom).unwrap();
-    assert_eq!(result.get("price").map(String::as_str), Some("10"));
+    let result = summary::compute(&table(), &view, &custom);
+    assert_eq!(result.get("price").cloned(), Some(Ok("10".to_string())));
 }
 
 #[test]
 fn unknown_summary_name_is_an_error() {
     let view = BTreeMap::from([("price".to_string(), "Nope".to_string())]);
-    assert!(summary::compute(&table(), &view, &BTreeMap::new()).is_err());
+    let result = summary::compute(&table(), &view, &BTreeMap::new());
+    assert_eq!(
+        result.get("price").cloned(),
+        Some(Err(summary::SummaryError::Unknown("Nope".into())))
+    );
+}
+
+fn dates_table() -> Table {
+    let row = |path: &str, when: &str| Row {
+        path: path.into(),
+        cells: BTreeMap::from([("when".to_string(), when.to_string())]),
+    };
+    Table {
+        columns: vec!["when".into()],
+        rows: vec![
+            // 10:00+07:00 = 03:00Z มาก่อน 09:00Z แม้ข้อความจะเรียงกลับกัน
+            row("a.md", "2024-03-01T10:00:00+07:00"),
+            row("b.md", "2024-03-01T09:00:00Z"),
+            row("c.md", "2024-02-28"),
+            row("d.md", ""),
+        ],
+    }
+}
+
+// Earliest/Latest เทียบเป็นเวลา ไม่ใช่ข้อความ (offset ต่างกันต้องยังถูก)
+#[test]
+fn earliest_and_latest_compare_as_time() {
+    let view = BTreeMap::from([("when".to_string(), "Latest".to_string())]);
+    let out = summary::compute(&dates_table(), &view, &BTreeMap::new());
+    assert_eq!(
+        out.get("when").cloned().map(Result::unwrap),
+        Some("2024-03-01T09:00:00Z".to_string())
+    );
+    let view = BTreeMap::from([("when".to_string(), "Earliest".to_string())]);
+    let out = summary::compute(&dates_table(), &view, &BTreeMap::new());
+    assert_eq!(
+        out.get("when").cloned().map(Result::unwrap),
+        Some("2024-02-28".to_string())
+    );
+}
+
+// Range ของคอลัมน์วันที่ = Latest − Earliest (ตามสเปก Obsidian)
+#[test]
+fn range_of_dates_is_latest_minus_earliest() {
+    let view = BTreeMap::from([("when".to_string(), "Range".to_string())]);
+    let out = summary::compute(&dates_table(), &view, &BTreeMap::new());
+    assert_eq!(
+        out.get("when").cloned().map(Result::unwrap),
+        Some("2d 9h".to_string())
+    );
+}
+
+// ตัวแปร values ของ summary ที่นิยามเองมีทุกค่า รวมค่าว่าง (เป็น null) ตามสเปก
+#[test]
+fn custom_summary_values_include_empty_entries() {
+    let custom = BTreeMap::from([("All".to_string(), "count(values)".to_string())]);
+    let view = BTreeMap::from([("status".to_string(), "All".to_string())]);
+    let out = summary::compute(&table(), &view, &custom);
+    assert_eq!(
+        out.get("status").cloned().map(Result::unwrap),
+        Some("4".to_string())
+    );
+}
+
+// summary ที่เสียหนึ่งคอลัมน์ต้องไม่ทำให้คอลัมน์อื่นหายไปด้วย
+#[test]
+fn one_broken_summary_keeps_the_others() {
+    let custom = BTreeMap::from([("Bad".to_string(), "max(".to_string())]);
+    let view = BTreeMap::from([
+        ("price".to_string(), "Sum".to_string()),
+        ("status".to_string(), "Bad".to_string()),
+    ]);
+    let out = summary::compute(&table(), &view, &custom);
+    assert_eq!(out.get("price").cloned(), Some(Ok("20".to_string())));
+    assert!(matches!(
+        out.get("status"),
+        Some(Err(summary::SummaryError::Formula { .. }))
+    ));
 }

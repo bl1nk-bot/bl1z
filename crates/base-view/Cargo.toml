@@ -8,6 +8,7 @@ description = "Obsidian Bases (.base) parser + dataset loaders (frontmatter, CSV
 bl1z = { path = "../bl1z" }
 csv = "1"
 chrono = "0.4"
+jiff = "1.1"
 serde = { version = "1", features = ["derive"] }
 serde_yaml = "0.9"
 thiserror = "2"

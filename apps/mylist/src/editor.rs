@@ -395,9 +395,15 @@ impl EditorView {
             self.table_groups =
                 base_view::group_rows(&table, group_by, view.group_order.as_deref());
         }
-        match base_view::summary::compute(&table, &view.summaries, &base.summaries) {
-            Ok(summaries) => self.table_summaries = summaries,
-            Err(error) => notes.push(error.to_string()),
+        for (column, summary) in
+            base_view::summary::compute(&table, &view.summaries, &base.summaries)
+        {
+            match summary {
+                Ok(text) => {
+                    self.table_summaries.insert(column, text);
+                }
+                Err(error) => notes.push(error.to_string()),
+            }
         }
 
         if !notes.is_empty() {

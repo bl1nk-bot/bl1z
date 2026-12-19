@@ -199,15 +199,11 @@ impl CompiledExpr {
         for (alias, property) in &self.refs {
             context.set(alias, lookup(property));
         }
-        let config = EngineConfig {
-            max_time_ms: Some(MAX_EVAL_MS),
-            ..EngineConfig::default()
-        };
         Ok(evaluate_with_config(
             &self.ast,
             &context,
             &self.registry,
-            &config,
+            &eval_config(),
         )?)
     }
 }
@@ -220,7 +216,7 @@ const FILE_TEXT_FIELDS: [&str; 5] = ["folder", "path", "name", "basename", "ext"
 
 /// ค่าของ property หนึ่งช่องตามชนิดของมัน: list ของ `file.*` เป็น Array,
 /// ข้อความของ `file.*` เป็น String, ที่เหลือแปลงตามรูปข้อความ
-fn cell_value(property: &str, raw: Option<&str>) -> Value {
+pub(crate) fn cell_value(property: &str, raw: Option<&str>) -> Value {
     let Some(field) = property.strip_prefix("file.") else {
         return typed(raw);
     };
@@ -375,6 +371,14 @@ fn bracket_ref(tokens: &[Token], i: usize) -> Option<(usize, String)> {
     }
 
     None
+}
+
+/// ขีดจำกัดเวลาคำนวณของสูตรที่ผู้ใช้เขียนใน `.base` (filter, formula, summary ใช้ร่วมกัน)
+pub(crate) fn eval_config() -> EngineConfig {
+    EngineConfig {
+        max_time_ms: Some(MAX_EVAL_MS),
+        ..EngineConfig::default()
+    }
 }
 
 pub(crate) fn typed(raw: Option<&str>) -> Value {
