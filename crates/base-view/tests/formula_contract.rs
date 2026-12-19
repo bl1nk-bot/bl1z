@@ -33,7 +33,7 @@ fn cell<'a>(table: &'a Table, index: usize, column: &str) -> Option<&'a str> {
 #[test]
 fn computes_formula_column_for_every_row() {
     let mut table = table();
-    let report = formula::apply(&mut table, &formulas(&[("total", "price * qty")])).unwrap();
+    let report = formula::apply(&mut table, &formulas(&[("total", "price * qty")]), &[]).unwrap();
     assert!(report.cell_errors.is_empty());
     assert_eq!(cell(&table, 0, "formula.total"), Some("30"));
     assert_eq!(cell(&table, 1, "formula.total"), Some("10"));
@@ -45,6 +45,7 @@ fn formula_can_use_another_formula_regardless_of_declaration_order() {
     formula::apply(
         &mut table,
         &formulas(&[("a_double", "formula.total * 2"), ("total", "price * qty")]),
+        &[],
     )
     .unwrap();
     assert_eq!(cell(&table, 0, "formula.a_double"), Some("60"));
@@ -54,7 +55,7 @@ fn formula_can_use_another_formula_regardless_of_declaration_order() {
 fn row_level_error_is_reported_with_formula_and_path() {
     let mut table = table();
     table.rows[1].cells.insert("qty".into(), "many".into());
-    let report = formula::apply(&mut table, &formulas(&[("total", "price * qty")])).unwrap();
+    let report = formula::apply(&mut table, &formulas(&[("total", "price * qty")]), &[]).unwrap();
     assert_eq!(cell(&table, 0, "formula.total"), Some("30"));
     assert_eq!(cell(&table, 1, "formula.total"), Some(""));
     assert_eq!(report.cell_errors.len(), 1);
@@ -68,12 +69,13 @@ fn cycle_and_syntax_errors_fail_with_the_formula_name() {
     let cycle = formula::apply(
         &mut table,
         &formulas(&[("x", "formula.y + 1"), ("y", "formula.x + 1")]),
+        &[],
     );
     assert_eq!(
         cycle,
         Err(FormulaError::Cycle(vec!["x".into(), "y".into()]))
     );
-    let syntax = formula::apply(&mut table, &formulas(&[("bad", "price *")]));
+    let syntax = formula::apply(&mut table, &formulas(&[("bad", "price *")]), &[]);
     assert!(matches!(syntax, Err(FormulaError::Syntax { ref name, .. }) if name == "bad"));
 }
 
@@ -88,6 +90,7 @@ fn cycle_error_lists_only_formulas_on_the_cycle() {
             ("x", "formula.y + 1"),
             ("y", "formula.x + 1"),
         ]),
+        &[],
     );
     assert_eq!(
         cycle,
@@ -105,6 +108,7 @@ fn dependent_formulas_see_typed_values() {
             ("a_list", r#"split("ab", ",")"#),
             ("b_match", r#"formula.a_list.contains("a")"#),
         ]),
+        &[],
     )
     .unwrap();
     assert_eq!(cell(&table, 0, "formula.b_match"), Some("false"));
@@ -118,6 +122,7 @@ fn formula_columns_are_added_once() {
     formula::apply(
         &mut table,
         &formulas(&[("total", "price * qty"), ("half", "price / 2")]),
+        &[],
     )
     .unwrap();
     assert_eq!(
@@ -128,4 +133,44 @@ fn formula_columns_are_added_once() {
             "formula.half".into()
         ]
     );
+}
+
+// view ที่ระบุ order เอง: คอลัมน์สูตรที่ไม่อยู่ใน order ต้องไม่โผล่บนตาราง
+// แต่ยังคำนวณไว้ในแถวให้ filter ใช้ได้
+#[test]
+fn explicit_order_keeps_formula_columns_hidden() {
+    let mut table = table();
+    table.columns = vec!["price".into()];
+    let order = vec!["price".to_string()];
+    formula::apply(&mut table, &formulas(&[("total", "price * qty")]), &order).unwrap();
+    assert_eq!(table.columns, vec!["price".to_string()]);
+    assert_eq!(cell(&table, 0, "formula.total"), Some("30"));
+}
+
+// view ที่ไม่ระบุ order: คอลัมน์สูตรต่อท้ายตารางให้เห็น
+#[test]
+fn empty_order_shows_formula_columns() {
+    let mut table = table();
+    table.columns = vec!["price".into(), "qty".into()];
+    formula::apply(&mut table, &formulas(&[("total", "price * qty")]), &[]).unwrap();
+    assert_eq!(
+        table.columns.last().map(String::as_str),
+        Some("formula.total")
+    );
+}
+
+// summary ที่นิยามเองบนคอลัมน์สูตรที่ได้ list ต้องเห็นแต่ละค่าเป็น list (ยาว 2)
+// ไม่ใช่ข้อความ "ab, c" (ยาว 5): สองแถวรวมกันจึงได้ 4
+#[test]
+fn custom_summary_sees_formula_lists_as_lists() {
+    let mut table = table();
+    let report =
+        formula::apply(&mut table, &formulas(&[("parts", r#"["ab", "c"]"#)]), &[]).unwrap();
+    let custom = BTreeMap::from([(
+        "Items".to_string(),
+        "sum(map(values, v => len(v)))".to_string(),
+    )]);
+    let view = BTreeMap::from([("formula.parts".to_string(), "Items".to_string())]);
+    let result = base_view::summary::compute(&table, &view, &custom, &report.values);
+    assert_eq!(result["formula.parts"], Ok("4".to_string()));
 }

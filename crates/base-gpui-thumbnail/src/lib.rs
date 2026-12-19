@@ -167,9 +167,9 @@ pub enum ThumbnailError {
     Layout(#[from] base_view::layout::LayoutError),
 }
 
-/// Resolve one existing Base view against linked files inside a `Vault`.
+/// ประกอบ view หนึ่งของ `.base` กับไฟล์ใน `Vault` เป็นตารางที่พร้อมวาด
 ///
-/// The function applies Base formulas, Base/view filters, column order, sort, and limit.
+/// คำนวณสูตร, ใช้ filter ของ `.base` และของ view, เลือกคอลัมน์ตาม order, เรียง และจำกัดจำนวน
 /// วิวแต่ละชนิดได้ [`PlanLayout`] ของตัวเอง ชนิดที่ไม่รู้จักคืน
 /// [`ThumbnailError::UnsupportedView`] แทนการ flattened เป็นตาราง
 pub fn resolve_view(
@@ -231,7 +231,7 @@ fn resolve_table(
 ) -> Result<(Table, Vec<base_view::formula::CellError>), ThumbnailError> {
     let mut table = vault.load(files, &view.order)?;
     // สูตรก่อน filter เพราะ filter อ้าง `formula.*` ได้; error รายช่องคืนไปใน plan
-    let report = base_view::formula::apply(&mut table, &base.formulas)?;
+    let report = base_view::formula::apply(&mut table, &base.formulas, &view.order)?;
     if let Some(filters) = &base.filters {
         base_view::filter::apply(&mut table, filters)?;
     }
