@@ -31,6 +31,32 @@ pub fn line(message: &str) -> String {
     out
 }
 
+/// ส่วนต้นของค่าที่จะใส่ใน log ไม่เกิน `max_chars` ตัวอักษร ค่าที่ยาวกว่าถูกตัดแล้วต่อด้วย `…`
+///
+/// ค่าจากไฟล์ของผู้ใช้ (ชื่อธีม, ค่าในไฟล์) ยาวเท่าไรก็ได้ ตัดก่อนใส่ log ไม่ให้บรรทัดเดียวยาวไม่จำกัด
+///
+/// # Arguments
+///
+/// * `text` - ค่าที่จะแสดง
+/// * `max_chars` - จำนวนตัวอักษรสูงสุดที่แสดง (ไม่นับ `…`)
+///
+/// # Returns
+///
+/// `text` เดิมถ้าไม่เกิน ไม่เช่นนั้น `max_chars` ตัวแรกต่อด้วย `…`
+///
+/// # Examples
+///
+/// ```
+/// assert_eq!(mylist_core::log::excerpt("ธีมมืด", 10), "ธีมมืด");
+/// assert_eq!(mylist_core::log::excerpt("abcdef", 3), "abc…");
+/// ```
+pub fn excerpt(text: &str, max_chars: usize) -> String {
+    match text.char_indices().nth(max_chars) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_owned(),
+    }
+}
+
 /// อักขระที่สั่งเปลี่ยนทิศข้อความ (bidi) ซึ่งทำให้เทอร์มินัลเรียงบรรทัดใหม่จนอ่านผิด
 fn is_bidi_control(c: char) -> bool {
     matches!(

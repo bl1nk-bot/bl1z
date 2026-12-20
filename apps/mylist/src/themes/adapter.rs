@@ -226,6 +226,8 @@ pub fn is_theme_file(v: &Value) -> bool {
 /// ให้ไลบรารีใช้สีของธีมเริ่มต้นเฉพาะคีย์นั้น ส่วนคีย์อื่นของธีมยังใช้ได้
 pub fn to_theme_set(zed: &Value) -> (Value, Vec<String>) {
     let mut problems = Vec::new();
+    let mut skipped = Vec::new();
+    let mut broken = Vec::new();
     let themes: Vec<Value> = zed
         .get("themes")
         .and_then(Value::as_array)
@@ -236,17 +238,30 @@ pub fn to_theme_set(zed: &Value) -> (Value, Vec<String>) {
                     // รายการที่ไม่ใช่ธีม (ไม่ใช่ object ที่มี `style`) ข้ามและรายงาน
                     // ไม่ปล่อยให้กลายเป็นธีม "Untitled" ในตัวเลือกธีม
                     if theme.get("style").and_then(Value::as_object).is_none() {
-                        problems.push(format!(
-                            "รายการธีมลำดับที่ {} ในไฟล์ไม่ใช่ธีม (ไม่มี `style`) จึงข้าม",
-                            index + 1
-                        ));
+                        skipped.push((index + 1).to_string());
                         return None;
                     }
-                    Some(convert_theme(theme, &mut problems))
+                    let (converted, problem) = convert_theme(theme);
+                    broken.extend(problem);
+                    Some(converted)
                 })
                 .collect()
         })
         .unwrap_or_default();
+    if !skipped.is_empty() {
+        problems.push(format!(
+            "รายการธีมลำดับที่ {} ในไฟล์ไม่ใช่ธีม (ไม่มี `style`) จึงข้าม",
+            first_items(&skipped, ", ")
+        ));
+    }
+    // ไฟล์ที่มีธีมเสียหลายพันธีม: บรรทัดของธีมแรก ๆ แล้วบอกจำนวนที่เหลือ log ไม่ยาวตามไฟล์
+    problems.extend(broken.iter().take(MAX_PROBLEMS_SHOWN).cloned());
+    if broken.len() > MAX_PROBLEMS_SHOWN {
+        problems.push(format!(
+            "และอีก {} ธีมที่มีค่าอ่านไม่ได้ ใช้ค่าธีมเริ่มต้นแทนเช่นกัน",
+            broken.len() - MAX_PROBLEMS_SHOWN
+        ));
+    }
     let set = json!({
         "name": zed.get("name").cloned().unwrap_or(json!("Zed theme")),
         "author": zed.get("author").cloned().unwrap_or(Value::Null),
@@ -255,12 +270,37 @@ pub fn to_theme_set(zed: &Value) -> (Value, Vec<String>) {
     (set, problems)
 }
 
+/// ความยาวชื่อธีมที่แสดงใน log (ตัวอักษร)
+const MAX_NAME_CHARS: usize = 64;
+/// ความยาวค่าที่อ่านไม่ได้ที่แสดงใน log (ตัวอักษร)
+const MAX_VALUE_CHARS: usize = 80;
+/// จำนวนรายการที่แสดงต่อบรรทัด log (ปัญหาในธีมเดียว, ลำดับรายการที่ไม่ใช่ธีม) และจำนวนธีมที่มีบรรทัดของตัวเอง
+const MAX_PROBLEMS_SHOWN: usize = 20;
+
+/// รายการแรก ๆ ไม่เกิน [`MAX_PROBLEMS_SHOWN`] คั่นด้วย `separator` ที่เหลือบอกเป็นจำนวน
+fn first_items(items: &[String], separator: &str) -> String {
+    let mut out = items[..items.len().min(MAX_PROBLEMS_SHOWN)].join(separator);
+    if items.len() > MAX_PROBLEMS_SHOWN {
+        out.push_str(&format!(
+            " และอีก {} รายการ",
+            items.len() - MAX_PROBLEMS_SHOWN
+        ));
+    }
+    out
+}
+
+/// ค่าจากไฟล์ธีมแบบตัดสั้นสำหรับ log
+fn shown(value: &impl std::fmt::Display) -> String {
+    mylist_core::log::excerpt(&value.to_string(), MAX_VALUE_CHARS)
+}
+
 /// ค่านี้เป็นสีที่ไลบรารีอ่านได้ไหม
 fn is_color(value: &str) -> bool {
     gpui::component::try_parse_color(value).is_ok()
 }
 
-fn convert_theme(theme: &Value, problems: &mut Vec<String>) -> Value {
+/// ธีม Zed หนึ่งธีมเป็นธีมของไลบรารี พร้อมบรรทัด log ของค่าที่อ่านไม่ได้ (ไม่มี = `None`)
+fn convert_theme(theme: &Value) -> (Value, Option<String>) {
     let empty = Map::new();
     let style = theme
         .get("style")
@@ -271,7 +311,8 @@ fn convert_theme(theme: &Value, problems: &mut Vec<String>) -> Value {
         .and_then(Value::as_str)
         .unwrap_or("Untitled")
         .to_owned();
-    let mut report = |what: String| problems.push(format!("ธีม `{name}`: {what} ใช้ค่าธีมเริ่มต้นแทน"));
+    let mut issues = Vec::new();
+    let mut report = |what: String| issues.push(what);
 
     // คีย์ Zed ที่มีค่าแต่ไม่ใช่สี รายงานครั้งเดียวต่อคีย์ (ทุกที่ที่อ่านสีใช้ตัวนี้)
     let mut bad = std::collections::BTreeSet::new();
@@ -279,7 +320,7 @@ fn convert_theme(theme: &Value, problems: &mut Vec<String>) -> Value {
         Some(Value::String(color)) if is_color(color) => Some(color.clone()),
         Some(Value::Null) | None => None,
         Some(other) => {
-            bad.insert(format!("`{label}` = {other}"));
+            bad.insert(format!("`{label}` = {}", shown(other)));
             None
         }
     };
@@ -320,7 +361,10 @@ fn convert_theme(theme: &Value, problems: &mut Vec<String>) -> Value {
         if *key == "syntax" {
             let mut syntax = Map::new();
             let Some(entries) = value.as_object() else {
-                report(format!("คีย์ `syntax` = {value} ไม่ใช่ object อ่านไม่ได้"));
+                report(format!(
+                    "คีย์ `syntax` = {} ไม่ใช่ object อ่านไม่ได้",
+                    shown(value)
+                ));
                 continue;
             };
             for (scope, entry) in entries {
@@ -328,14 +372,14 @@ fn convert_theme(theme: &Value, problems: &mut Vec<String>) -> Value {
                 if highlight_parses(&candidate) {
                     syntax.insert(scope.clone(), entry.clone());
                 } else {
-                    report(format!("คีย์ `syntax.{scope}` = {entry} อ่านไม่ได้"));
+                    report(format!("คีย์ `syntax.{scope}` = {} อ่านไม่ได้", shown(entry)));
                 }
             }
             highlight.insert("syntax".into(), Value::Object(syntax));
         } else if highlight_parses(&json!({ *key: value })) {
             highlight.insert((*key).into(), value.clone());
         } else {
-            report(format!("คีย์ `{key}` = {value} อ่านไม่ได้"));
+            report(format!("คีย์ `{key}` = {} อ่านไม่ได้", shown(value)));
         }
     }
 
@@ -351,18 +395,28 @@ fn convert_theme(theme: &Value, problems: &mut Vec<String>) -> Value {
         Some(mode @ ("light" | "dark")) => mode.to_owned(),
         other => {
             report(format!(
-                "`appearance` = {other:?} ไม่ใช่ light/dark จึงใช้ dark"
+                "`appearance` = {} ไม่ใช่ light/dark จึงใช้ dark",
+                shown(&format!("{other:?}"))
             ));
             "dark".to_owned()
         }
     };
 
-    json!({
+    // ชื่อธีมโผล่ครั้งเดียวต่อบรรทัด แบบตัดสั้น; ปัญหาแสดงไม่เกินที่กำหนด ที่เหลือบอกจำนวน
+    let problem = (!issues.is_empty()).then(|| {
+        format!(
+            "ธีม `{}`: ค่าที่อ่านไม่ได้ใช้ค่าธีมเริ่มต้นแทน: {}",
+            mylist_core::log::excerpt(&name, MAX_NAME_CHARS),
+            first_items(&issues, "; ")
+        )
+    });
+    let converted = json!({
         "name": name,
         "mode": mode,
         "colors": colors,
         "highlight": highlight,
-    })
+    });
+    (converted, problem)
 }
 
 /// highlight ชิ้นนี้ไลบรารีอ่านได้ไหม (ลองอ่านเป็นธีมที่มีแค่ชิ้นนี้ + `syntax` ว่างที่ไลบรารีบังคับ)
@@ -436,6 +490,81 @@ mod tests {
         );
         assert!(
             problems.iter().any(|p| p.contains("players")),
+            "{problems:?}"
+        );
+    }
+
+    // ธีมชื่อยาว 10,000 ตัว ที่ทุกคีย์สีและ syntax ที่ไลบรารีรู้จักมีค่าเสียยาวค่าละ 1,000 ตัว:
+    // ปัญหาของธีมนั้นลง log บรรทัดเดียว ยาวไม่เกิน 4,000 ตัว ชื่อธีมโผล่ครั้งเดียวแบบตัดสั้น
+    // ค่าแต่ละตัวถูกตัดสั้น และบอกจำนวนรายการที่เหลือที่ไม่ได้แสดง
+    #[test]
+    fn theme_problems_are_one_bounded_line() {
+        let mut zed = sample();
+        zed["themes"][0]["name"] = json!("n".repeat(10_000));
+        let bad = json!("v".repeat(1_000));
+        let style = &mut zed["themes"][0]["style"];
+        let mut keys = std::collections::BTreeSet::new();
+        for (_, sources) in COLOR_MAP {
+            for key in *sources {
+                style[*key] = bad.clone();
+                keys.insert(*key);
+            }
+        }
+        style["syntax"] = json!({ "comment": bad, "keyword": bad, "string": bad });
+        let (_, problems) = to_theme_set(&zed);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        let line = &problems[0];
+        assert!(line.chars().count() <= 4_000, "{}", line.chars().count());
+        assert_eq!(
+            line.matches(&"n".repeat(MAX_NAME_CHARS)).count(),
+            1,
+            "{line}"
+        );
+        assert!(!line.contains(&"v".repeat(MAX_VALUE_CHARS + 1)), "{line}");
+        let hidden = keys.len() + 3 - MAX_PROBLEMS_SHOWN;
+        assert!(line.contains(&format!("อีก {hidden} รายการ")), "{line}");
+    }
+
+    // ไฟล์ที่มีรายการที่ไม่ใช่ธีม 5,000 รายการ: รายงานบรรทัดเดียว บอกลำดับแรก ๆ และจำนวนที่เหลือ
+    #[test]
+    fn many_non_theme_entries_are_one_bounded_line() {
+        let mut zed = sample();
+        let themes = zed["themes"].as_array_mut().expect("themes");
+        themes.extend((0..5_000).map(|_| json!("oops")));
+        let (_, problems) = to_theme_set(&zed);
+        assert_eq!(problems.len(), 1, "{}", problems.len());
+        assert!(problems[0].contains("ลำดับที่ 2,"), "{}", problems[0]);
+        let hidden = 5_000 - MAX_PROBLEMS_SHOWN;
+        assert!(
+            problems[0].contains(&format!("อีก {hidden} รายการ")),
+            "{}",
+            problems[0]
+        );
+        assert!(problems[0].chars().count() <= 4_000);
+    }
+
+    // ไฟล์ที่มี 5,000 ธีมที่ appearance เสียทุกธีม: log มีบรรทัดของธีมแรก ๆ ไม่เกินที่กำหนด
+    // แล้วบรรทัดสุดท้ายบอกว่ามีอีกกี่ธีมที่มีปัญหา ไม่ใช่ 5,000 บรรทัด
+    #[test]
+    fn many_broken_themes_are_capped() {
+        let mut zed = sample();
+        let theme = zed["themes"][0].clone();
+        let themes = zed["themes"].as_array_mut().expect("themes");
+        themes.clear();
+        for _ in 0..5_000 {
+            let mut broken = theme.clone();
+            broken["appearance"] = json!("sepia");
+            themes.push(broken);
+        }
+        let (out, problems) = to_theme_set(&zed);
+        assert_eq!(out["themes"].as_array().expect("themes").len(), 5_000);
+        assert_eq!(problems.len(), MAX_PROBLEMS_SHOWN + 1, "{}", problems.len());
+        let hidden = 5_000 - MAX_PROBLEMS_SHOWN;
+        assert!(
+            problems
+                .last()
+                .expect("last")
+                .contains(&format!("อีก {hidden} ธีม")),
             "{problems:?}"
         );
     }
