@@ -3,7 +3,8 @@ use crate::{
     MAX_THUMBNAIL_SIDE,
 };
 use anyhow::Result;
-use base_view::asset::{AssetError, AssetIndex};
+use base_view::asset::{AssetError, AssetIndex, VaultImage};
+use base_view::card::{card_cover, CardCover, CardImageOrigin};
 use base_view::layout::MapGraph;
 use base_view::{display_property_value, DisplayContext, DisplayValue};
 use gpui::{
@@ -104,8 +105,18 @@ fn capture_frame(plan: &RenderPlan, dimensions: ThumbnailSize) -> Result<RgbaIma
     let window = cx.open_window(
         size(px(dimensions.width as f32), px(dimensions.height as f32)),
         move |_window, app: &mut App| {
+            let images = CardImages::new(view_plan.asset_root.clone(), dimensions, scale);
+            let covers = match &view_plan.layout {
+                PlanLayout::Cards { image } => view_plan
+                    .rows
+                    .iter()
+                    .map(|row| card_cover(&images.assets, &row.cells, image.as_deref()))
+                    .collect(),
+                _ => Vec::new(),
+            };
             app.new(|_| ThumbnailView {
-                images: CellImages::new(view_plan.asset_root.clone(), dimensions, scale),
+                images,
+                covers,
                 plan: view_plan,
             })
         },
@@ -121,14 +132,15 @@ fn capture_frame(plan: &RenderPlan, dimensions: ThumbnailSize) -> Result<RgbaIma
     Ok(image)
 }
 
-/// รูปที่ถอดแล้วของหนึ่ง (href, ความสูงเป็น pixel จริง) หรือเหตุที่ใช้ไม่ได้
-type DecodedImages = HashMap<(String, u32), Result<Arc<RenderImage>, AssetError>>;
+/// รูปที่ถอดแล้วของหนึ่ง (รูปใน vault, ความสูงเป็น pixel จริง) หรือเหตุที่ใช้ไม่ได้
+type DecodedImages = HashMap<(VaultImage, u32), Result<Arc<RenderImage>, AssetError>>;
 
-/// รูปในช่องของภาพย่อ ถอดด้วยตัวถอดของ vault ที่แอปใช้ ครั้งเดียวต่อ (href, ความสูง)
+/// รูปหน้าการ์ดของภาพย่อ ถอดด้วยตัวถอดของ vault ที่แอปใช้ ครั้งเดียวต่อ (รูป, ความสูง)
 ///
+/// ตารางไม่วาดรูป รูปแสดงที่การ์ดเท่านั้น (ที่มาของรูปดู [`base_view::card`])
 /// ได้เฟรมเดียว (GIF เคลื่อนไหวไม่ถือทุกเฟรม) ย่อเหลือความสูงที่แสดงคูณ scale และไม่กว้างเกินภาพย่อ
 /// ไม่ใช้ `img(path)` ที่ถือรูปเต็มขนาดทุกเฟรมและอ่านไฟล์เองนอกการกัน vault
-struct CellImages {
+struct CardImages {
     /// หารูปครั้งเดียวต่อ href และสร้างสารบัญชื่อไฟล์ครั้งเดียวต่อภาพย่อ
     assets: AssetIndex,
     scale: f32,
@@ -137,7 +149,7 @@ struct CellImages {
     decoded: RefCell<DecodedImages>,
 }
 
-impl CellImages {
+impl CardImages {
     fn new(asset_root: PathBuf, dimensions: ThumbnailSize, scale: f32) -> Self {
         Self {
             assets: AssetIndex::new(asset_root),
@@ -147,15 +159,14 @@ impl CellImages {
         }
     }
 
-    /// รูปของ `source` สูง `image_h` จุด (ถอดครั้งแรกที่ขอ ครั้งต่อไปคืนรูปเดิม)
-    fn image(&self, source: &str, image_h: f32) -> Result<Arc<RenderImage>, AssetError> {
+    /// รูป `image` สูง `image_h` จุด (ถอดครั้งแรกที่ขอ ครั้งต่อไปคืนรูปเดิม)
+    fn decode(&self, image: &VaultImage, image_h: f32) -> Result<Arc<RenderImage>, AssetError> {
         let max_height = (image_h * self.scale).ceil().max(1.0) as u32;
         self.decoded
             .borrow_mut()
-            .entry((source.to_owned(), max_height))
+            .entry((image.clone(), max_height))
             .or_insert_with(|| {
-                let found = self.assets.resolve_image(source)?;
-                let mut pixels = crate::decode_preview(&found, self.max_width, max_height)?;
+                let mut pixels = crate::decode_preview(image, self.max_width, max_height)?;
                 // RenderImage ของ GPUI วาด pixel แบบ BGRA
                 base_view::asset::swap_red_blue(&mut pixels);
                 Ok(Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))
@@ -166,7 +177,9 @@ impl CellImages {
 
 struct ThumbnailView {
     plan: RenderPlan,
-    images: CellImages,
+    images: CardImages,
+    /// รูปหน้าการ์ดของแต่ละแถว (วิว cards) หาครั้งเดียวตอนสร้างภาพ ไม่ใช่ทุกครั้งที่วาด
+    covers: Vec<Option<CardCover>>,
 }
 
 impl Render for ThumbnailView {
@@ -181,10 +194,7 @@ impl Render for ThumbnailView {
 
         let body: AnyElement = match &plan.layout {
             PlanLayout::Table => {
-                let rows = plan
-                    .rows
-                    .iter()
-                    .map(|row| render_row(row, &plan.columns, &self.images));
+                let rows = plan.rows.iter().map(|row| render_row(row, &plan.columns));
                 div()
                     .flex()
                     .flex_col()
@@ -193,15 +203,13 @@ impl Render for ThumbnailView {
                     .children(rows)
                     .into_any_element()
             }
-            PlanLayout::Cards { image } => div()
+            PlanLayout::Cards { .. } => div()
                 .flex()
                 .flex_wrap()
                 .gap_2()
-                .children(
-                    plan.rows
-                        .iter()
-                        .map(|row| render_card(row, &plan.columns, image.as_deref(), &self.images)),
-                )
+                .children(plan.rows.iter().zip(&self.covers).map(|(row, cover)| {
+                    render_card(row, &plan.columns, cover.as_ref(), &self.images)
+                }))
                 .into_any_element(),
             PlanLayout::List => div()
                 .flex()
@@ -259,8 +267,8 @@ impl Render for ThumbnailView {
     }
 }
 
-/// ความสูงของรูปในช่องตาราง (จุดของ layout ก่อนคูณ scale)
-const CELL_IMAGE_H: f32 = 24.0;
+/// ความสูงของรูปหน้าการ์ด (จุดของ layout ก่อนคูณ scale)
+const CARD_IMAGE_H: f32 = 48.0;
 const MUTED: u32 = 0x8b93a1;
 const TEXT: u32 = 0xd7dce5;
 const LINE: u32 = 0x3a414d;
@@ -290,13 +298,10 @@ fn row_title(row: &RenderRow, columns: &[RenderColumn]) -> String {
 fn render_card(
     row: &RenderRow,
     columns: &[RenderColumn],
-    image: Option<&str>,
-    images: &CellImages,
+    cover: Option<&CardCover>,
+    images: &CardImages,
 ) -> impl IntoElement {
-    let cover = image
-        .and_then(|key| row.cells.get(key))
-        .filter(|value| !value.is_empty())
-        .map(|value| render_value(image.unwrap_or_default(), value, images, 48.0));
+    let cover = cover.map(|cover| render_cover(cover, images));
     let details = columns.iter().skip(1).filter_map(|column| {
         let value = row
             .cells
@@ -310,7 +315,7 @@ fn render_card(
                 .truncate()
                 .text_xs()
                 .child(div().text_color(rgb(MUTED)).child(column.label.clone()))
-                .child(render_value(&column.key, value, images, 16.0)),
+                .child(render_value(&column.key, value)),
         )
     });
     div()
@@ -476,19 +481,18 @@ fn render_column_header(columns: &[RenderColumn]) -> impl IntoElement {
         .children(cells)
 }
 
-fn render_row(row: &RenderRow, columns: &[RenderColumn], images: &CellImages) -> impl IntoElement {
+fn render_row(row: &RenderRow, columns: &[RenderColumn]) -> impl IntoElement {
     let cells = columns.iter().map(|column| {
         let value = row.cells.get(&column.key).cloned().unwrap_or_default();
         // `truncate()` ตั้งแค่ overflow/nowrap/ellipsis; flex child ยังคง min width
         // ตามเนื้อหา จนกว่าจะรีเซ็ตเป็นศูนย์
-        let cell = div()
+        div()
             .flex_1()
             .min_w(px(0.0))
             .truncate()
             .text_xs()
-            .text_color(rgb(TEXT));
-        let content = render_value(&column.key, &value, images, CELL_IMAGE_H);
-        cell.child(content)
+            .text_color(rgb(TEXT))
+            .child(render_value(&column.key, &value))
     });
 
     div()
@@ -500,17 +504,12 @@ fn render_row(row: &RenderRow, columns: &[RenderColumn], images: &CellImages) ->
         .children(cells)
 }
 
-/// ค่าหนึ่งช่องตามนโยบายแสดงผลของ base-view: รูปเป็นรูปสูง `image_h`, ลิงก์ขีดเส้นใต้
-fn render_value(key: &str, value: &str, images: &CellImages, image_h: f32) -> AnyElement {
+/// ค่าหนึ่งช่องเป็นข้อความตามนโยบายแสดงผลของ base-view: ลิงก์ขีดเส้นใต้
+/// รูปแสดงชื่อไฟล์ (ตารางและรายละเอียดการ์ดไม่วาดรูป รูปอยู่ที่หน้าการ์ด)
+fn render_value(key: &str, value: &str) -> AnyElement {
     match display_property_value(key, value, DisplayContext::preview()) {
-        DisplayValue::Image { source } => match images.image(&source, image_h) {
-            Ok(image) => img(ImageSource::Render(image))
-                .h(px(image_h))
-                .into_any_element(),
-            // ใช้รูปไม่ได้ (รวมถอดรหัสไม่ได้) = บอก path และเหตุผลพร้อมสีเตือน ไม่ใช่ช่องว่างเงียบ ๆ
-            Err(error) => warning(format!("{source}: {error}")),
-        },
         DisplayValue::Text(text) | DisplayValue::Source(text) => text.into_any_element(),
+        DisplayValue::Image { source } => source.into_any_element(),
         DisplayValue::UnderlinedUrl { label, .. } => {
             div().underline().child(label).into_any_element()
         }
@@ -518,6 +517,37 @@ fn render_value(key: &str, value: &str, images: &CellImages, image_h: f32) -> An
             div().underline().child(urls.join(" · ")).into_any_element()
         }
     }
+}
+
+/// หน้าการ์ด: รูป (รูปจากโน้ตที่ลิงก์มามีชื่อโน้ตกำกับ) หรือรูปที่ใช้ไม่ได้พร้อมเหตุผล
+fn render_cover(cover: &CardCover, images: &CardImages) -> AnyElement {
+    let (image, origin) = match cover {
+        CardCover::Image(card) => (&card.image, &card.origin),
+        CardCover::Broken { source, error } => return warning(format!("{source}: {error}")),
+    };
+    let picture = match images.decode(image, CARD_IMAGE_H) {
+        Ok(decoded) => img(ImageSource::Render(decoded))
+            .h(px(CARD_IMAGE_H))
+            .into_any_element(),
+        // ถอดรหัสไม่ได้ = บอก path และเหตุผลพร้อมสีเตือน ไม่ใช่ช่องว่างเงียบ ๆ
+        Err(error) => warning(format!("{}: {error}", image.path().display())),
+    };
+    let from = match origin {
+        CardImageOrigin::Linked { note } => Some(
+            div()
+                .text_xs()
+                .truncate()
+                .text_color(rgb(MUTED))
+                .child(format!("from {note}")),
+        ),
+        CardImageOrigin::Cover | CardImageOrigin::Content => None,
+    };
+    div()
+        .flex()
+        .flex_col()
+        .child(picture)
+        .children(from)
+        .into_any_element()
 }
 
 /// ข้อความเตือนในช่อง (รูปใช้ไม่ได้)
@@ -584,7 +614,7 @@ mod tests {
     }
 
     // รูปในช่องถูกถอดครั้งเดียวต่อ (href, ความสูง) ด้วยตัวถอดของ vault: PNG 400x200 ในช่องสูง
-    // CELL_IMAGE_H จุดที่ scale 2 ได้รูปสูง CELL_IMAGE_H*2 ตามสัดส่วน, GIF เคลื่อนไหว
+    // CARD_IMAGE_H จุดที่ scale 2 ได้รูปสูง CARD_IMAGE_H*2 ตามสัดส่วน, GIF เคลื่อนไหว
     // 2 เฟรมเหลือเฟรมเดียว (ไม่ถือทุกเฟรมเต็มขนาดไว้เหมือน img(path)) และขอซ้ำได้รูปเดิม
     #[test]
     fn cell_images_are_decoded_once_as_one_small_frame() {
@@ -598,16 +628,17 @@ mod tests {
             .encode_frames([frame.clone(), frame])
             .unwrap();
         std::fs::write(vault.path().join("moving.gif"), gif).unwrap();
-        let images = CellImages::new(
+        let images = CardImages::new(
             vault.path().to_path_buf(),
             ThumbnailSize::new(320, 180),
             2.0,
         );
-        let height = (CELL_IMAGE_H * 2.0) as i32;
+        let height = (CARD_IMAGE_H * 2.0) as i32;
         for file in ["cover.png", "moving.gif"] {
-            let image = images.image(file, CELL_IMAGE_H).unwrap();
+            let found = images.assets.resolve_image(file).unwrap();
+            let image = images.decode(&found, CARD_IMAGE_H).unwrap();
             assert!(
-                Arc::ptr_eq(&image, &images.image(file, CELL_IMAGE_H).unwrap()),
+                Arc::ptr_eq(&image, &images.decode(&found, CARD_IMAGE_H).unwrap()),
                 "{file}"
             );
             assert_eq!(image.frame_count(), 1, "{file}");

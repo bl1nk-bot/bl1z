@@ -540,6 +540,19 @@ pub(crate) fn join_values(values: &[String]) -> String {
     values.join(LIST_SEPARATOR)
 }
 
+/// ค่า property `key` จาก frontmatter และลิงก์ในเนื้อหาของโน้ต (embed ก่อน แล้วค่อยลิงก์ธรรมดา)
+///
+/// ใช้อ่านโน้ตที่ property ของแถวอื่นลิงก์มา โดยไม่โหลดเป็นตาราง; frontmatter ที่อ่านไม่ได้ = ไม่มีค่า
+pub(crate) fn note_property_and_links(source: &str, key: &str) -> (Option<String>, Vec<String>) {
+    let (yaml, body) = split_frontmatter(source);
+    let property = yaml
+        .and_then(|yaml| parse_frontmatter(yaml).ok())
+        .and_then(|frontmatter| frontmatter.get(key).map(value_to_string))
+        .filter(|value| !value.trim().is_empty());
+    let (links, embeds) = extract_links(body);
+    (property, embeds.into_iter().chain(links).collect())
+}
+
 fn extract_links(source: &str) -> (Vec<String>, Vec<String>) {
     let mut links = Vec::new();
     let mut embeds = Vec::new();

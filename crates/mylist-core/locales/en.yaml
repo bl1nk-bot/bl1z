@@ -42,3 +42,4 @@ starred:
 view:
   hidden: notes not shown
   loading: Loading view…
+  linked_from: From

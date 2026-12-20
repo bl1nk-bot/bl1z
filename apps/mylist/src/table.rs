@@ -4,7 +4,7 @@
 //! `foreground`, `muted_foreground` — ไม่มีสี hardcode
 
 use crate::views::ViewModel;
-use base_view::asset::{AssetIndex, VaultImage};
+use base_view::asset::AssetIndex;
 use base_view::dataset::Row;
 use base_view::{
     display_property_value, infer_property_type, DisplayContext, DisplayValue, PropertyType,
@@ -12,7 +12,7 @@ use base_view::{
 };
 use gpui::component::ActiveTheme;
 use gpui::prelude::*;
-use gpui::{div, img, px, uniform_list, AnyElement, App, Background, Hsla, SharedString};
+use gpui::{div, px, uniform_list, AnyElement, App, Background, Hsla, SharedString};
 use std::rc::Rc;
 
 /// ความสูงหัวตาราง/แถว และ padding ของ cell
@@ -242,7 +242,7 @@ fn render_row(model: &ViewModel, row: &Row, position: usize, colors: TableColors
             let content: AnyElement = if empty {
                 SharedString::from("—").into_any_element()
             } else {
-                cell_content(column, value, model.assets.as_ref(), ROW_H - 8.0)
+                cell_content(column, value, model.assets.as_ref())
             };
             let row_hover = colors.row_hover;
             let mut el = cell()
@@ -275,11 +275,6 @@ fn render_row(model: &ViewModel, row: &Row, position: usize, colors: TableColors
 /// สิ่งที่ช่องหนึ่งแสดง ตัดสินจากค่าและไฟล์ใน vault (แยกจากการสร้าง element เพื่อทดสอบได้)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum CellContent {
-    /// รูปที่หาเจอใน vault (`source` คือค่าที่อ้าง ใช้แสดงแทนเมื่อถอดรหัสไม่ได้)
-    Image {
-        image: VaultImage,
-        source: String,
-    },
     /// รูปที่ใช้ไม่ได้: แสดง path และเหตุผลให้เห็น ไม่ซ่อน
     Warning(String),
     /// ลิงก์ขีดเส้นใต้ (หลายลิงก์คั่นด้วย " · ")
@@ -287,7 +282,10 @@ pub(crate) enum CellContent {
     Text(String),
 }
 
-/// ค่าในช่องตามนโยบายแสดงผลของ base-view: รูปเป็นรูป, ลิงก์ขีดเส้นใต้
+/// ค่าในช่องตามนโยบายแสดงผลของ base-view: ลิงก์ขีดเส้นใต้
+///
+/// ตารางไม่วาดรูป รูปที่หาเจอใน vault แสดงเป็นลิงก์ชื่อไฟล์ (รูปแสดงที่หน้าการ์ด [`base_view::card`])
+/// รูปที่หาไม่เจอหรือใช้ไม่ได้แสดงเหตุผล ไม่ซ่อน
 pub(crate) fn cell_display(column: &str, value: &str, assets: Option<&AssetIndex>) -> CellContent {
     match display_property_value(column, value, DisplayContext::preview()) {
         DisplayValue::Image { source } => {
@@ -295,7 +293,7 @@ pub(crate) fn cell_display(column: &str, value: &str, assets: Option<&AssetIndex
                 .map(|assets| assets.resolve_image(&source))
                 .unwrap_or(Err(base_view::asset::AssetError::NotFound));
             match resolved {
-                Ok(image) => CellContent::Image { image, source },
+                Ok(_) => CellContent::Link(source),
                 Err(error) => CellContent::Warning(format!("⚠ {source}: {error}")),
             }
         }
@@ -306,23 +304,8 @@ pub(crate) fn cell_display(column: &str, value: &str, assets: Option<&AssetIndex
 }
 
 /// element ของช่องตาม [`cell_display`]; รูปสูง `image_h` (ตารางใช้ความสูงแถว การ์ดใช้ภาพหน้าการ์ด)
-pub(crate) fn cell_content(
-    column: &str,
-    value: String,
-    assets: Option<&AssetIndex>,
-    image_h: f32,
-) -> AnyElement {
+pub(crate) fn cell_content(column: &str, value: String, assets: Option<&AssetIndex>) -> AnyElement {
     match cell_display(column, &value, assets) {
-        CellContent::Image { image, source } => {
-            // ไฟล์มีแต่ถอดรหัสไม่ได้ = แสดง path พร้อมเตือน ไม่ใช่ช่องว่าง
-            let fallback = SharedString::from(format!("⚠ {source}"));
-            // ย่อรูปก่อนให้ GPUI เก็บ: cache ถือแค่รูปเล็ก ไม่ถือรูปเต็มขนาดของทุกแถว
-            img(crate::preview::source(image, image_h))
-                .h(px(image_h))
-                .rounded(px(crate::metrics::RADIUS_SM))
-                .with_fallback(move || fallback.clone().into_any_element())
-                .into_any_element()
-        }
         CellContent::Warning(text) | CellContent::Text(text) => {
             SharedString::from(text).into_any_element()
         }
@@ -444,27 +427,19 @@ mod tests {
     fn grouped_table_with_every_group_hidden_shows_no_rows() {
         assert_eq!(table_lines(3, Some(&[]), true), vec![TableLine::Summary]);
     }
-    // vault ที่มีรูป cover.png: ช่องที่อ้างรูปที่มีได้รูปพร้อม path, รูปที่ไม่มีได้ข้อความเตือน
+    // ตารางไม่วาดรูป: ช่องที่อ้างรูปที่มีใน vault ได้ชื่อไฟล์เป็นลิงก์, รูปที่ไม่มีหรือใช้ไม่ได้ได้ข้อความเตือน
     // พร้อมเหตุผล, ลิงก์ note ได้ลิงก์, ลิงก์หลายตัวได้ลิงก์คั่น " · ", ข้อความธรรมดาได้ข้อความ
     #[test]
-    fn cells_show_images_links_and_warnings_by_value() {
+    fn cells_show_image_links_and_warnings_by_value() {
         let vault = tempfile::tempdir().unwrap();
-        let png = image::RgbaImage::new(2, 2);
-        png.save(vault.path().join("cover.png")).unwrap();
+        image::RgbaImage::new(2, 2)
+            .save(vault.path().join("cover.png"))
+            .unwrap();
         let assets = AssetIndex::new(vault.path());
         assert_eq!(
             cell_display("cover", "[[cover.png]]", Some(&assets)),
-            CellContent::Image {
-                image: assets.resolve_image("cover.png").unwrap(),
-                source: "cover.png".into(),
-            }
+            CellContent::Link("cover.png".into())
         );
-        match cell_display("cover", "[[cover.png]]", Some(&assets)) {
-            CellContent::Image { image, .. } => {
-                assert_eq!(image.path(), vault.path().join("cover.png"))
-            }
-            other => panic!("{other:?}"),
-        }
         assert_eq!(
             cell_display("cover", "[[gone.png]]", Some(&assets)),
             CellContent::Warning("⚠ gone.png: ไม่พบไฟล์ใน vault".into())

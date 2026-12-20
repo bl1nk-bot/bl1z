@@ -5,13 +5,15 @@
 
 use crate::table::{cell_content, TableLine, ROW_H};
 use base_view::asset::AssetIndex;
+use base_view::card::{CardCover, CardImageOrigin};
 use base_view::dataset::Row;
 use base_view::layout::{MapGraph, ViewKind};
 use base_view::{RowGroup, Table};
 use gpui::component::ActiveTheme;
 use gpui::prelude::*;
 use gpui::{
-    canvas, div, point, px, relative, uniform_list, AnyElement, App, PathBuilder, SharedString,
+    canvas, div, img, point, px, relative, uniform_list, AnyElement, App, Hsla, PathBuilder,
+    SharedString,
 };
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -27,8 +29,10 @@ pub struct ViewModel {
     pub groups: Vec<RowGroup>,
     pub summaries: BTreeMap<String, String>,
     pub lines: Vec<TableLine>,
-    /// property รูปหน้าการ์ด (`image:` ของวิว cards)
-    pub card_image: Option<String>,
+    /// รูปหน้าการ์ดของแต่ละแถว (ตามลำดับแถว) หาไว้ตอนโหลด (ที่มาของรูปดู [`base_view::card`])
+    pub card_covers: Vec<Option<base_view::card::CardCover>>,
+    /// คำนำหน้าชื่อโน้ตใต้รูปที่มาจากโน้ตที่ลิงก์มา (แปลแล้ว)
+    pub linked_label: String,
     pub graph: MapGraph,
     /// คำต่อท้ายจำนวนจุดที่ซ่อนบน map (แปลแล้ว)
     pub hidden_label: String,
@@ -81,24 +85,10 @@ fn render_cards(model: &ViewModel, cx: &App) -> AnyElement {
     );
     let cards = model.table.rows.iter().enumerate().map(|(index, row)| {
         let cover = model
-            .card_image
-            .as_deref()
-            .and_then(|key| row.cells.get(key).map(|value| (key, value)))
-            .filter(|(_, value)| !value.is_empty())
-            .map(|(key, value)| {
-                div()
-                    .h(px(120.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .overflow_hidden()
-                    .child(cell_content(
-                        key,
-                        value.clone(),
-                        model.assets.as_ref(),
-                        120.,
-                    ))
-            });
+            .card_covers
+            .get(index)
+            .and_then(Option::as_ref)
+            .map(|cover| render_cover(cover, &model.linked_label, muted));
         let details = model.table.columns.iter().skip(1).filter_map(|column| {
             let value = row.cells.get(column).filter(|value| !value.is_empty())?;
             Some(
@@ -113,12 +103,7 @@ fn render_cards(model: &ViewModel, cx: &App) -> AnyElement {
                             .text_color(muted)
                             .child(SharedString::from(label_of(model, column).to_owned())),
                     )
-                    .child(cell_content(
-                        column,
-                        value.clone(),
-                        model.assets.as_ref(),
-                        ROW_H - 8.0,
-                    )),
+                    .child(cell_content(column, value.clone(), model.assets.as_ref())),
             )
         });
         div()
@@ -153,6 +138,56 @@ fn render_cards(model: &ViewModel, cx: &App) -> AnyElement {
         .content_start()
         .gap(px(crate::metrics::SPACE_SM))
         .children(cards)
+        .into_any_element()
+}
+
+/// ความสูงของรูปหน้าการ์ด
+const CARD_IMAGE_H: f32 = 120.0;
+
+/// หน้าการ์ด: รูป (รูปจากโน้ตที่ลิงก์มามีชื่อโน้ตกำกับ แสดงแบบอ่านอย่างเดียว)
+/// หรือรูปที่ใช้ไม่ได้พร้อมเหตุผล ไม่ซ่อน
+fn render_cover(cover: &CardCover, linked_label: &str, muted: Hsla) -> AnyElement {
+    let (image, origin) = match cover {
+        CardCover::Image(card) => (&card.image, &card.origin),
+        CardCover::Broken { source, error } => {
+            return div()
+                .text_color(muted)
+                .text_size(px(crate::metrics::FONT_CONTENT))
+                .child(SharedString::from(format!("⚠ {source}: {error}")))
+                .into_any_element();
+        }
+    };
+    // ไฟล์มีแต่ถอดรหัสไม่ได้ = แสดง path พร้อมเตือน ไม่ใช่ช่องว่าง
+    let fallback = SharedString::from(format!("⚠ {}", image.path().display()));
+    let picture = div()
+        .h(px(CARD_IMAGE_H))
+        .flex()
+        .items_center()
+        .justify_center()
+        .overflow_hidden()
+        .child(
+            // ย่อรูปก่อนให้ GPUI เก็บ: cache ถือแค่รูปเล็ก ไม่ถือรูปเต็มขนาดของทุกการ์ด
+            img(crate::preview::source(image.clone(), CARD_IMAGE_H))
+                .h(px(CARD_IMAGE_H))
+                .rounded(px(crate::metrics::RADIUS_SM))
+                .with_fallback(move || fallback.clone().into_any_element()),
+        );
+    let from = match origin {
+        CardImageOrigin::Linked { note } => Some(
+            div()
+                .text_color(muted)
+                .text_size(px(crate::metrics::FONT_CONTENT))
+                .truncate()
+                .child(SharedString::from(format!("{linked_label} {note}"))),
+        ),
+        CardImageOrigin::Cover | CardImageOrigin::Content => None,
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(crate::metrics::SPACE_XS))
+        .child(picture)
+        .children(from)
         .into_any_element()
 }
 

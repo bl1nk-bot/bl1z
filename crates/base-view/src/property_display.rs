@@ -196,8 +196,19 @@ pub fn display_property_value(
     display_value(value, context)
 }
 
+/// เป้าหมายที่เป็นรูปใน vault (ไม่ใช่ URL หรือ path ของเครื่อง) จาก `targets` ตามลำดับ
+/// ใช้กับค่าใน `file.embeds` / `file.outlinks` หรือลิงก์ที่อ่านจากเนื้อหาโน้ต
+pub(crate) fn image_targets<'a>(targets: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    targets
+        .into_iter()
+        .map(link_target)
+        .filter(|target| target.is_image && !is_host_like(&target.href))
+        .map(|target| target.href)
+        .collect()
+}
+
 /// แยกค่า automatic link ด้วย "," (เว้นวรรคหรือไม่ก็ได้) โดยไม่ตัดชื่อที่ไม่มี "/" หรือนามสกุล
-fn split_link_list(value: &str) -> Vec<String> {
+pub(crate) fn split_link_list(value: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut current = String::new();
     for part in value.split(',') {

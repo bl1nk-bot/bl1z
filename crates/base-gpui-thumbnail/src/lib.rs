@@ -805,15 +805,36 @@ mod tests {
         );
     }
 
-    // รูปใน property ต้องถูกวาดเป็นรูป ไม่ใช่ข้อความ path: รูปสีแดงล้วนต้องมีพิกเซลแดงในภาพ
-    #[cfg(feature = "gpui-render")]
-    #[test]
-    fn gpui_render_draws_property_images() {
+    /// vault ชั่วคราวที่มีรูปแดงล้วน `red.png` และโน้ต `book.md` ที่ cover เป็นรูปนั้น
+    fn red_vault() -> PathBuf {
         let root = unique_temp_dir();
         fs::create_dir_all(&root).unwrap();
         image::RgbaImage::from_pixel(32, 32, image::Rgba([255, 0, 0, 255]))
             .save(root.join("red.png"))
             .unwrap();
+        fs::write(root.join("book.md"), "---\ncover: \"[[red.png]]\"\n---\n").unwrap();
+        root
+    }
+
+    /// จำนวนจุดสีแดงของภาพย่อ (`None` = host ไม่มี renderer) แล้วลบ vault ทิ้ง
+    fn red_pixels(plan: &RenderPlan, root: PathBuf) -> Option<usize> {
+        let rendered = render_or_skip(plan);
+        // ลบโฟลเดอร์ก่อนตรวจผล: ทั้งกรณีข้าม (host ไม่มี renderer) และกรณี assert ล้ม
+        fs::remove_dir_all(root).unwrap();
+        let image = rendered?;
+        Some(
+            image
+                .pixels()
+                .filter(|p| p.0[0] > 200 && p.0[1] < 60 && p.0[2] < 60)
+                .count(),
+        )
+    }
+
+    // ตารางไม่วาดรูปในช่อง: ช่องที่อ้างรูปสีแดงล้วนแสดงชื่อไฟล์เป็นข้อความ ภาพย่อจึงไม่มีจุดแดงเลย
+    #[cfg(feature = "gpui-render")]
+    #[test]
+    fn gpui_render_shows_image_cells_as_text() {
+        let root = red_vault();
         let mut plan = probe_plan("Cover");
         plan.columns = vec![RenderColumn {
             key: "cover".into(),
@@ -821,17 +842,29 @@ mod tests {
         }];
         plan.rows[0].cells = BTreeMap::from([("cover".to_owned(), "[[red.png]]".to_owned())]);
         plan.asset_root = root.clone();
-        let rendered = render_or_skip(&plan);
-        // ลบโฟลเดอร์ก่อนตรวจผล: ทั้งกรณีข้าม (host ไม่มี renderer) และกรณี assert ล้ม
-        fs::remove_dir_all(root).unwrap();
-        let Some(image) = rendered else {
-            return;
+        if let Some(red) = red_pixels(&plan, root) {
+            assert_eq!(red, 0, "image drawn in a table cell");
+        }
+    }
+
+    // วิว cards ที่ cover ลิงก์ไปโน้ต book (ตารางอื่น) ซึ่ง cover เป็นรูปแดง: การ์ดวาดรูปของโน้ตนั้น
+    // ภาพย่อจึงมีจุดแดง (รูปแสดงที่การ์ด ไม่ใช่ที่ตาราง)
+    #[cfg(feature = "gpui-render")]
+    #[test]
+    fn gpui_render_draws_linked_card_images() {
+        let root = red_vault();
+        let mut plan = probe_plan("Books");
+        plan.rows[0].cells = BTreeMap::from([
+            ("title".to_owned(), "Dune".to_owned()),
+            ("cover".to_owned(), "[[book]]".to_owned()),
+        ]);
+        plan.asset_root = root.clone();
+        plan.layout = PlanLayout::Cards {
+            image: Some("cover".into()),
         };
-        let red = image
-            .pixels()
-            .filter(|p| p.0[0] > 200 && p.0[1] < 60 && p.0[2] < 60)
-            .count();
-        assert!(red > 50, "expected red image pixels, got {red}");
+        if let Some(red) = red_pixels(&plan, root) {
+            assert!(red > 50, "expected red card image pixels, got {red}");
+        }
     }
 
     fn unique_temp_dir() -> PathBuf {
