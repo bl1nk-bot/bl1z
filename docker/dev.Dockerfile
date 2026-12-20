@@ -10,8 +10,9 @@
 #   docker/run.sh                     # เข้า shell (/work = repo ของคุณ)
 #   docker/run.sh cargo test -p mylist-core
 #   docker/run.sh cargo check -p mylist --features desktop
-# digest = sha256 ของ image (tag เลื่อนได้ แต่ digest ไม่เลื่อน) — อัปเดตผ่าน Renovate
-FROM rust:1-bookworm@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d
+# ใช้ tag ปกติ (ได้ security patch ของ base อัตโนมัติ)
+# ถ้าต้องการตรึงเป๊ะ: เติม @sha256:<digest> จาก `docker buildx imagetools inspect rust:1-bookworm`
+FROM rust:1-bookworm
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential pkg-config clang cmake git less vim-tiny \

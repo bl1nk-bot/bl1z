@@ -8,7 +8,7 @@
 # ย้าย:   docker load -i dist/mylist-<version>-linux-amd64.tar
 # รัน:    docker run --rm -it mylist:<version>
 # ถ่ายภาพแบบไม่มีจอ: docker run --rm -v "$PWD/out:/out" mylist:<version> --headless-shot /out/shot.png
-ARG RUST_IMAGE=rust:1-bookworm@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d
+ARG RUST_IMAGE=rust:1-bookworm
 FROM ${RUST_IMAGE} AS build
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -30,7 +30,7 @@ COPY crates ./crates
 RUN cargo build --release --locked -p mylist --features desktop \
     && strip target/release/mylist
 
-FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS runtime
+FROM debian:bookworm-slim AS runtime
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     # ไลบรารีที่ GPUI ต้องใช้ตอนรัน

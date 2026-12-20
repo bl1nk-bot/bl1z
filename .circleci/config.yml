@@ -52,19 +52,27 @@ jobs:
           command: cargo llvm-cov --workspace --all-features --lcov --output-path lcov.info
 
       - run:
-          name: อัป coverage ขึ้น Codecov (ข้ามถ้าไม่มี token)
+          name: Codecov (ไม่บังคับ — ไม่ทำให้ job ล้ม)
           command: |
-            # ไม่มี job เพิ่ม = ไม่มีนาที CI เพิ่ม: อัปจาก job ที่สร้าง lcov อยู่แล้ว
+            # ไม่มี job เพิ่ม = ไม่มีนาที CI เพิ่ม (อัปจาก job ที่สร้าง lcov อยู่แล้ว)
+            # ห้ามให้ step นี้ทำให้ build แดง: set +e ทั้งบล็อก
+            set +eo pipefail
             if [ -z "${CODECOV_TOKEN:-}" ]; then
-              echo "ไม่มี CODECOV_TOKEN — เก็บ lcov เป็น artifact แทน (public repo อาจอัปแบบ tokenless ได้)"
+              echo "ไม่มี CODECOV_TOKEN → ข้าม upload (lcov ถูกเก็บเป็น artifact แล้ว)"
+              exit 0
             fi
-            curl -Os https://uploader.codecov.io/latest/linux/codecov
+            # CLI ใหม่ (uploader.codecov.io เก่าเลิกใช้แล้ว → เดิม curl 404 ทำให้ job ล้ม)
+            if ! curl -fsSL -o codecov https://cli.codecov.io/latest/linux/codecov; then
+              echo "โหลด Codecov CLI ไม่ได้ → ข้าม (ไม่ทำให้ job ล้ม)"
+              exit 0
+            fi
             chmod +x codecov
-            if [ -n "${CODECOV_TOKEN:-}" ]; then
-              ./codecov -f lcov.info -t "$CODECOV_TOKEN" || echo "อัป Codecov ไม่สำเร็จ (ไม่ทำให้ job ล้ม)"
+            if ./codecov upload-process -f lcov.info -F unittests -t "$CODECOV_TOKEN" --verbose; then
+              echo "อัป coverage สำเร็จ"
             else
-              ./codecov -f lcov.info || echo "อัป Codecov แบบ tokenless ไม่สำเร็จ (ไม่ทำให้ job ล้ม)"
+              echo "อัป Codecov ไม่สำเร็จ — ดูสาเหตุด้านบน (token/repo ยังไม่เปิดใน codecov.io/slug) แล้วข้าม"
             fi
+            exit 0
 
       - store_artifacts:
           path: lcov.info
