@@ -1,5 +1,7 @@
 [workspace]
-resolver = "2"
+# resolver 1: รวม feature ของ crate ที่ใช้ตอนบิ้ว (proc-macro, build.rs) กับตอนรันเป็นชุดเดียว
+# ร่วมกับ profile.dev.build-override ด้านล่าง ทำให้ crate เวอร์ชันเดียวกันไม่ถูกคอมไพล์สองรอบ
+resolver = "1"
 members = [
     "apps/mylist",
     "crates/a2ui-gpui",
@@ -18,12 +20,22 @@ members = [
 split-debuginfo = "unpacked"
 debug = "limited"
 
+# proc-macro และ build.rs ใช้ build-override ต้องตั้ง debug เหมือน dev
+# ไม่งั้น crate เดียวกันถูกคอมไพล์แยกฝั่งบิ้วกับฝั่งรัน
+[profile.dev.build-override]
+debug = "limited"
+
 [profile.release]
 opt-level = 3
 lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# release และ bench (สืบจาก release): proc-macro/build.rs ต้อง opt-level เท่ากัน
+# crate ที่ใช้ทั้งสองฝั่งจึงคอมไพล์ครั้งเดียว
+[profile.release.build-override]
+opt-level = 3
 
 [profile.bench]
 opt-level = 3

@@ -13,7 +13,8 @@ use std::io::{BufRead, IsTerminal};
 mod plugins_cmd;
 mod table;
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+// เวอร์ชันพร้อม commit ที่บิ้ว (มาจาก build.rs)
+const VERSION: &str = env!("BL1Z_VERSION");
 
 const MAIN_HELP: &str = concat!(
     "bl1z ",
