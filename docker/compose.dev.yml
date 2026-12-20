@@ -1,13 +1,28 @@
+# dev container สำหรับ build/check แอป GPUI บน Linux
+#
+# ใช้จากราก repo (โฟลเดอร์ที่มี Cargo.toml ของ workspace):
+#   docker compose -f docker/compose.dev.yml build
+#   docker compose -f docker/compose.dev.yml run --rm dev
+#   docker compose -f docker/compose.dev.yml run --rm dev cargo test -p mylist-core
+#
+# หมายเหตุ: ไฟล์นี้อยู่ใน docker/ → path สัมพัทธ์ (`..`) จึงหมายถึงราก repo
+# ถ้าย้ายไฟล์นี้ที่อื่น ต้องแก้ context/volumes ตาม
 services:
   dev:
     build:
       context: ..
       dockerfile: docker/dev.Dockerfile
     working_dir: /work
+    # โค้ดสดจากเครื่อง: แก้ไฟล์แล้วรันซ้ำได้ทันที (ทับสำเนาที่ COPY ไว้ใน image)
     volumes:
       - ..:/work
+      # cache ของ cargo: ไม่ต้องโหลด dependency ใหม่ทุกครั้ง
       - cargo-registry:/usr/local/cargo/registry
-    command: ["cargo", "check", "-p", "mylist", "--features", "desktop"]
+    init: true
+    environment:
+      CARGO_TERM_COLOR: always
+    # --locked: Cargo.lock ต้องตรงกับ manifest (กัน dependency ลื่นไถล)
+    command: ["cargo", "check", "--locked", "-p", "mylist", "--features", "desktop"]
 
 volumes:
   cargo-registry:
