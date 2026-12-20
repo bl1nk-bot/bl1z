@@ -278,7 +278,7 @@ fn local_markdown_note_wins_over_root_md_note() {
 }
 
 // โน้ตเดียวกันที่ถูกลิงก์มาด้วยหลายชื่อ (symlink ใน vault ชี้โน้ตเดียว) ถูกอ่านครั้งเดียวต่อการโหลด:
-// หลังอ่านทางชื่อแรกแล้วลบโน้ตจริง ชื่อที่สองยังได้รูปเดิม เพราะไม่อ่านโน้ตซ้ำ
+// หลังอ่านทางชื่อแรกแล้วเขียนทับโน้ตจริงด้วยรูปอื่น ชื่อที่สองยังได้รูปเดิม เพราะไม่อ่านโน้ตซ้ำ
 #[cfg(unix)]
 #[test]
 fn one_linked_note_under_many_names_is_read_once() {
@@ -294,4 +294,41 @@ fn one_linked_note_under_many_names_is_read_once() {
     vault.write("book.md", "---\ncover: \"[[cover.png]]\"\n---\n");
     let (second, _) = shown(card_cover(&assets, &b.cells, Some("cover")));
     assert_eq!(second, first);
+}
+
+// โน้ตเดียวที่ถูกลิงก์จากสองชื่อในคนละโฟลเดอร์ (symlink): ผลที่จำไว้ต้องเหมือนหาใหม่ทุกครั้ง
+// การ์ดที่ลิงก์ชื่อที่สองแสดงชื่อนั้นใต้รูป และรูปที่โน้ตลิงก์แบบ path สัมพัทธ์หาจากโฟลเดอร์ของชื่อนั้น
+// ไม่ใช่ใช้ชื่อและโฟลเดอร์ของชื่อแรกที่ถูกหาก่อน
+#[cfg(unix)]
+#[test]
+fn second_name_of_a_linked_note_keeps_its_own_name_and_folder() {
+    let vault = Fixture::new();
+    vault.write("book/book.md", "---\ncover: \"[[img/x.png]]\"\n---\n");
+    for folder in ["book", "other"] {
+        let path = vault.root().join(folder).join("img/x.png");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        image::RgbaImage::new(2, 2).save(path).unwrap();
+    }
+    std::os::unix::fs::symlink(
+        vault.root().join("book/book.md"),
+        vault.root().join("other/alias.md"),
+    )
+    .unwrap();
+    vault.write("a.md", "---\ncover: \"[[book/book]]\"\n---\n");
+    vault.write("b.md", "---\ncover: \"[[other/alias]]\"\n---\n");
+    let (a, b) = (vault.row("a.md"), vault.row("b.md"));
+    let shared = AssetIndex::new(vault.root());
+    shown(card_cover(&shared, &a.cells, Some("cover")));
+    let after_first = shown(card_cover(&shared, &b.cells, Some("cover")));
+    let fresh = shown(cover_of(&vault.root(), &b));
+    assert_eq!(after_first, fresh);
+    assert_eq!(
+        fresh,
+        (
+            vault.root().join("other/img/x.png"),
+            CardImageOrigin::Linked {
+                note: "alias".into()
+            }
+        )
+    );
 }

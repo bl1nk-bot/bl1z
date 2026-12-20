@@ -150,8 +150,11 @@ pub struct AssetIndex {
     root: PathBuf,
     names: OnceLock<HashMap<OsString, PathBuf>>,
     resolved: Mutex<HashMap<String, Result<VaultImage, AssetError>>>,
-    /// รูปของโน้ตที่การ์ดลิงก์ไป ตาม (path ของโน้ต, ชื่อ property cover) อ่านโน้ตครั้งเดียวต่อการโหลด
+    /// รูปของโน้ตที่การ์ดลิงก์ไป ตาม (path ของโน้ตที่หาเจอ, ชื่อ property cover)
     linked: Mutex<HashMap<(PathBuf, String), Option<crate::card::CardImage>>>,
+    /// cover กับลิงก์ที่อ่านจากโน้ต ตาม (path จริงของโน้ต, ชื่อ property cover):
+    /// โน้ตเดียวที่ถูกลิงก์หลายชื่อ (symlink) ถูกอ่านครั้งเดียวต่อการโหลด
+    note_links: Mutex<HashMap<(PathBuf, String), Option<crate::card::NoteLinks>>>,
     /// ผลตรวจเนื้อไฟล์ตาม path จริง: ไฟล์เดียวที่ถูกอ้างหลายชื่อ (symlink) ถูกอ่านครั้งเดียว
     checked: Mutex<HashMap<PathBuf, Result<FileVersion, AssetError>>>,
 }
@@ -179,6 +182,7 @@ impl AssetIndex {
             names: OnceLock::new(),
             resolved: Mutex::new(HashMap::new()),
             linked: Mutex::new(HashMap::new()),
+            note_links: Mutex::new(HashMap::new()),
             checked: Mutex::new(HashMap::new()),
         }
     }
@@ -301,35 +305,49 @@ impl AssetIndex {
     }
 
     /// รูปของโน้ต `note` (property cover ชื่อ `key`) จากผลที่เก็บไว้
-    /// ถ้ายังไม่เคยหา ใช้ `find` หาแล้วเก็บผล (รวมผลที่ไม่มีรูป) ให้แถวอื่นที่ลิงก์โน้ตเดียวกันใช้ต่อ
+    ///
+    /// ถ้ายังไม่เคยหาทาง path นี้: เอา cover กับลิงก์ของโน้ตจากที่จำไว้ตาม path จริง
+    /// (อ่านด้วย `read` เมื่อยังไม่เคยอ่าน) แล้วสร้างรูปด้วย `build` จาก path ที่หาเจอนี้เอง
+    /// ชื่อโน้ตใต้รูปและโฟลเดอร์ที่ใช้หาลิงก์สัมพัทธ์จึงเป็นของชื่อที่การ์ดลิงก์ ไม่ใช่ของชื่อแรกที่ถูกหาก่อน
+    /// ผล (รวมผลที่ไม่มีรูป) ถูกเก็บให้แถวอื่นที่ลิงก์ชื่อเดียวกันใช้ต่อ
     pub(crate) fn linked_image(
         &self,
         note: &Path,
         key: &str,
-        find: impl FnOnce() -> Option<crate::card::CardImage>,
+        read: impl FnOnce() -> Option<crate::card::NoteLinks>,
+        build: impl FnOnce(&crate::card::NoteLinks) -> Option<crate::card::CardImage>,
     ) -> Option<crate::card::CardImage> {
-        let lock = || {
+        let linked = || {
             self.linked
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
         };
-        // จำผลทั้งตาม path ที่หาเจอและตาม path จริง: โน้ตเดียวที่ถูกลิงก์หลายชื่อ (symlink)
-        // ใช้ผลเดียวกัน และโน้ตที่ถูกลบหลังอ่านแล้วยังได้ผลเดิมตาม path ที่หาเจอ
+        let note_links = || {
+            self.note_links
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+        };
+        // ทาง path ที่หาเจอ: โน้ตที่ถูกลบหลังอ่านแล้วยังได้ผลเดิม
         let by_path = (note.to_path_buf(), key.to_owned());
-        if let Some(found) = lock().get(&by_path) {
+        if let Some(found) = linked().get(&by_path) {
             return found.clone();
         }
         let by_real = fs::canonicalize(note)
             .ok()
             .map(|real| (real, key.to_owned()));
-        let known = by_real.as_ref().and_then(|real| lock().get(real).cloned());
-        // หาโดยไม่ถือ lock: การหาอ่านไฟล์และเรียก resolve_image ที่ใช้ lock อีกตัว
-        let found = known.unwrap_or_else(find);
-        let mut linked = lock();
-        linked.insert(by_path, found.clone());
-        if let Some(real) = by_real {
-            linked.insert(real, found.clone());
-        }
+        let known = by_real
+            .as_ref()
+            .and_then(|real| note_links().get(real).cloned());
+        // อ่านและหารูปโดยไม่ถือ lock: การหาเรียก resolve_image ที่ใช้ lock อีกตัว
+        let links = known.unwrap_or_else(|| {
+            let links = read();
+            if let Some(real) = by_real {
+                note_links().insert(real, links.clone());
+            }
+            links
+        });
+        let found = links.as_ref().and_then(build);
+        linked().insert(by_path, found.clone());
         found
     }
 

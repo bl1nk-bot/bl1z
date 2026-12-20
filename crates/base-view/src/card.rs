@@ -162,7 +162,12 @@ pub fn card_cover(
         };
         if let Some(found) = linked.iter().find_map(|href| {
             let note = locate_note(assets, folder, href)?;
-            assets.linked_image(&note, key, || linked_note_image(assets, &note, key))
+            assets.linked_image(
+                &note,
+                key,
+                || read_note_links(assets, &note, key),
+                |links| linked_note_image(assets, &note, key, links),
+            )
         }) {
             return Some(CardCover::Image(found));
         }
@@ -228,8 +233,15 @@ fn near_note(folder: &str, href: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-/// รูปของโน้ต `note`: cover (property `key`) ของโน้ตนั้น หรือรูปแรกในเนื้อหา ไม่ตามลิงก์ต่อ
-fn linked_note_image(assets: &AssetIndex, note: &Path, key: &str) -> Option<CardImage> {
+/// cover (ค่า property `key`) กับลิงก์ในเนื้อหาของโน้ตที่การ์ดลิงก์ไป ตามที่อ่านจากไฟล์
+#[derive(Debug, Clone)]
+pub(crate) struct NoteLinks {
+    cover: Option<String>,
+    links: Vec<String>,
+}
+
+/// อ่าน cover และลิงก์ของโน้ต `note` (ไม่เกิน [`MAX_LINKED_NOTE_BYTES`]) ไม่ได้ = `None`
+fn read_note_links(assets: &AssetIndex, note: &Path, key: &str) -> Option<NoteLinks> {
     let file = open_inside(assets.root(), note).ok()?;
     let mut text = String::new();
     file.take(MAX_LINKED_NOTE_BYTES + 1)
@@ -238,6 +250,18 @@ fn linked_note_image(assets: &AssetIndex, note: &Path, key: &str) -> Option<Card
     if text.len() as u64 > MAX_LINKED_NOTE_BYTES {
         return None;
     }
+    let (cover, links) = crate::dataset::note_property_and_links(&text, key);
+    Some(NoteLinks { cover, links })
+}
+
+/// รูปของโน้ต `note` จาก cover (property `key`) หรือรูปแรกในเนื้อหา ไม่ตามลิงก์ต่อ
+/// ชื่อใต้รูปและโฟลเดอร์ที่ใช้หาลิงก์สัมพัทธ์มาจาก `note` ซึ่งเป็น path ที่การ์ดลิงก์
+fn linked_note_image(
+    assets: &AssetIndex,
+    note: &Path,
+    key: &str,
+    note_links: &NoteLinks,
+) -> Option<CardImage> {
     // ลิงก์ในโน้ตนั้นสัมพัทธ์กับโฟลเดอร์ของโน้ตนั้น ไม่ใช่ของการ์ด
     let folder = note
         .strip_prefix(assets.root())
@@ -245,14 +269,13 @@ fn linked_note_image(assets: &AssetIndex, note: &Path, key: &str) -> Option<Card
         .and_then(Path::parent)
         .map(|folder| folder.to_string_lossy().replace('\\', "/"))
         .unwrap_or_default();
-    let (cover, links) = crate::dataset::note_property_and_links(&text, key);
-    let cover_image = cover.and_then(|value| {
-        match display_property_value(key, &value, DisplayContext::preview()) {
+    let cover_image = note_links.cover.as_ref().and_then(|value| {
+        match display_property_value(key, value, DisplayContext::preview()) {
             DisplayValue::Image { source } => resolve_near(assets, &folder, &source).ok(),
             _ => None,
         }
     });
-    let links: Vec<&str> = links.iter().map(String::as_str).collect();
+    let links: Vec<&str> = note_links.links.iter().map(String::as_str).collect();
     let image = cover_image.or_else(|| first_image(assets, &folder, &links))?;
     let name = note.file_stem()?.to_string_lossy().into_owned();
     Some(CardImage {
