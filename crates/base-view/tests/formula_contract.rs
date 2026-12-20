@@ -117,6 +117,57 @@ fn cycle_error_lists_only_formulas_on_the_cycle() {
     );
 }
 
+// สูตรกลาง m ที่ถูกวง a↔b ใช้และไปใช้วง c↔d ไม่ได้อยู่บนวง ส่วนสูตรที่อ้างตัวเอง (s) อยู่บนวง:
+// error บอก a, b, c, d, s เท่านั้น
+#[test]
+fn cycle_error_skips_a_formula_between_two_cycles() {
+    let mut table = table();
+    let cycle = formula::apply(
+        &mut table,
+        &formulas(&[
+            ("a", "formula.b + formula.m"),
+            ("b", "formula.a"),
+            ("m", "formula.c"),
+            ("c", "formula.d"),
+            ("d", "formula.c"),
+            ("s", "formula.s + 1"),
+        ]),
+        &[],
+        &budget(),
+    );
+    let on_cycle = ["a", "b", "c", "d", "s"].map(String::from).to_vec();
+    assert_eq!(cycle, Err(FormulaError::Cycle(on_cycle)));
+}
+
+// วงสูตรยาว 4,000 ตัว (f0 ใช้ f1 ... f3999 ใช้ f0) ต้องรายงานครบทุกตัวภายใน 1 วินาที
+// เพราะการหาสูตรบนวงต้องเป็นงานเชิงเส้นตามจำนวนสูตร ไม่ใช่ไล่ตรวจทีละสูตร
+#[test]
+fn long_formula_cycle_is_reported_in_linear_time() {
+    const COUNT: usize = 4_000;
+    let names: Vec<String> = (0..COUNT).map(|i| format!("f{i}")).collect();
+    let pairs: Vec<(String, String)> = (0..COUNT)
+        .map(|i| {
+            (
+                names[i].clone(),
+                format!("formula.f{} + 1", (i + 1) % COUNT),
+            )
+        })
+        .collect();
+    let pairs: Vec<(&str, &str)> = pairs
+        .iter()
+        .map(|(n, e)| (n.as_str(), e.as_str()))
+        .collect();
+    let mut table = table();
+    let started = std::time::Instant::now();
+    let result = formula::apply(&mut table, &formulas(&pairs), &[], &budget());
+    let elapsed = started.elapsed();
+    match result {
+        Err(FormulaError::Cycle(names)) => assert_eq!(names.len(), COUNT),
+        other => panic!("{other:?}"),
+    }
+    assert!(elapsed < std::time::Duration::from_secs(1), "{elapsed:?}");
+}
+
 // สูตรที่อ้างสูตร list ได้ค่าเป็น list จริง: ["ab"].contains("a") = false (ไม่ใช่ข้อความย่อย)
 #[test]
 fn dependent_formulas_see_typed_values() {
