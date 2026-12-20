@@ -1,20 +1,69 @@
 version: 2.1
 
-# ⚠️ นโยบายค่า CI ของ repo นี้ (ดู docs/CI.md)
-#   CircleCI = งานที่ต้องใช้ "เครื่อง Windows จริง" เท่านั้น (นาทีฟรีของเขา + image Windows)
-#   Buildkite = gate หนักฝั่ง Linux (agent ของเราเอง = ไม่กินนาทีใคร)
-#   GitHub Actions = CodeQL / dependency-review / release API เท่านั้น
+# ⚠️ ใช้ทั้ง 3 แพลตฟอร์ม (ตั้งใจ) — แบ่งงานให้ตรงจุดแข็ง ไม่ให้ซ้ำ (ดู docs/CI.md)
+#   Buildkite    = gate หนักฝั่ง Linux (agent ของเรา → ไม่กินนาทีใคร)
+#   CircleCI     = (1) Windows exe ตอน tag  (2) รายสัปดาห์: full test + coverage
+#                  — ใช้นาทีฟรีของเขาแทนนาที GitHub ที่มีเพดาน
+#   GitHub Actions = CodeQL / dependency-review / publish crate / Linux image
 #
-# ที่นี่จึงมีงานเดียว: build `mylist.exe` แล้วแนบเข้า Release เดียวกับฝั่ง Linux
-# ไม่รันซ้ำงานที่ Buildkite ทำ (fmt/check/clippy/test) — นั่นคือ "CI ซ้ำหน้าที่" ที่ต้องเลี่ยง
-#
-# ต้องตั้ง env ใน CircleCI project settings:
+# ต้องตั้งใน CircleCI project settings:
 #   GH_TOKEN = fine-grained PAT (contents: write) สำหรับแนบไฟล์เข้า Release
 
 orbs:
   win: circleci/windows@5.0
 
 jobs:
+  # รายสัปดาห์: full workspace test + coverage (ใช้โควตาฟรี CircleCI ไม่แตะนาที GitHub)
+  linux-coverage:
+    docker:
+      # official image (ไม่ต้อง sudo, มี rustup/cargo มาให้)
+      - image: rust:1-bookworm
+    resource_class: medium
+    steps:
+      - checkout
+
+      - run:
+          name: ติดตั้ง system lib ของ GPUI
+          command: |
+            apt-get update
+            apt-get install -y --no-install-recommends \
+              pkg-config clang cmake libfontconfig1-dev libfreetype6-dev \
+              libxkbcommon-dev libxkbcommon-x11-dev libx11-dev libxcb1-dev \
+              libxcb-randr0-dev libxcb-xfixes0-dev libxcb-shape0-dev libxcb-xkb-dev \
+              libxcb-render0-dev libxcb-shm0-dev libxcb-sync-dev \
+              libwayland-dev libgl1-mesa-dev libegl1-mesa-dev libvulkan-dev \
+              libasound2-dev libssl-dev
+
+      - restore_cache:
+          keys:
+            - cargo-linux-{{ checksum "Cargo.lock" }}
+            - cargo-linux-
+
+      - run:
+          name: เตรียม cargo-llvm-cov (cache ไว้ในเครื่อง runner)
+          command: |
+            rustup component add llvm-tools-preview
+            command -v cargo-llvm-cov >/dev/null || cargo install cargo-llvm-cov --locked
+
+      - run:
+          name: Full workspace test
+          command: cargo test --workspace --all-features
+
+      - run:
+          name: Coverage (lcov)
+          command: cargo llvm-cov --workspace --all-features --lcov --output-path lcov.info
+
+      - store_artifacts:
+          path: lcov.info
+          destination: coverage
+
+      - save_cache:
+          key: cargo-linux-{{ checksum "Cargo.lock" }}
+          paths:
+            - ~/.cargo/registry
+            - ~/.cargo/git
+            - target
+
   windows-exe:
     executor:
       name: win/default
@@ -93,3 +142,15 @@ workflows:
               only: /^app-v.*/
             branches:
               ignore: /.*/
+
+  # รายสัปดาห์ (ไม่ใช่ทุก push): ใช้โควตาฟรีของ CircleCI ให้คุ้ม
+  # ตรวจ full workspace + coverage — สองอย่างที่ Buildkite/GitHub ยังไม่ได้ทำ
+  weekly-coverage:
+    triggers:
+      - schedule:
+          cron: "0 4 * * 1"   # จันทร์ 04:00 UTC
+          filters:
+            branches:
+              only: [main]
+    jobs:
+      - linux-coverage

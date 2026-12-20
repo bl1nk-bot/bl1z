@@ -1,60 +1,67 @@
-# นโยบาย CI — ประหยัดนาทีและไม่ทำงานซ้ำ
+# CI: ใช้ทั้ง 3 แพลตฟอร์มให้คุ้ม โดยไม่ทำงานซ้ำ
 
-เป้าหมาย: โปรเจ็คยังไม่มีรายได้ → **นาที CI ต้องไม่โตตามจำนวน commit**
-หลักคิด: งานหนักทำที่เครื่องเรา (หรือ agent เรา) · CI เป็น "ด่านสุดท้าย" ไม่ใช่ที่ทำงาน
+หลักคิด: **ทุกเจ้ามีโควตาฟรี → ใช้ให้เต็ม แต่หนึ่งงานต้องมีเจ้าภาพเดียว**
+งานหนักทำที่เครื่อง/agent ของเราเอง · CI เป็นด่านสุดท้าย ไม่ใช่ที่ทำงาน
 
-## ใครทำอะไร (แบ่งตามจุดแข็ง)
+## ใครเป็นเจ้าภาพอะไร
 
-| งาน | ที่รัน | ทำไมที่นั่น |
-|---|---|---|
-| fmt / check / test / clippy / GPUI render probe | **Buildkite** (`scripts/verify.sh`) | agent เป็นเครื่องเราเอง → ไม่กินนาทีใคร; งานนี้กิน CPU มากที่สุด |
-| Linux app image + headless screenshot proof | **GitHub Actions** `app-release` (tag/dispatch) | ต้องมี docker + แนบไฟล์เข้า Release ด้วย token ของ GitHub |
-| `mylist.exe` (Windows) | **CircleCI** `windows-exe` (tag เท่านั้น) | เครื่อง Windows จริง + ใช้นาทีฟรีของ CircleCI แทนนาที GitHub |
-| CodeQL | **GitHub Actions** (PR + รายสัปดาห์) | เป็นเจ้าของ engine/ผลสแกน (security-events API) |
-| dependency-review | **GitHub Actions** (PR) | ต้องใช้ dependency graph ของ GitHub |
-| publish crate `bl1z` + สร้าง Release | **GitHub Actions** (เมื่อ version เปลี่ยน) | ต้องใช้ `CRATES_IO_TOKEN` + Release API |
-| ภาพโปรโมต/เดโม | **เครื่องเรา** (`tools/demo/shots.*`) | งานครั้งคราว ไม่ต้องมี CI เลย |
+| งาน | เจ้าภาพ | รันเมื่อ | เหตุผลที่เลือกเจ้านี้ |
+|---|---|---|---|
+| fmt / check / clippy / render probe | **Buildkite** (`scripts/verify.sh`) | ทุก PR/push | agent เป็นเครื่องเรา → ไม่กินโควตาใคร |
+| Full workspace test (`--all-features`) | **CircleCI** `linux-coverage` | สัปดาห์ละครั้ง | ใช้โควตาฟรี CircleCI ตรวจของที่ต้องมี system lib/GPU stack |
+| Coverage (lcov) | **CircleCI** `linux-coverage` | สัปดาห์ละครั้ง | ยังไม่มีที่อื่นทำ + เก็บ artifact ฟรี |
+| Windows `mylist.exe` | **CircleCI** `windows-exe` | tag `app-v*` | เครื่อง Windows จริง + นาทีฟรีของเขา (ถูกกว่านาที GitHub) |
+| Linux app image + headless screenshot | **GitHub** `app-release` | tag `app-v*` / dispatch | ต้องมี docker + แนบ asset ด้วย token ของ GitHub |
+| CodeQL (rust/python/actions) | **GitHub** `codeql` | PR + จันทร์ 1 ครั้ง | ต้องใช้ security-events API ของ GitHub |
+| dependency-review | **GitHub** `dependency-review` | PR | ต้องใช้ dependency graph ของ GitHub |
+| publish crate `bl1z` + สร้าง Release | **GitHub** `release` | `crates/bl1z/Cargo.toml` เปลี่ยน / dispatch | ต้องใช้ `CRATES_IO_TOKEN` + Release API |
+| ภาพโปรโมต/เดโม | **เครื่องเรา** `tools/demo/shots.*` | ครั้งคราว | ไม่ต้องมี CI เลย |
 
-**ไม่มีงานไหนถูกทำสองที่** — ถ้าจะเพิ่ม job ใหม่ ให้ถามก่อนว่า "มีเจ้าอื่นทำอยู่แล้วหรือเปล่า"
+กฎกันงานซ้ำ: **ห้ามมี workflow ที่สองรัน fmt/check/clippy/test ของ workspace เดียวกัน**
+ถ้าจะเพิ่ม job ใหม่ ให้ตอบก่อนว่า "มีเจ้าอื่นทำอยู่หรือเปล่า" — ตารางนี้คือคำตอบ
 
-## กฎที่บังคับใช้ในไฟล์จริง
+## กฎที่บังคับในไฟล์จริง
 
-1. **Buildkite = gate เดียวของโค้ด** (`verify.sh`) ไม่มี workflow อื่นรัน fmt/test/clippy ซ้ำ
-2. **ทุก workflow มี `concurrency` + `cancel-in-progress`** → push รัว ๆ ไม่จ่ายซ้ำ
-3. **Release/แท็กเท่านั้นที่ build ของส่งมอบ** — ไม่ build artifact ในทุก push
-4. **`release.yml` ผูกกับ `crates/bl1z/Cargo.toml`** → publish เฉพาะเมื่อ version เปลี่ยน (เดิมรันทุก push main)
-5. **CodeQL ไม่รันตอน push ไป main** → PR + รายสัปดาห์พอ (ลด 3 job-รันต่อการ merge)
-6. **ไม่มี cron ถี่** — มีแค่ CodeQL สัปดาห์ละครั้ง
-7. **Cache cargo** ใน workflow ที่เหลือ (registry/target) — เวลาคือเงิน
-8. **CircleCI รันเฉพาะ tag `app-v*`** (`branches: ignore: /.*/`) → push ปกติไม่กินนาที
+1. ทุก workflow มี `concurrency` (Buildkite ใช้ `concurrency_group`) → push รัวไม่จ่ายซ้ำ
+2. `release.yml` ผูก `paths: crates/bl1z/Cargo.toml` → publish เฉพาะเมื่อ version เปลี่ยน
+3. `codeql.yml` ไม่มี trigger `push/main` (โค้ดเข้า main ผ่าน PR ที่สแกนแล้ว + มีรอบสัปดาห์)
+4. CircleCI: Windows ผูก tag เท่านั้น (`branches: ignore: /.*/`), coverage เป็น schedule รายสัปดาห์
+5. ไม่มี cron ถี่กว่า 1 ครั้ง/สัปดาห์
+6. Cache cargo (registry/target) ทุกที่ที่รัน Rust
+7. Build artifact เฉพาะตอน tag — ไม่ build ของส่งมอบทุก commit
 
-## ทำงานในเครื่องก่อนเสมอ (นี่คือที่ประหยัดที่สุด)
+## ทำงานในเครื่องก่อนเสมอ (ถูกที่สุด)
 
 ```bash
-just verify                 # gate เต็ม (fmt/check/test/clippy/render probe)
-./scripts/verify.sh --no-render   # เครื่องไม่มี GPU
-docker/run.sh cargo test -p mylist-core   # ใน container สะอาด
+just verify                        # gate เต็ม (fmt/check/test/clippy/render probe)
+./scripts/verify.sh --no-render    # เครื่องไม่มี GPU
+docker/run.sh cargo test -p mylist-core
 ```
 
-ด่านในเครื่องควร "เขียว" ก่อน push — CI ที่เหลือมีไว้กันหลุดเท่านั้น ไม่ใช่ที่ค้นหาบั๊ก
+ด่านในเครื่องต้องเขียวก่อน push — CI ที่เหลือมีไว้กันหลุดเท่านั้น
 
-## ประมาณการนาทีต่อเดือน (ต่อโปรเจ็ค)
+## ประมาณการต่อเดือน (ต่อ repo)
 
-| ที่ | งาน | ความถี่ | นาที/เดือน (ประมาณ) |
+| ที่ | งาน | ความถี่ | นาที/เดือน |
 |---|---|---|---|
-| GitHub | CodeQL (rust+python+actions) | PR + 1 ครั้ง/สัปดาห์ | 60–120 |
-| GitHub | release crate | เมื่อ version เปลี่ยน | 10–20 |
-| GitHub | app-release Linux image | ต่อ tag | 0–40 |
-| CircleCI | Windows exe | ต่อ tag | 0 (นาทีฟรี) |
-| Buildkite | gate + render probe | ทุก PR/push | 0 (agent เรา) |
+| Buildkite | gate + probe | ทุก PR/push | 0 (agent เรา) |
+| CircleCI | coverage + full test | 1×/สัปดาห์ | ~30–45 (ในโควตาฟรี) |
+| CircleCI | Windows exe | ต่อ tag | ~20–30 (ในโควตาฟรี) |
+| GitHub | CodeQL 3 ภาษา | PR + 1×/สัปดาห์ | ~60–120 |
+| GitHub | release crate | เมื่อ version เปลี่ยน | ~10–20 |
+| GitHub | Linux image | ต่อ tag | ~0–40 |
 
-ตัวเลขนี้จะพังทันทีถ้า: เปิด `repo-assist.lock.yml` (ยิงหลาย event + schedule), เพิ่ม workflow ที่รันทุก push, หรือ build artifact ทุก commit
+ตัวเลขนี้จะพังถ้า: เปิด workflow ที่ trigger หลาย event (`repo-assist.lock.yml`), เพิ่ม job ที่ build ทุก commit, หรือลบ `concurrency`
 
-## งานที่ยังไม่ได้ต่อ (ทำเมื่อจำเป็น)
+## ของฟรีที่ยังไม่ได้ใช้ (เลือกได้ ไม่จำเป็น)
 
-- **coverage** (`cargo llvm-cov`): ยังไม่มี — ถ้าจะเปิด ให้รันบน Buildkite agent (ฟรี) ไม่ใช่ GitHub
-- **Buildkite**: ต้องมี agent ผูกกับ repo; ถ้าไม่มี ใช้ `gh workflow disable` ปิด GH ที่ซ้ำแทน
-- **`repo-assist.lock.yml`**: workflow แบบ agent อัตโนมัติ (trigger หลายแบบ + schedule) — ถ้าไม่ใช้จริงปิดด้วย
-  ```bash
-  gh workflow disable repo-assist.lock.yml
-  ```
+| บริการ | ใช้ทำอะไร | หมายเหตุ |
+|---|---|---|
+| Codecov / Coveralls | coverage เป็น badge/PR comment | ฟรีสำหรับ OSS — `lcov.info` ถูกเก็บเป็น artifact แล้ว อัปต่อได้ทันที |
+| Renovate | อัปเดต dependency อัตโนมัติ | ช่วยลดจำนวน PR ที่ต้องรัน CI |
+| SonarCloud | วิเคราะห์คุณภาพโค้ด | ฟรีสำหรับ public repo |
+| Socket.dev | ตรวจ supply-chain ของ dependency ใหม่ | ฟรีสำหรับ OSS |
+| Cloudflare Pages / Netlify | โฮสต์ docs | ฟรี ไม่กินนาที CI |
+| GitHub Codespaces | 120 core-hours/เดือน | เขียน/รันแทนการ push ไปให้ CI ตรวจ |
+
+กติกา: เพิ่มเจ้าใหม่ได้ **เมื่อมีงานที่ยังไม่มีเจ้าภาพ** และต้องไม่ซ้ำตารางข้างบน
