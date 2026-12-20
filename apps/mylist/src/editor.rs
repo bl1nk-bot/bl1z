@@ -2242,7 +2242,7 @@ impl EditorView {
                     .border_1()
                     .border_color(colors.border)
                     .bg(colors.surface)
-                    .font_family("monospace")
+                    .font_family(self.settings.fonts.mono.clone())
                     .text_size(px(crate::metrics::FONT_CONTENT))
                     .text_color(colors.text)
                     .child(SharedString::from(text.clone()));
@@ -2353,7 +2353,7 @@ impl EditorView {
             }
             if span.code {
                 piece = piece
-                    .font_family("monospace")
+                    .font_family(self.settings.fonts.mono.clone())
                     .px(px(metrics::SPACE_XS))
                     .rounded(px(metrics::RADIUS_SM))
                     .bg(colors.surface);
@@ -2457,6 +2457,16 @@ mod screenshot_tests {
             gpui::HeadlessAppContext::with_platform(text_system, std::sync::Arc::new(()), || {
                 gpui_platform::current_headless_renderer()
             });
+        // ลงทะเบียนฟอนต์ชุดเดียวกับแอปจริง (Geist/Geist Mono/Noto Sans Thai)
+        // ไม่งั้นภาพที่ได้จะไม่เหมือน production — และไทย/emoji จะเป็นกล่อง
+        let shot_settings = Settings {
+            locale: locale.clone(),
+            ..Default::default()
+        };
+        headless.update(|cx| {
+            gpui::component::init(cx);
+            crate::fonts::install(cx, &shot_settings);
+        });
 
         let settings = Settings {
             locale,

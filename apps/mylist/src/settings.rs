@@ -25,6 +25,9 @@ pub struct Settings {
     pub keymap: Vec<KeyBindingSpec>,
     #[serde(default, skip_serializing_if = "is_default_workspace")]
     pub workspace: WorkspaceSettings,
+    /// ฟอนต์ที่แอปใช้ (ค่าตั้ง — ไม่ hardcode ในโค้ดวิดเจ็ต)
+    #[serde(default, skip_serializing_if = "is_default_fonts")]
+    pub fonts: FontSettings,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -32,6 +35,27 @@ pub struct Settings {
 pub struct EditorSettings {
     pub autocomplete: bool,
     pub font_size: f32,
+}
+
+/// บทบาทของฟอนต์ในแอป — ค่าเริ่มต้นคือฟอนต์ที่ฝังมากับไบนารี
+///
+/// `ui` = chrome ทั้งแอป, `editor` = เนื้อหาโน้ต, `mono` = โค้ด/ตารางที่ต้องกว้างเท่ากัน
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FontSettings {
+    pub ui: String,
+    pub editor: String,
+    pub mono: String,
+}
+
+impl Default for FontSettings {
+    fn default() -> Self {
+        Self {
+            ui: "Geist".into(),
+            editor: "Geist".into(),
+            mono: "Geist Mono".into(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -61,6 +85,7 @@ impl Default for Settings {
             editor: EditorSettings::default(),
             keymap: Vec::new(),
             workspace: WorkspaceSettings::default(),
+            fonts: FontSettings::default(),
         }
     }
 }
@@ -102,6 +127,10 @@ fn is_default_editor(value: &EditorSettings) -> bool {
 
 fn is_default_workspace(value: &WorkspaceSettings) -> bool {
     *value == WorkspaceSettings::default()
+}
+
+fn is_default_fonts(value: &FontSettings) -> bool {
+    *value == FontSettings::default()
 }
 
 impl Settings {
