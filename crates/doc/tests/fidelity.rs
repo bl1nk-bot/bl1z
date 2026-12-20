@@ -1,12 +1,11 @@
 //! Round-trip fidelity: markdown ต้นฉบับ → IR → markdown ต้องได้ไฟล์เดิม
 //!
-//! **ผลวัด 2026-12-20: ผ่าน 1/7** — IR ยังใช้เป็นเส้นทาง *เขียนไฟล์* ไม่ได้
-//! ของที่หาย/เพี้ยนตอนผ่าน IR: frontmatter ทั้งบล็อก, wikilink ถูก escape,
-//! embed, แท็ก p ใน callout ถูก escape, ตารางกลายเป็นย่อหน้า, task list แทรกบรรทัดว่าง
+//! **สถานะ 2026-12-20: ผ่าน 7/7** — ครอบคลุม frontmatter, wikilink `[[x]]`,
+//! embed `![[x]]`, callout, ตาราง GFM, task list, inline formatting
 //!
-//! จึงต่อแบบ read-only: เปิดไฟล์ → ข้อความเป็น source of truth → IR เป็นแค่ projection
-//! (preview / สกัด property / import จาก docx-pdf) ห้ามเขียนกลับเป็นข้อความ
-//! จนกว่าเทสที่ #[ignore] ไว้จะเขียว — แก้เสร็จให้ลบ ignore แล้วบังคับใน CI
+//! เทสชุดนี้คือรั้วกันไฟล์ผู้ใช้พัง: ถ้าใครแก้ converter จนรูปแบบเดิมเพี้ยน
+//! เทสจะฟ้องก่อนถึงมือผู้ใช้ (รอบแรกที่วัดได้ 1/7 คือตอนที่ยัง escape
+//! `[ ] | < >`, ทิ้ง frontmatter, ไม่รู้จักตาราง GFM และแตก task list ทีละบรรทัด)
 
 use doc::converter::notion_markdown::NotionMarkdownConverter;
 use doc::{FromPlatform, ToPlatform};
@@ -27,7 +26,6 @@ fn assert_identical(name: &str, src: &str) {
 }
 
 #[test]
-#[ignore = "IR ทิ้ง YAML frontmatter ทั้งบล็อก — ห้ามใช้เป็นเส้นทาง save"]
 fn frontmatter_survives() {
     assert_identical(
         "frontmatter",
@@ -36,19 +34,16 @@ fn frontmatter_survives() {
 }
 
 #[test]
-#[ignore = "wikilink ถูก escape — ห้ามใช้เป็นเส้นทาง save"]
 fn wikilink_survives() {
     assert_identical("wikilink", "ลิงก์ไป [[โน้ตอื่น]] และ [[โน้ตอื่น|ชื่อที่แสดง]]\n");
 }
 
 #[test]
-#[ignore = "embed ถูก escape/แปลงรูปแบบ — ห้ามใช้เป็นเส้นทาง save"]
 fn embed_survives() {
     assert_identical("embed", "![[รูป.png]]\n\n![[โน้ตอื่น#หัวข้อ]]\n");
 }
 
 #[test]
-#[ignore = "แท็ก p ใน callout ถูก escape — ห้ามใช้เป็นเส้นทาง save"]
 fn callout_survives() {
     assert_identical(
         "callout",
@@ -57,13 +52,11 @@ fn callout_survives() {
 }
 
 #[test]
-#[ignore = "ตารางกลายเป็นย่อหน้าที่ escape pipe + แทรกบรรทัดว่าง — ห้ามใช้เป็นเส้นทาง save"]
 fn table_survives() {
     assert_identical("table", "| a | b |\n| --- | --- |\n| 1 | 2 |\n");
 }
 
 #[test]
-#[ignore = "task list แทรกบรรทัดว่างระหว่าง item — ห้ามใช้เป็นเส้นทาง save"]
 fn task_list_survives() {
     assert_identical("task", "- [ ] ยังไม่ทำ\n- [x] ทำแล้ว\n");
 }

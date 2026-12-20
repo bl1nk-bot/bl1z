@@ -32,6 +32,11 @@ pub struct DocumentMetadata {
     /// Custom metadata
     #[serde(default)]
     pub custom: HashMap<String, serde_json::Value>,
+    /// บล็อก frontmatter ดิบของไฟล์ต้นฉบับ (รวม `---` เปิด/ปิด) — คงไว้ให้เขียนกลับได้เป๊ะ
+    ///
+    /// IR ไม่ตีความ YAML: เก็บเป็นข้อความดิบเพื่อไม่ให้ comment/ลำดับ key หาย
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_frontmatter: Option<String>,
 }
 
 /// Property value types for platform-specific properties

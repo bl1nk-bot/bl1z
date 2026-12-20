@@ -21,9 +21,14 @@ impl FromPlatform for NotionMarkdownConverter {
     type Input = String;
 
     fn from_platform(input: Self::Input) -> Result<UniversalDocument, ConverterError> {
-        let blocks = parse_nfm(&input);
+        let (raw_frontmatter, body) = split_frontmatter(&input);
+        let blocks = parse_nfm(body);
+        let metadata = DocumentMetadata {
+            raw_frontmatter: raw_frontmatter.map(str::to_owned),
+            ..DocumentMetadata::default()
+        };
         Ok(UniversalDocument {
-            metadata: DocumentMetadata::default(),
+            metadata,
             blocks,
             styles: StyleSheet::default(),
         })
@@ -36,6 +41,9 @@ impl ToPlatform for NotionMarkdownConverter {
 
     fn from_universal(doc: &UniversalDocument) -> Result<Self::Output, ConverterError> {
         let mut out = String::new();
+        if let Some(raw) = &doc.metadata.raw_frontmatter {
+            out.push_str(raw);
+        }
         for (i, block) in doc.blocks.iter().enumerate() {
             if i > 0 {
                 out.push('\n');
@@ -49,6 +57,38 @@ impl ToPlatform for NotionMarkdownConverter {
 // -----------------------------------------------------------------------------
 // Parser Implementation
 // -----------------------------------------------------------------------------
+
+/// แยกบล็อก frontmatter ดิบ (รวม `---` เปิด/ปิด และบรรทัดว่างที่คั่นถัดไป) ออกจาก body
+fn split_frontmatter(input: &str) -> (Option<&str>, &str) {
+    let (prefix_len, after) = if let Some(rest) = input.strip_prefix("---\n") {
+        (4, rest)
+    } else if let Some(rest) = input.strip_prefix("---\r\n") {
+        (5, rest)
+    } else {
+        return (None, input);
+    };
+    let mut cursor = 0;
+    for line in after.split_inclusive(['\n']) {
+        let clean = line.trim_end_matches(['\r', '\n']);
+        if clean == "---" || clean == "..." {
+            let block_end = prefix_len + cursor + line.len();
+            let tail = &input[block_end..];
+            let extra = if tail.starts_with("\r\n") {
+                2
+            } else if tail.starts_with('\n') {
+                1
+            } else {
+                0
+            };
+            return (
+                Some(&input[..block_end + extra]),
+                &input[block_end + extra..],
+            );
+        }
+        cursor += line.len();
+    }
+    (None, input)
+}
 
 pub fn parse_nfm(input: &str) -> Vec<UniversalBlock> {
     let lines: Vec<&str> = input.lines().collect();
@@ -374,42 +414,61 @@ fn parse_blocks_at_indent(
         }
 
         if line.starts_with("- [ ] ") || line.starts_with("- [x] ") || line.starts_with("- [X] ") {
-            let checked = line.starts_with("- [x] ") || line.starts_with("- [X] ");
-            let rest = &line[6..];
-            let (text, color, _) = parse_block_attributes(rest);
-            let inlines = parse_inline_rich_text(text);
-            *idx += 1;
+            let mut line = line;
+            let mut items: Vec<TaskItem> = Vec::new();
+            loop {
+                let checked = line.starts_with("- [x] ") || line.starts_with("- [X] ");
+                let rest = &line[6..];
+                let (text, color, _) = parse_block_attributes(rest);
+                let inlines = parse_inline_rich_text(text);
+                *idx += 1;
 
-            let mut child_lines = Vec::new();
-            while *idx < lines.len() {
-                let next_line = lines[*idx];
-                let next_indent = get_indent_level(next_line);
-                if next_line.trim().is_empty() {
-                    *idx += 1;
-                    continue;
+                let mut child_lines = Vec::new();
+                while *idx < lines.len() {
+                    let next_line = lines[*idx];
+                    let next_indent = get_indent_level(next_line);
+                    if next_line.trim().is_empty() {
+                        *idx += 1;
+                        continue;
+                    }
+                    if next_indent > indent {
+                        child_lines.push(next_line);
+                        *idx += 1;
+                    } else {
+                        break;
+                    }
                 }
-                if next_indent > indent {
-                    child_lines.push(next_line);
-                    *idx += 1;
-                } else {
-                    break;
-                }
-            }
-            let mut c_idx = 0;
-            let mut children = vec![UniversalBlock::Paragraph {
-                content: inlines,
-                style: color.clone().map(StyleRef::new),
-            }];
-            children.extend(parse_blocks_at_indent(&child_lines, &mut c_idx, indent + 1));
+                let mut c_idx = 0;
+                let mut children = vec![UniversalBlock::Paragraph {
+                    content: inlines,
+                    style: color.clone().map(StyleRef::new),
+                }];
+                children.extend(parse_blocks_at_indent(&child_lines, &mut c_idx, indent + 1));
 
-            blocks.push(UniversalBlock::TaskList {
-                items: vec![TaskItem {
+                items.push(TaskItem {
                     content: children,
                     checked,
                     style: color.map(StyleRef::new),
-                }],
-                style: None,
-            });
+                });
+
+                // task item บรรทัดถัดไประดับเดียวกัน = list เดียวกัน (ไม่แตก block ต่อบรรทัด)
+                let Some(next_raw) = lines.get(*idx) else {
+                    break;
+                };
+                if get_indent_level(next_raw) != indent {
+                    break;
+                }
+                let next = strip_indent(next_raw, indent);
+                if !(next.starts_with("- [ ] ")
+                    || next.starts_with("- [x] ")
+                    || next.starts_with("- [X] "))
+                {
+                    break;
+                }
+                line = next;
+            }
+
+            blocks.push(UniversalBlock::TaskList { items, style: None });
             continue;
         }
 
@@ -526,6 +585,35 @@ fn parse_blocks_at_indent(
             continue;
         }
 
+        // ตาราง GFM: `| a | b |` ตามด้วยบรรทัดคั่น `| --- | --- |`
+        if line.contains('|')
+            && lines
+                .get(*idx + 1)
+                .is_some_and(|next| is_gfm_separator(next))
+        {
+            let header = parse_gfm_row(line);
+            *idx += 2; // header + separator
+            let mut rows = Vec::new();
+            while let Some(raw) = lines.get(*idx) {
+                let row_line = strip_indent(raw, get_indent_level(raw));
+                if row_line.trim().is_empty() || !row_line.contains('|') {
+                    break;
+                }
+                rows.push(TableRow {
+                    cells: parse_gfm_row(row_line),
+                    row_type: TableRowType::Body,
+                    style: None,
+                });
+                *idx += 1;
+            }
+            blocks.push(UniversalBlock::Table {
+                rows,
+                header: Some(header),
+                style: None,
+            });
+            continue;
+        }
+
         // Default: Paragraph
         let (text, color, _) = parse_block_attributes(line);
         let inlines = parse_inline_rich_text(text);
@@ -538,6 +626,48 @@ fn parse_blocks_at_indent(
     }
 
     blocks
+}
+
+/// บรรทัดคั่นหัวตาราง GFM เช่น `| --- | :--: |`
+fn is_gfm_separator(line: &str) -> bool {
+    if !line.contains('|') {
+        return false;
+    }
+    let cells = split_gfm_cells(line);
+    !cells.is_empty()
+        && cells.iter().all(|cell| {
+            let trimmed = cell.trim().trim_matches(':');
+            trimmed.len() >= 3 && trimmed.chars().all(|ch| ch == '-')
+        })
+}
+
+fn split_gfm_cells(line: &str) -> Vec<&str> {
+    let trimmed = line.trim();
+    let trimmed = trimmed.strip_prefix('|').unwrap_or(trimmed);
+    let trimmed = trimmed.strip_suffix('|').unwrap_or(trimmed);
+    trimmed.split('|').collect()
+}
+
+fn parse_gfm_row(line: &str) -> Vec<TableCell> {
+    split_gfm_cells(line)
+        .into_iter()
+        .map(|cell| TableCell {
+            content: parse_inline_rich_text(cell.trim()),
+            colspan: None,
+            rowspan: None,
+            style: None,
+            align: None,
+        })
+        .collect()
+}
+
+fn render_gfm_row(cells: &[TableCell], out: &mut String) {
+    out.push('|');
+    for cell in cells {
+        out.push(' ');
+        render_inlines(&cell.content, out);
+        out.push_str(" |");
+    }
 }
 
 fn parse_table_tag(lines: &[&str], idx: &mut usize) -> UniversalBlock {
@@ -805,7 +935,9 @@ pub fn escape_nfm(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 8);
     for ch in s.chars() {
         match ch {
-            '\\' | '*' | '~' | '`' | '$' | '[' | ']' | '<' | '>' | '{' | '}' | '|' | '^' => {
+            // ไม่ escape `[ ] | < >` — ข้อความใน vault เป็น GFM/Obsidian:
+            // ต้องคง wikilink `[[x]]`, pipe ของตาราง และแท็กใน callout ตามเดิม
+            '\\' | '*' | '~' | '`' | '$' | '{' | '}' | '^' => {
                 out.push('\\');
                 out.push(ch);
             }
@@ -1003,7 +1135,25 @@ pub fn render_nfm_block(block: &UniversalBlock, indent_level: usize, out: &mut S
             out.push_str(&indent);
             out.push_str("</columns>\n");
         }
-        UniversalBlock::Table { rows, .. } => {
+        UniversalBlock::Table { rows, header, .. } => {
+            if let Some(header_cells) = header {
+                // ตารางที่มาจาก GFM → เขียนกลับเป็น GFM (ไม่ใช่ XML) เพื่อให้ไฟล์เดิมไม่เปลี่ยน
+                out.push_str(&indent);
+                render_gfm_row(header_cells, out);
+                out.push('\n');
+                out.push_str(&indent);
+                out.push('|');
+                for _ in header_cells {
+                    out.push_str(" --- |");
+                }
+                out.push('\n');
+                for row in rows {
+                    out.push_str(&indent);
+                    render_gfm_row(&row.cells, out);
+                    out.push('\n');
+                }
+                return;
+            }
             out.push_str(&indent);
             out.push_str("<table>\n");
             for row in rows {
