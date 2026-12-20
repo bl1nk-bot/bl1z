@@ -1560,7 +1560,10 @@ fn view_model(
     let lines = crate::table::table_lines(table.rows.len(), None, false);
     let assets = AssetIndex::new(root);
     // หารูปตอนโหลด ไม่ใช่ตอนวาด: frame แรกของ vault ใหญ่จะไม่ค้าง
-    assets.resolve_table_images(&table);
+    // เฉพาะวิวที่แสดงช่องรูป (ตาราง และรายละเอียดบนการ์ด); list, kanban และ map แสดงแค่ชื่อแถว
+    if matches!(kind, ViewKind::Table | ViewKind::Cards) {
+        assets.resolve_table_images(&table);
+    }
     ViewModel {
         kind,
         table,
@@ -1658,6 +1661,46 @@ mod tests {
         assert_eq!(model.table.rows.len(), 1);
         std::fs::remove_file(vault.path().join("cover.png")).unwrap();
         assert!(model.assets.unwrap().resolve_image("cover.png").is_ok());
+    }
+
+    // วิว list, kanban และ map แสดงแค่ชื่อแถว ไม่แสดงช่องรูป จึงไม่หารูปของช่องตอนโหลด:
+    // ลบรูปหลังโหลดแล้ว การหารูปครั้งแรกต้องไปดูดิสก์ใหม่และไม่เจอ (ไม่มีผลเก่าที่หาไว้ล่วงหน้า)
+    #[test]
+    fn views_without_image_cells_do_not_look_up_images_while_loading() {
+        for kind in ["list", "kanban", "map"] {
+            let vault = tempfile::tempdir().unwrap();
+            let root = vault.path();
+            std::fs::create_dir_all(root.join("notes")).unwrap();
+            std::fs::write(
+                root.join("notes/a.md"),
+                "---\ncover: \"[[cover.png]]\"\nstatus: todo\n---\n",
+            )
+            .unwrap();
+            image::RgbaImage::new(2, 2)
+                .save(root.join("cover.png"))
+                .unwrap();
+            std::fs::write(
+                root.join("notes.base"),
+                format!(
+                    "filters: 'file.inFolder(\"notes\")'\nviews:\n  - type: {kind}\n    name: V\n    order: [cover]\n    groupBy:\n      property: status\n"
+                ),
+            )
+            .unwrap();
+            let request = ViewRequest {
+                root: Some(root.to_path_buf()),
+                relative: Some("notes.base".into()),
+                view_index: 0,
+                i18n: I18n::with_builtin("en"),
+                cards_width: crate::views::DEFAULT_CARDS_WIDTH,
+            };
+            let (model, _) = load_view_data(request).view.unwrap();
+            assert_eq!(model.table.rows.len(), 1, "{kind}");
+            std::fs::remove_file(root.join("cover.png")).unwrap();
+            assert!(
+                model.assets.unwrap().resolve_image("cover.png").is_err(),
+                "{kind}"
+            );
+        }
     }
 
     // วิว cards ใน .base ที่ cover ของแถวลิงก์ไปโน้ต book ในตารางอื่น: ตอนโหลด (ไม่ใช่ตอนวาด)
