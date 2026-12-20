@@ -82,6 +82,8 @@ pub struct EditorView {
     /// frontmatter ของเอกสารที่เปิดอยู่ — เขียนกลับทั้งบล็อกตอน save
     current_frontmatter: std::collections::BTreeMap<String, mylist_core::PropertyValue>,
     table_focus: FocusHandle,
+    /// focus ของหน้า preview — สลับไปแล้วคีย์ลัดระดับ Editor ยังใช้ได้
+    preview_focus: FocusHandle,
     markers: Markers,
     /// markers.json — ไฟล์เสียจะถูกล็อกไม่ให้บันทึกทับ
     marker_file: MarkerFile,
@@ -163,6 +165,7 @@ impl EditorView {
             preview_doc: None,
             current_frontmatter: Default::default(),
             table_focus: cx.focus_handle(),
+            preview_focus: cx.focus_handle(),
             markers: Markers::default(),
             marker_file,
             current_path: None,
@@ -459,6 +462,19 @@ impl EditorView {
     }
 
     /// เปิด/ปิดหน้าตาราง (Ctrl+T และปุ่ม Dashboard)
+    /// สลับโหมดแก้/อ่าน — เปิด preview แล้วย้าย focus ไปที่นั่น
+    /// (ไม่ย้าย = คีย์ลัดที่ผูกกับ context `Editor` เช่น Ctrl+S หยุดทำงานจนกว่าจะคลิก)
+    fn toggle_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.preview_open = !self.preview_open;
+        if self.preview_open {
+            let preview_focus = self.preview_focus.clone();
+            window.defer(cx, move |window, cx| {
+                preview_focus.focus(window, cx);
+            });
+        }
+        cx.notify();
+    }
+
     fn toggle_table(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.table_open = !self.table_open;
         if !self.table_open {
@@ -978,6 +994,7 @@ impl Render for EditorView {
             div()
                 .id("preview-area")
                 .key_context("Editor")
+                .track_focus(&self.preview_focus)
                 .h_full()
                 .overflow_y_scroll()
                 .p(px(metrics::SPACE_LG))
@@ -1171,9 +1188,8 @@ impl Render for EditorView {
                                         "mode.edit"
                                     }))),
                             )
-                            .on_click(cx.listener(|this, _ev, _window, cx| {
-                                this.preview_open = !this.preview_open;
-                                cx.notify();
+                            .on_click(cx.listener(|this, _ev, window, cx| {
+                                this.toggle_preview(window, cx);
                             })),
                     ),
             );
@@ -1290,9 +1306,8 @@ impl Render for EditorView {
             .on_action(cx.listener(|this, _: &ToggleStar, _window, cx| {
                 this.toggle_star(cx);
             }))
-            .on_action(cx.listener(|this, _: &TogglePreview, _window, cx| {
-                this.preview_open = !this.preview_open;
-                cx.notify();
+            .on_action(cx.listener(|this, _: &TogglePreview, window, cx| {
+                this.toggle_preview(window, cx);
             }))
             .on_action(cx.listener(|this, _: &SaveDocument, window, cx| {
                 this.save_document(window, cx);
