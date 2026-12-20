@@ -24,6 +24,8 @@ pub enum AssetError {
     TooLarge { width: u64, height: u64 },
     #[error("อ่านขนาดรูปไม่ได้: {0}")]
     Unreadable(String),
+    #[error("SVG อ้างไฟล์ภายนอก")]
+    ExternalReference,
 }
 
 /// ตัวหารูปของ vault หนึ่ง เก็บผลไว้ใช้ซ้ำ (สร้างครั้งเดียวต่อการโหลดตาราง/ภาพย่อ)
@@ -109,6 +111,40 @@ impl AssetIndex {
         &self.root
     }
 
+    /// หารูปของทุกช่องที่ตารางแสดง (คอลัมน์ใน `table.columns`) ไว้ล่วงหน้าตอนโหลดตาราง
+    /// การวาดแต่ละ frame จึงอ่านผลจาก cache อย่างเดียว ไม่เดินสารบัญ vault หรืออ่านหัวไฟล์
+    ///
+    /// # Arguments
+    ///
+    /// * `table` - ตารางที่จะแสดง
+    ///
+    /// # Returns
+    ///
+    /// ไม่มี; ผล (รวม error) เก็บใน cache ให้ [`AssetIndex::resolve_image`] อ่านต่อ
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use base_view::asset::AssetIndex;
+    /// let table = base_view::Table { columns: vec!["cover".into()], rows: Vec::new() };
+    /// AssetIndex::new(std::env::temp_dir()).resolve_table_images(&table);
+    /// ```
+    pub fn resolve_table_images(&self, table: &crate::Table) {
+        for row in &table.rows {
+            for column in &table.columns {
+                let Some(value) = row.cells.get(column) else {
+                    continue;
+                };
+                let shown =
+                    crate::display_property_value(column, value, crate::DisplayContext::preview());
+                if let crate::DisplayValue::Image { source } = shown {
+                    // ผลถูกเก็บใน cache ทั้งที่สำเร็จและไม่สำเร็จ ช่องนั้นแสดงตามผลตอนวาด
+                    let _ = self.resolve_image(&source);
+                }
+            }
+        }
+    }
+
     fn cache(&self) -> std::sync::MutexGuard<'_, HashMap<String, Result<PathBuf, AssetError>>> {
         // cache เสียหายได้แค่เมื่อ thread อื่น panic ระหว่างเขียน; ใช้ค่าที่มีต่อได้
         self.resolved
@@ -182,20 +218,51 @@ fn index_names(root: &Path) -> HashMap<OsString, PathBuf> {
     names
 }
 
-/// อ่านขนาดจากหัวไฟล์; SVG วาดตามขนาดที่แสดงจึงไม่ต้องตรวจ
+/// อ่านขนาดจากหัวไฟล์ไม่ให้เกิน [`MAX_IMAGE_PIXELS`]; SVG วาดตามขนาดที่แสดงจึงไม่ตรวจขนาด
+/// แต่ต้องไม่อ้างไฟล์ภายนอก
 fn check_size(path: &Path) -> Result<(), AssetError> {
     let is_svg = path
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"));
     if is_svg {
+        let text =
+            fs::read_to_string(path).map_err(|error| AssetError::Unreadable(error.to_string()))?;
+        if svg_has_external_reference(&text) {
+            return Err(AssetError::ExternalReference);
+        }
         return Ok(());
     }
     let size = imagesize::size(path).map_err(|error| AssetError::Unreadable(error.to_string()))?;
-    let (width, height) = (size.width as u64, size.height as u64);
+    check_pixels(size.width as u64, size.height as u64)
+}
+
+fn check_pixels(width: u64, height: u64) -> Result<(), AssetError> {
     if width.saturating_mul(height) > MAX_IMAGE_PIXELS {
         return Err(AssetError::TooLarge { width, height });
     }
     Ok(())
+}
+
+/// ตัววาด SVG อ่านไฟล์ที่ `href` ชี้จากดิสก์เองโดยไม่ผ่าน vault จึงยอมแค่ `#id` และ `data:`
+/// ค่าอื่นทั้งหมด (path, URL, ค่าที่เขียนด้วย entity) นับเป็นการอ้างภายนอก
+fn svg_has_external_reference(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    let mut rest = lower.as_str();
+    while let Some(at) = rest.find("href") {
+        rest = &rest[at + "href".len()..];
+        let Some(after_eq) = rest.trim_start().strip_prefix('=') else {
+            continue;
+        };
+        let after_eq = after_eq.trim_start();
+        let Some(quote) = after_eq.chars().next().filter(|c| *c == '"' || *c == '\'') else {
+            continue;
+        };
+        let value = after_eq[1..].split(quote).next().unwrap_or_default().trim();
+        if !(value.starts_with('#') || value.starts_with("data:")) {
+            return true;
+        }
+    }
+    false
 }
 
 /// ถอดรหัสรูปแล้วย่อให้พอดีกรอบ `max_width` x `max_height` สำหรับแสดงในช่องตารางหรือการ์ด
@@ -203,7 +270,7 @@ fn check_size(path: &Path) -> Result<(), AssetError> {
 /// ถอดรหัสเต็มขนาดก่อนแล้วจึงย่อ (ตัวถอดรหัสย่อระหว่างถอดไม่ได้): รูปเต็มอยู่ในหน่วยความจำ
 /// แค่ระหว่างย่อ ส่วนที่ถูกเก็บไว้วาดคือรูปเล็ก ย่อตามสัดส่วนเดิมให้ไม่เกินทั้งกว้างและสูง
 /// (รูปกว้างมากจึงไม่ค้างแถว pixel ยาวเท่ารูปจริง) และไม่ขยายรูปที่เล็กกว่ากรอบ
-/// ใช้กับ path ที่ผ่าน [`AssetIndex::resolve_image`] แล้วเท่านั้น (ตรวจขนาดจากหัวไฟล์ก่อนถอดรหัส);
+/// ตรวจขนาดเทียบ [`MAX_IMAGE_PIXELS`] เองก่อนถอดรหัส ทั้งจากหัวไฟล์และจากตัวถอดรหัส;
 /// SVG ไม่รองรับ (วาดตามขนาดที่แสดงอยู่แล้ว)
 ///
 /// # Arguments
@@ -214,7 +281,8 @@ fn check_size(path: &Path) -> Result<(), AssetError> {
 ///
 /// # Returns
 ///
-/// รูปย่อแบบ RGBA หรือ [`AssetError::Unreadable`] เมื่อเปิดหรือถอดรหัสไม่ได้
+/// รูปย่อแบบ RGBA, [`AssetError::TooLarge`] เมื่อรูปใหญ่เกินเพดาน
+/// หรือ [`AssetError::Unreadable`] เมื่อเปิดหรือถอดรหัสไม่ได้
 ///
 /// # Examples
 ///
@@ -234,12 +302,17 @@ pub fn decode_preview(
 ) -> Result<image::RgbaImage, AssetError> {
     use image::ImageDecoder;
     let unreadable = |error: &dyn std::fmt::Display| AssetError::Unreadable(error.to_string());
+    // ตรวจขนาดเองก่อนถอดรหัส ไม่พึ่งว่าผู้เรียกผ่าน resolve_image มาแล้ว
+    check_size(path)?;
     let mut decoder = image::ImageReader::open(path)
         .map_err(|error| unreadable(&error))?
         .with_guessed_format()
         .map_err(|error| unreadable(&error))?
         .into_decoder()
         .map_err(|error| unreadable(&error))?;
+    // ไฟล์อาจถูกเปลี่ยนระหว่างตรวจหัวไฟล์กับเปิดตัวถอดรหัส: ตรวจขนาดที่ตัวถอดรหัสเห็นอีกครั้ง
+    let (width, height) = decoder.dimensions();
+    check_pixels(u64::from(width), u64::from(height))?;
     // หมุนตาม EXIF เหมือนที่ GPUI ทำกับรูปเต็ม
     let orientation = decoder.orientation().map_err(|error| unreadable(&error))?;
     let mut decoded =

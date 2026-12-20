@@ -1,4 +1,7 @@
-use crate::{KanbanColumn, PlanLayout, RenderColumn, RenderPlan, RenderRow, ThumbnailSize};
+use crate::{
+    KanbanColumn, PlanLayout, RenderColumn, RenderPlan, RenderRow, ThumbnailSize,
+    MAX_THUMBNAIL_SIDE,
+};
 use anyhow::Result;
 use base_view::asset::AssetIndex;
 use base_view::layout::MapGraph;
@@ -62,6 +65,31 @@ pub const BACKGROUND: u32 = 0x20242b;
 /// replace an iframe. If the host has no usable graphics adapter, the platform
 /// error is returned to the caller instead of silently returning a fake image.
 pub fn render_thumbnail(plan: &RenderPlan, dimensions: ThumbnailSize) -> Result<RgbaImage> {
+    let image = capture_frame(plan, dimensions)?;
+    // frame ที่วาด 2 เท่า (ดู render_scale) ย่อกลับเป็นขนาดที่ขอ
+    if (image.width(), image.height()) == (dimensions.width, dimensions.height) {
+        return Ok(image);
+    }
+    Ok(image::imageops::resize(
+        &image,
+        dimensions.width,
+        dimensions.height,
+        image::imageops::FilterType::Lanczos3,
+    ))
+}
+
+/// scale ที่ใช้วาด: 2 เท่าให้ตัวอักษรคมเมื่อ frame 2 เท่ายังไม่เกิน [`MAX_THUMBNAIL_SIDE`]
+/// ไม่อย่างนั้นวาด 1 เท่า เพื่อให้ frame จริงไม่เกินเพดานเดียวกับขนาดที่ขอ
+fn render_scale(dimensions: ThumbnailSize) -> f32 {
+    if dimensions.width.max(dimensions.height) * 2 <= MAX_THUMBNAIL_SIDE {
+        2.0
+    } else {
+        1.0
+    }
+}
+
+/// วาด plan หนึ่ง frame แล้วคืนภาพตามขนาด pixel จริงที่ renderer วาด (ก่อนย่อ)
+fn capture_frame(plan: &RenderPlan, dimensions: ThumbnailSize) -> Result<RgbaImage> {
     // ขนาดผิดต้องคืน error ที่อ่านได้ก่อนสร้าง context/หน้าต่างของ GPUI
     dimensions.validate()?;
     let text_system = Arc::new(CosmicTextSystem::new("sans-serif"));
@@ -78,6 +106,7 @@ pub fn render_thumbnail(plan: &RenderPlan, dimensions: ThumbnailSize) -> Result<
             })
         },
     )?;
+    cx.simulate_window_scale_factor_change(window.into(), render_scale(dimensions));
     cx.run_until_parked();
     // `Window::render_to_image` แปลง frame ที่วาดล่าสุด จึงต้องวาด frame ก่อน capture
     let image = cx.update_window(window.into(), |_, window, cx| {
@@ -85,16 +114,7 @@ pub fn render_thumbnail(plan: &RenderPlan, dimensions: ThumbnailSize) -> Result<
         window.render_to_image()
     })??;
     cx.run_until_parked();
-    // headless platform วาดตาม scale factor คงที่ (2x บน CI) จึงย่อกลับเป็นขนาดที่ขอ
-    if (image.width(), image.height()) == (dimensions.width, dimensions.height) {
-        return Ok(image);
-    }
-    Ok(image::imageops::resize(
-        &image,
-        dimensions.width,
-        dimensions.height,
-        image::imageops::FilterType::Lanczos3,
-    ))
+    Ok(image)
 }
 
 struct ThumbnailView {
@@ -502,4 +522,41 @@ pub(crate) fn dot_and_line_rows(image: &RgbaImage) -> (f32, f32) {
         }
     }
     (mean(&dot_rows), mean(&line_rows))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plan() -> RenderPlan {
+        RenderPlan {
+            view_name: "Frame".into(),
+            columns: Vec::new(),
+            rows: Vec::new(),
+            cell_errors: Vec::new(),
+            total_rows: 0,
+            asset_root: std::path::PathBuf::new(),
+            layout: PlanLayout::Table,
+        }
+    }
+
+    // ภาพย่อกว้าง 3000 จุด: frame ที่ renderer วาดจริงต้องไม่กว้างเกิน MAX_THUMBNAIL_SIDE
+    // (ไม่ใช่วาด 2 เท่าเป็น 6000 แล้วค่อยย่อ ซึ่งคำขอ 4096x4096 จะกลายเป็น 8192x8192)
+    #[test]
+    fn rendered_frame_never_exceeds_the_side_limit() {
+        let frame = match capture_frame(&plan(), ThumbnailSize::new(3000, 10)) {
+            Ok(frame) => frame,
+            Err(error) if crate::is_renderer_unavailable(&error) => {
+                eprintln!("skipping: headless renderer unavailable: {error:#}");
+                return;
+            }
+            Err(error) => panic!("capture failed: {error:#}"),
+        };
+        assert!(
+            frame.width() <= MAX_THUMBNAIL_SIDE && frame.height() <= MAX_THUMBNAIL_SIDE,
+            "{}x{}",
+            frame.width(),
+            frame.height()
+        );
+    }
 }

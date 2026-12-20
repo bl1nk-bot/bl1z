@@ -409,7 +409,15 @@ impl EditorView {
                     !model.summaries.is_empty(),
                 );
             }
-            ViewKind::Cards => model.card_image = layout::view_option(view, "image"),
+            ViewKind::Cards => {
+                model.card_image = layout::view_option(view, "image");
+                // รูปหน้าการ์ดอาจไม่อยู่ในคอลัมน์ของตาราง: หาไว้ตอนโหลดด้วย
+                if let Some(key) = model.card_image.as_deref() {
+                    for value in model.table.rows.iter().filter_map(|row| row.cells.get(key)) {
+                        let _ = crate::table::cell_display(key, value, model.assets.as_ref());
+                    }
+                }
+            }
             ViewKind::List => {}
             ViewKind::Kanban => {
                 model.groups =
@@ -429,10 +437,13 @@ impl EditorView {
     /// วิวพื้นฐานของตาราง (ยังไม่มีกลุ่ม/สรุป)
     fn view_model(&self, kind: ViewKind, table: base_view::Table, root: PathBuf) -> ViewModel {
         let lines = crate::table::table_lines(table.rows.len(), None, false);
+        let assets = AssetIndex::new(root);
+        // หารูปตอนโหลด ไม่ใช่ตอนวาด: frame แรกของ vault ใหญ่จะไม่ค้าง
+        assets.resolve_table_images(&table);
         ViewModel {
             kind,
             table,
-            assets: Some(AssetIndex::new(root)),
+            assets: Some(assets),
             labels: Vec::new(),
             groups: Vec::new(),
             summaries: Default::default(),

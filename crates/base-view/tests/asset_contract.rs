@@ -5,41 +5,30 @@
 use base_view::asset::{AssetError, AssetIndex, MAX_IMAGE_PIXELS};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
-/// โฟลเดอร์ทดสอบ: `<base>/vault` คือ vault และ `<base>/outside.png` อยู่นอก vault
-/// ลบทั้งหมดเมื่อจบเทสต์
-struct Fixture(PathBuf);
+/// โฟลเดอร์ทดสอบ: `<tempdir>/vault` คือ vault และ `<tempdir>/outside.png` อยู่นอก vault
+/// tempdir ตั้งชื่อไม่ซ้ำและลบทั้งหมดเองเมื่อจบเทสต์
+struct Fixture(tempfile::TempDir);
 
 impl Fixture {
     fn new() -> Self {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let base = std::env::temp_dir().join(format!("bv-asset-{nanos}"));
-        let root = base.join("vault");
+        let base = tempfile::tempdir().unwrap();
+        let root = base.path().join("vault");
         fs::create_dir_all(root.join("attachments/deep")).unwrap();
         fs::write(root.join("attachments/cover.png"), png(2, 2)).unwrap();
         fs::write(root.join("attachments/deep/logo.png"), png(2, 2)).unwrap();
-        fs::write(base.join("outside.png"), png(2, 2)).unwrap();
+        fs::write(base.path().join("outside.png"), png(2, 2)).unwrap();
         Self(base)
     }
 
     fn root(&self) -> PathBuf {
-        self.0.join("vault")
+        self.0.path().join("vault")
     }
 
     fn write(&self, relative: &str, bytes: &[u8]) {
         let path = self.root().join(relative);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, bytes).unwrap();
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 
@@ -95,7 +84,7 @@ fn escape_by_parent_or_absolute_path_is_rejected() {
         resolve(&root, "../outside.png"),
         Err(AssetError::OutsideVault)
     );
-    let absolute = vault.0.join("outside.png");
+    let absolute = vault.0.path().join("outside.png");
     assert_eq!(
         resolve(&root, absolute.to_str().unwrap()),
         Err(AssetError::OutsideVault)
@@ -108,8 +97,8 @@ fn escape_by_parent_or_absolute_path_is_rejected() {
 fn symlinks_leading_outside_the_vault_are_rejected() {
     let vault = Fixture::new();
     let root = vault.root();
-    std::os::unix::fs::symlink(vault.0.join("outside.png"), root.join("leak.png")).unwrap();
-    std::os::unix::fs::symlink(&vault.0, root.join("up")).unwrap();
+    std::os::unix::fs::symlink(vault.0.path().join("outside.png"), root.join("leak.png")).unwrap();
+    std::os::unix::fs::symlink(vault.0.path(), root.join("up")).unwrap();
     assert_eq!(resolve(&root, "leak.png"), Err(AssetError::OutsideVault));
     assert_eq!(
         resolve(&root, "up/outside.png"),
@@ -117,7 +106,7 @@ fn symlinks_leading_outside_the_vault_are_rejected() {
     );
     // หาตามชื่อไฟล์ต้องไม่หยิบ symlink ด้วย
     std::os::unix::fs::symlink(
-        vault.0.join("outside.png"),
+        vault.0.path().join("outside.png"),
         root.join("attachments/byname.png"),
     )
     .unwrap();
@@ -203,4 +192,81 @@ fn broken_preview_is_an_error() {
     let path = dir.path().join("broken.png");
     std::fs::write(&path, b"not an image").unwrap();
     assert!(base_view::asset::decode_preview(&path, 1000, 24).is_err());
+}
+
+// decode_preview ตรวจขนาดจากหัวไฟล์เองก่อนถอดรหัส: ไฟล์ที่ประกาศ 20000x20000 ได้ TooLarge
+// แม้ผู้เรียกไม่ผ่าน resolve_image หรือไฟล์ถูกเปลี่ยนหลังตรวจ (ไม่ใช่ถอดรหัสจนหน่วยความจำหมด)
+#[test]
+fn preview_rejects_oversized_image_before_decoding() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("huge.png");
+    std::fs::write(&path, png(20_000, 20_000)).unwrap();
+    assert_eq!(
+        base_view::asset::decode_preview(&path, 1000, 24),
+        Err(AssetError::TooLarge {
+            width: 20_000,
+            height: 20_000
+        })
+    );
+}
+
+// SVG ที่อ้างไฟล์ภายนอกด้วย href (path เต็มหรือ path สัมพัทธ์) ใช้ไม่ได้ เพราะตัววาด SVG
+// จะไปอ่านไฟล์นั้นจากดิสก์โดยไม่ผ่านการกันนอก vault; อ้างภายในไฟล์ (`#id`) และ `data:` ใช้ได้
+#[test]
+fn svg_with_external_references_is_rejected() {
+    let vault = Fixture::new();
+    let root = vault.root();
+    let outside = vault.0.path().join("outside.png");
+    let absolute = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg"><image href="{}"/></svg>"#,
+        outside.display()
+    );
+    vault.write("absolute.svg", absolute.as_bytes());
+    vault.write(
+        "relative.svg",
+        br#"<svg xmlns:xlink="http://www.w3.org/1999/xlink"><image xlink:href = '../outside.png'/></svg>"#,
+    );
+    vault.write(
+        "inline.svg",
+        br##"<svg><defs><rect id="r"/></defs><use href="#r"/><image href="data:image/png;base64,AA=="/></svg>"##,
+    );
+    assert_eq!(
+        resolve(&root, "absolute.svg"),
+        Err(AssetError::ExternalReference)
+    );
+    assert_eq!(
+        resolve(&root, "relative.svg"),
+        Err(AssetError::ExternalReference)
+    );
+    assert_eq!(resolve(&root, "inline.svg"), Ok(root.join("inline.svg")));
+}
+
+// ตารางที่ช่อง cover อ้างรูป: หลังหารูปทั้งตารางไว้ล่วงหน้า ถึงลบไฟล์ออกจากดิสก์แล้ว
+// การหาซ้ำ (ตอนวาดแต่ละ frame) ยังได้ path เดิมจาก cache คือไม่แตะดิสก์อีก
+// ส่วนคอลัมน์ที่ตารางไม่แสดง (secret) ไม่ถูกหา
+#[test]
+fn table_images_are_resolved_before_drawing() {
+    let vault = Fixture::new();
+    let root = vault.root();
+    vault.write("notes/hidden.png", &png(2, 2));
+    let table = base_view::Table {
+        columns: vec!["cover".into()],
+        rows: vec![base_view::dataset::Row {
+            path: "a.md".into(),
+            cells: std::collections::BTreeMap::from([
+                ("cover".to_owned(), "[[cover.png]]".to_owned()),
+                ("secret".to_owned(), "[[hidden.png]]".to_owned()),
+            ]),
+        }],
+    };
+    let index = AssetIndex::new(&root);
+    index.resolve_table_images(&table);
+    fs::remove_file(root.join("attachments/cover.png")).unwrap();
+    fs::remove_file(root.join("notes/hidden.png")).unwrap();
+    assert_eq!(
+        index.resolve_image("cover.png"),
+        Ok(root.join("attachments/cover.png"))
+    );
+    // hidden.png ไม่ได้อยู่ใน cache จึงถูกหาใหม่จากดิสก์ตอนนี้ และไฟล์ถูกลบไปแล้ว
+    assert!(index.resolve_image("hidden.png").is_err());
 }
