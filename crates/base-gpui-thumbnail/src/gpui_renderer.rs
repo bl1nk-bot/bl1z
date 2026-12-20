@@ -136,10 +136,11 @@ fn capture_frame(plan: &RenderPlan, dimensions: ThumbnailSize) -> Result<(RgbaIm
         let view = root
             .downcast::<ThumbnailView>()
             .map_err(|_| anyhow::anyhow!("thumbnail window has another root view"))?;
-        for _ in 0..MAX_DRAW_PASSES {
+        // รอบสุดท้ายไม่ตั้งค่าใหม่ ภาพที่จับจึงวาดด้วยจำนวนเดียวกับที่คืนเสมอ
+        for pass in 1..=MAX_DRAW_PASSES {
             window.draw(cx).clear(cx);
             let cut_off = view.read(cx).drawn.borrow().cut_off();
-            if cut_off == view.read(cx).cut_off {
+            if cut_off == view.read(cx).cut_off || pass == MAX_DRAW_PASSES {
                 break;
             }
             view.update(cx, |view, cx| {

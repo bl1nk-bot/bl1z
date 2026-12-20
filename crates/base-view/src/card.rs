@@ -10,7 +10,7 @@
 //! ทุกไฟล์ (รูปและโน้ตที่ลิงก์มา) ผ่านตัวหาของ vault: ไม่ออกนอก vault ทั้งทาง `..` path เต็ม และ symlink
 //! โน้ตที่ลิงก์มาอ่านครั้งเดียวต่อตัวหา (ต่อการโหลด) แม้หลายแถวลิงก์โน้ตเดียวกัน
 
-use crate::asset::{open_inside, AssetError, AssetIndex, VaultImage};
+use crate::asset::{open_inside, AssetError, AssetIndex, Lookup, VaultImage};
 use crate::dataset::{joined_matches, LIST_SEPARATOR};
 use crate::property_display::{image_targets, is_vault_rooted};
 use crate::{display_property_value, DisplayContext, DisplayValue};
@@ -201,18 +201,17 @@ fn first_image(assets: &AssetIndex, folder: &str, parts: &[&str]) -> Option<Vaul
 }
 
 /// หารูป `href` จากโฟลเดอร์ `folder` ของโน้ตที่ลิงก์ก่อน (เมื่อ `href` เป็น path) แล้วค่อยจากราก vault
-/// ลิงก์ที่ `rooted` (เขียนขึ้นต้นด้วย `/`) หาจากราก vault อย่างเดียว
+/// ลิงก์ที่ `rooted` (เขียนขึ้นต้นด้วย `/`) หาที่ path นั้นจากราก vault อย่างเดียว ไม่หาตามชื่อทั้ง vault
 fn resolve_near(
     assets: &AssetIndex,
     folder: &str,
     href: &str,
     rooted: bool,
 ) -> Result<VaultImage, AssetError> {
-    let href = match href.strip_prefix('/') {
-        Some(from_root) if rooted => from_root,
-        _ => href,
-    };
-    if let Some(near) = near_note(folder, href).filter(|_| !rooted) {
+    if rooted {
+        return assets.resolve_rooted_image(href.strip_prefix('/').unwrap_or(href));
+    }
+    if let Some(near) = near_note(folder, href) {
         match assets.resolve_image(&near) {
             Err(AssetError::NotFound) => {}
             found => return found,
@@ -297,7 +296,7 @@ fn linked_note_image(
 
 /// path ของโน้ต markdown ที่ลิงก์ `href` ชี้ใน vault (ลิงก์แบบ Obsidian ละนามสกุลได้)
 /// ลิงก์ที่เป็น path หาจากโฟลเดอร์ `folder` ของการ์ดก่อน แล้วค่อยจากราก vault
-/// ลิงก์ที่ `rooted` (เขียนขึ้นต้นด้วย `/`) หาจากราก vault อย่างเดียว
+/// ลิงก์ที่ `rooted` (เขียนขึ้นต้นด้วย `/`) หาที่ path นั้นจากราก vault อย่างเดียว ไม่หาตามชื่อทั้ง vault
 fn locate_note(assets: &AssetIndex, folder: &str, href: &str, rooted: bool) -> Option<PathBuf> {
     let href = match href.strip_prefix('/') {
         Some(from_root) if rooted => from_root,
@@ -325,5 +324,15 @@ fn locate_note(assets: &AssetIndex, folder: &str, href: &str, rooted: bool) -> O
                     .collect()
             }
         })
-        .find_map(|target| assets.locate(&target).ok().filter(|path| is_note(path)))
+        .find_map(|target| {
+            let lookup = if rooted {
+                Lookup::FromRoot
+            } else {
+                Lookup::Anywhere
+            };
+            assets
+                .locate(&target, lookup)
+                .ok()
+                .filter(|path| is_note(path))
+        })
 }

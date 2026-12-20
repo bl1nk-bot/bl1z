@@ -206,10 +206,25 @@ impl AssetIndex {
     /// assert_eq!(index.resolve_image("../x.png"), Err(AssetError::OutsideVault));
     /// ```
     pub fn resolve_image(&self, href: &str) -> Result<VaultImage, AssetError> {
-        if let Some(found) = self.cache().get(href) {
+        self.resolve_image_from(href, Lookup::Anywhere)
+    }
+
+    /// หารูปที่ path `href` จากราก vault อย่างเดียว (ลิงก์ที่เขียนขึ้นต้นด้วย `/`)
+    /// ชื่อเปล่าไม่ถอยไปหาไฟล์ชื่อเดียวกันในโฟลเดอร์อื่นแบบ [`AssetIndex::resolve_image`]
+    pub(crate) fn resolve_rooted_image(&self, href: &str) -> Result<VaultImage, AssetError> {
+        self.resolve_image_from(href, Lookup::FromRoot)
+    }
+
+    fn resolve_image_from(&self, href: &str, lookup: Lookup) -> Result<VaultImage, AssetError> {
+        // ผลของ `/a.png` กับ `a.png` ต่างกันได้ จึงเก็บแยก key
+        let key = match lookup {
+            Lookup::Anywhere => href.to_owned(),
+            Lookup::FromRoot => format!("/{href}"),
+        };
+        if let Some(found) = self.cache().get(&key) {
             return found.clone();
         }
-        let result = self.locate(href).and_then(|path| {
+        let result = self.locate(href, lookup).and_then(|path| {
             let version = self.check_file(&path)?;
             Ok(VaultImage {
                 root: self.root.clone(),
@@ -217,7 +232,7 @@ impl AssetIndex {
                 version,
             })
         });
-        self.cache().insert(href.to_owned(), result.clone());
+        self.cache().insert(key, result.clone());
         result
     }
 
@@ -355,7 +370,7 @@ impl AssetIndex {
     ///
     /// ยังไม่ได้เปิดไฟล์และยังไม่รู้ว่าไฟล์จริงอยู่ใน vault (symlink อาจชี้ออกนอก)
     /// ผู้เรียกต้องเปิดผ่าน [`open_inside`] ก่อนอ่านทุกครั้ง
-    pub(crate) fn locate(&self, href: &str) -> Result<PathBuf, AssetError> {
+    pub(crate) fn locate(&self, href: &str, lookup: Lookup) -> Result<PathBuf, AssetError> {
         let relative = Path::new(href);
         if relative.is_absolute()
             || relative
@@ -370,7 +385,7 @@ impl AssetIndex {
             return Ok(direct);
         }
         // ชื่อไฟล์อย่างเดียว (wikilink `[[cover.png]]`) หาจากสารบัญทั้ง vault
-        if relative.components().count() != 1 {
+        if lookup == Lookup::FromRoot || relative.components().count() != 1 {
             return Err(AssetError::NotFound);
         }
         self.names
@@ -800,4 +815,13 @@ fn decode_raster(
             image::imageops::FilterType::Triangle,
         )
         .into_rgba8())
+}
+
+/// วิธีหาไฟล์จาก href ใน vault
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Lookup {
+    /// path จากราก vault ถ้าไม่มีและเป็นชื่อเปล่า หาตามชื่อทั้ง vault (wikilink `[[cover.png]]`)
+    Anywhere,
+    /// path จากราก vault อย่างเดียว (ลิงก์ที่เขียน `/cover.png`)
+    FromRoot,
 }

@@ -356,3 +356,23 @@ fn rooted_paths_skip_the_note_folder() {
         assert_eq!(path, expected, "{note}");
     }
 }
+
+// path ที่ขึ้นต้นด้วย / ที่ไม่มีไฟล์ที่ราก vault: ไม่ถอยไปหาไฟล์ชื่อเดียวกันในโฟลเดอร์อื่น
+// (ชื่อเปล่า `[[pic.png]]` หาทั้ง vault ได้ แต่ `/pic.png` คือที่ราก vault เท่านั้น)
+// ทั้ง cover ที่เป็นรูปและ cover ที่ลิงก์โน้ต `[[/book]]` ซึ่งมีแค่ sub/book.md
+#[test]
+fn rooted_names_do_not_fall_back_to_files_elsewhere() {
+    let vault = Fixture::new();
+    vault.image("pic.png");
+    vault.write("sub/book.md", "---\ncover: \"[[pic.png]]\"\n---\n");
+    vault.write("a.md", "---\ncover: \"[[/pic.png]]\"\n---\n");
+    vault.write("b.md", "---\ncover: \"[[/book]]\"\n---\n");
+    assert_eq!(
+        cover_of(&vault.root(), &vault.row("a.md")),
+        Some(CardCover::Broken {
+            source: "pic.png".into(),
+            error: AssetError::NotFound,
+        })
+    );
+    assert_eq!(cover_of(&vault.root(), &vault.row("b.md")), None);
+}
