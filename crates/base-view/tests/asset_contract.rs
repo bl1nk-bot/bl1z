@@ -42,7 +42,29 @@ fn png(width: u32, height: u32) -> Vec<u8> {
 }
 
 fn resolve(root: &Path, href: &str) -> Result<PathBuf, AssetError> {
-    AssetIndex::new(root).resolve_image(href)
+    AssetIndex::new(root)
+        .resolve_image(href)
+        .map(|image| image.path().to_path_buf())
+}
+
+/// รูปย่อของ `href` ผ่านทางเดียวที่แอปใช้: หาใน vault แล้วถอดรหัสจากไฟล์ที่หาเจอ
+fn preview(
+    root: &Path,
+    href: &str,
+    width: u32,
+    height: u32,
+) -> Result<image::RgbaImage, AssetError> {
+    AssetIndex::new(root)
+        .resolve_image(href)?
+        .decode_preview(width, height)
+}
+
+/// SVG สี่เหลี่ยมแดงเต็มพื้นที่ ขนาด `side`x`side`
+fn red_svg(side: u32) -> Vec<u8> {
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{side}" height="{side}"><rect width="{side}" height="{side}" fill="red"/></svg>"#
+    )
+    .into_bytes()
 }
 
 #[test]
@@ -149,12 +171,11 @@ fn oversized_image_is_rejected_before_decoding() {
 // รูป 2000x1000 ที่แสดงสูง 24 จุด: ต้องได้รูปย่อสูง 24 กว้าง 48 (สัดส่วนเดิม)
 #[test]
 fn preview_is_decoded_at_the_display_height() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("big.png");
+    let vault = Fixture::new();
     image::RgbaImage::from_pixel(2000, 1000, image::Rgba([255, 0, 0, 255]))
-        .save(&path)
+        .save(vault.root().join("big.png"))
         .unwrap();
-    let preview = base_view::asset::decode_preview(&path, 1000, 24).unwrap();
+    let preview = preview(&vault.root(), "big.png", 1000, 24).unwrap();
     assert_eq!(preview.dimensions(), (48, 24));
     // RgbaImage ต้องเป็น RGBA จริง: แดงคือ [255, 0, 0, 255] (การสลับเป็น BGRA เป็นงานของฝั่ง GPUI)
     assert_eq!(preview.get_pixel(0, 0).0, [255, 0, 0, 255]);
@@ -163,12 +184,11 @@ fn preview_is_decoded_at_the_display_height() {
 // รูปที่เล็กกว่าความสูงที่แสดงอยู่แล้วไม่ถูกขยาย
 #[test]
 fn small_preview_is_not_enlarged() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("small.png");
+    let vault = Fixture::new();
     image::RgbaImage::from_pixel(10, 5, image::Rgba([0, 0, 255, 255]))
-        .save(&path)
+        .save(vault.root().join("small.png"))
         .unwrap();
-    let preview = base_view::asset::decode_preview(&path, 1000, 24).unwrap();
+    let preview = preview(&vault.root(), "small.png", 1000, 24).unwrap();
     assert_eq!(preview.dimensions(), (10, 5));
 }
 
@@ -176,33 +196,33 @@ fn small_preview_is_not_enlarged() {
 // ตามสัดส่วนเดิม ได้ 100x8 ไม่ใช่ย่อแค่ความสูงจนเหลือกว้าง 320
 #[test]
 fn wide_preview_fits_the_shown_width() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("wide.png");
+    let vault = Fixture::new();
     image::RgbaImage::from_pixel(400, 30, image::Rgba([0, 255, 0, 255]))
-        .save(&path)
+        .save(vault.root().join("wide.png"))
         .unwrap();
-    let preview = base_view::asset::decode_preview(&path, 100, 24).unwrap();
+    let preview = preview(&vault.root(), "wide.png", 100, 24).unwrap();
     assert_eq!(preview.dimensions(), (100, 8));
 }
 
 // ไฟล์ที่ไม่ใช่รูปจริงต้องได้ error บอกเหตุ ไม่ใช่ panic
 #[test]
 fn broken_preview_is_an_error() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("broken.png");
-    std::fs::write(&path, b"not an image").unwrap();
-    assert!(base_view::asset::decode_preview(&path, 1000, 24).is_err());
+    let vault = Fixture::new();
+    vault.write("broken.png", b"not an image");
+    assert!(preview(&vault.root(), "broken.png", 1000, 24).is_err());
 }
 
-// decode_preview ตรวจขนาดจากหัวไฟล์เองก่อนถอดรหัส: ไฟล์ที่ประกาศ 20000x20000 ได้ TooLarge
-// แม้ผู้เรียกไม่ผ่าน resolve_image หรือไฟล์ถูกเปลี่ยนหลังตรวจ (ไม่ใช่ถอดรหัสจนหน่วยความจำหมด)
+// decode_preview ตรวจขนาดจากหัวไฟล์เองก่อนถอดรหัส: ไฟล์ที่ผ่านตอนหา แล้วถูกเขียนทับ
+// เป็นหัวไฟล์ที่ประกาศ 20000x20000 ได้ TooLarge (ไม่ใช่ถอดรหัสจนหน่วยความจำหมด)
 #[test]
 fn preview_rejects_oversized_image_before_decoding() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("huge.png");
-    std::fs::write(&path, png(20_000, 20_000)).unwrap();
+    let vault = Fixture::new();
+    let found = AssetIndex::new(vault.root())
+        .resolve_image("cover.png")
+        .unwrap();
+    vault.write("attachments/cover.png", &png(20_000, 20_000));
     assert_eq!(
-        base_view::asset::decode_preview(&path, 1000, 24),
+        found.decode_preview(1000, 24),
         Err(AssetError::TooLarge {
             width: 20_000,
             height: 20_000
@@ -264,9 +284,80 @@ fn table_images_are_resolved_before_drawing() {
     fs::remove_file(root.join("attachments/cover.png")).unwrap();
     fs::remove_file(root.join("notes/hidden.png")).unwrap();
     assert_eq!(
-        index.resolve_image("cover.png"),
+        index
+            .resolve_image("cover.png")
+            .map(|image| image.path().to_path_buf()),
         Ok(root.join("attachments/cover.png"))
     );
     // hidden.png ไม่ได้อยู่ใน cache จึงถูกหาใหม่จากดิสก์ตอนนี้ และไฟล์ถูกลบไปแล้ว
     assert!(index.resolve_image("hidden.png").is_err());
+}
+
+// ชนิดรูปดูจากเนื้อไฟล์ ไม่ใช่นามสกุล: PNG ที่ตั้งชื่อ .svg ถอดเป็น PNG (ย่อตามกรอบ)
+// และ SVG ที่ตั้งชื่อ .png วาดเป็น SVG เต็มกรอบ (สี่เหลี่ยมแดงทั้งรูป)
+#[test]
+fn image_kind_comes_from_the_bytes_not_the_name() {
+    let vault = Fixture::new();
+    let root = vault.root();
+    image::RgbaImage::from_pixel(40, 20, image::Rgba([0, 0, 255, 255]))
+        .save_with_format(root.join("cover.svg"), image::ImageFormat::Png)
+        .unwrap();
+    assert_eq!(
+        preview(&root, "cover.svg", 100, 10).unwrap().dimensions(),
+        (20, 10)
+    );
+    vault.write("icon.png", &red_svg(10));
+    let drawn = preview(&root, "icon.png", 100, 20).unwrap();
+    assert_eq!(drawn.dimensions(), (20, 20));
+    assert_eq!(drawn.get_pixel(10, 10).0, [255, 0, 0, 255]);
+}
+
+// SVG ที่ประกาศขนาด 100000x100000 ถูกวาดในกรอบที่แสดง (24x24) ไม่ใช่ตามขนาดที่ประกาศ
+#[test]
+fn huge_svg_is_drawn_inside_the_box() {
+    let vault = Fixture::new();
+    vault.write("huge.svg", &red_svg(100_000));
+    assert_eq!(
+        preview(&vault.root(), "huge.svg", 100, 24)
+            .unwrap()
+            .dimensions(),
+        (24, 24)
+    );
+}
+
+// ไฟล์เดิมที่ไม่เปลี่ยนได้รุ่นเดิม (ใช้รูปย่อใน cache ต่อได้) ส่วนไฟล์ที่ถูกเขียนทับได้รุ่นใหม่
+// (key ของ cache รูปย่อต่างจากเดิม จึงไม่แสดงรูปเก่าค้าง)
+#[test]
+fn replaced_file_gets_a_new_version() {
+    let vault = Fixture::new();
+    let root = vault.root();
+    let first = AssetIndex::new(&root).resolve_image("cover.png").unwrap();
+    let again = AssetIndex::new(&root).resolve_image("cover.png").unwrap();
+    assert_eq!(first, again);
+    // ขนาดไฟล์ต่างจากเดิมหนึ่ง byte: รุ่นต้องเปลี่ยนแม้เวลาแก้ไขของระบบไฟล์จะหยาบ
+    let mut bytes = png(2, 2);
+    bytes.push(0);
+    vault.write("attachments/cover.png", &bytes);
+    let replaced = AssetIndex::new(&root).resolve_image("cover.png").unwrap();
+    assert_ne!(first, replaced);
+}
+
+// ไฟล์ที่หาเจอใน vault แล้วถูกสลับเป็น symlink ชี้รูปนอก vault ก่อนถอดรหัส:
+// ตอนถอดรหัสต้องปฏิเสธ ไม่อ่านรูปข้างนอก (ตรวจที่ไฟล์ที่เปิดจริง ไม่ใช่ผลตรวจครั้งก่อน)
+#[cfg(unix)]
+#[test]
+fn file_swapped_for_a_link_outside_is_not_decoded() {
+    let vault = Fixture::new();
+    let root = vault.root();
+    let outside = vault.0.path().join("real-outside.png");
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([0, 255, 0, 255]))
+        .save(&outside)
+        .unwrap();
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([255, 0, 0, 255]))
+        .save(root.join("swap.png"))
+        .unwrap();
+    let found = AssetIndex::new(&root).resolve_image("swap.png").unwrap();
+    fs::remove_file(root.join("swap.png")).unwrap();
+    std::os::unix::fs::symlink(&outside, root.join("swap.png")).unwrap();
+    assert_eq!(found.decode_preview(100, 24), Err(AssetError::OutsideVault));
 }

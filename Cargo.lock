@@ -769,6 +769,7 @@ dependencies = [
  "gpui_renderer_wgpu",
  "image",
  "serde_yaml",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 
@@ -792,6 +793,8 @@ dependencies = [
  "image",
  "imagesize",
  "jiff 1.1.1",
+ "resvg",
+ "same-file",
  "serde",
  "serde_yaml",
  "tempfile",

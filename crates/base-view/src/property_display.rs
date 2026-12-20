@@ -152,12 +152,15 @@ pub fn display_property_value(
             return DisplayValue::Source(value.to_owned());
         }
         let items = split_link_list(value);
-        if lowered == "file.embeds"
-            && matches!(items.as_slice(), [only] if is_image_path(only) && !is_host_like(only))
-        {
-            return DisplayValue::Image {
-                source: items[0].clone(),
-            };
+        if lowered == "file.embeds" {
+            if let [only] = items.as_slice() {
+                let target = link_target(only);
+                if target.is_image && !is_host_like(&target.href) {
+                    return DisplayValue::Image {
+                        source: target.href,
+                    };
+                }
+            }
         }
         if !items.is_empty() {
             return DisplayValue::UnderlinedUrls { urls: items };
@@ -238,25 +241,32 @@ fn parse_link(value: &str) -> Option<LinkTarget> {
         let inner = &body[2..body.len() - 2];
         let href = inner.split('|').next()?.split('#').next()?.trim();
         // `![[note]]` เป็น embed ของ note ไม่ใช่รูป: นับรูปตามนามสกุลเท่านั้น
-        return (!href.is_empty()).then(|| LinkTarget {
-            href: href.to_owned(),
-            is_image: is_image_path(href),
-        });
+        return (!href.is_empty()).then(|| link_target(href));
     }
     if body.starts_with('[') {
-        let dest = markdown_destination(body)?;
-        return Some(LinkTarget {
-            href: dest.to_owned(),
-            is_image: is_image_path(dest),
-        });
+        return markdown_destination(body).map(link_target);
     }
-    if is_url(trimmed) {
-        return Some(LinkTarget {
-            href: trimmed.to_owned(),
-            is_image: is_image_path(trimmed),
-        });
+    is_url(trimmed).then(|| link_target(trimmed))
+}
+
+/// เป้าหมายของ link หนึ่งตัว: URL ภายนอกเป็นลิงก์เสมอ (ไม่โหลดรูปจากเน็ตและไม่ส่งไปหาใน vault)
+/// ส่วน path ใน vault ตัด `/` ตัวเดียวข้างหน้า (= vault root) ให้ตรงกับ bare path
+/// `//host` ไม่ตัด เพื่อให้ตัวกรอง host path ยังเห็นและปฏิเสธได้
+fn link_target(href: &str) -> LinkTarget {
+    if is_url(href) {
+        return LinkTarget {
+            href: href.to_owned(),
+            is_image: false,
+        };
     }
-    None
+    let href = match href.strip_prefix('/') {
+        Some(rest) if !rest.is_empty() && !rest.starts_with('/') => rest,
+        _ => href,
+    };
+    LinkTarget {
+        href: href.to_owned(),
+        is_image: is_image_path(href),
+    }
 }
 
 /// Destination of `[label](dest)`, `[label](<dest>)` or `[label](dest "title")`.
@@ -313,10 +323,7 @@ fn parse_relative_link(value: &str) -> Option<LinkTarget> {
         None if !href.contains('/') => return None,
         None => {}
     }
-    Some(LinkTarget {
-        href: href.to_owned(),
-        is_image: is_image_path(href),
-    })
+    Some(link_target(href))
 }
 
 fn parse_image_path(value: &str) -> Option<LinkTarget> {
@@ -520,7 +527,8 @@ mod tests {
     #[test]
     fn markdown_links_are_links_in_preview() {
         for (value, href) in [
-            ("[Notes](/notes/a.md)", "/notes/a.md"),
+            // `/` นำหน้า = จาก vault root เหมือน bare path จึงตัดออกแบบเดียวกัน
+            ("[Notes](/notes/a.md)", "notes/a.md"),
             ("[A](notes/a.md \"Title\")", "notes/a.md"),
             ("[A](<notes/my note.md>)", "notes/my note.md"),
         ] {
@@ -724,6 +732,59 @@ mod tests {
             ),
             DisplayValue::UnderlinedUrls {
                 urls: vec!["C:/Users/me/x.png".into()]
+            }
+        );
+    }
+
+    #[test]
+    fn vault_rooted_images_drop_the_leading_slash() {
+        let image = DisplayValue::Image {
+            source: "assets/cover.png".into(),
+        };
+        for value in ["![cover](/assets/cover.png)", "![[/assets/cover.png]]"] {
+            assert_eq!(
+                display_value(value, DisplayContext::preview()),
+                image,
+                "{value}"
+            );
+        }
+        assert_eq!(
+            display_property_value("cover", "/assets/cover.png", DisplayContext::preview()),
+            image
+        );
+        assert_eq!(
+            display_property_value(
+                "file.embeds",
+                "/assets/cover.png",
+                DisplayContext::preview()
+            ),
+            image
+        );
+    }
+
+    #[test]
+    fn remote_image_urls_stay_links() {
+        let url = "https://example.org/cover.png";
+        let link = DisplayValue::UnderlinedUrl {
+            label: url.into(),
+            href: url.into(),
+        };
+        for value in [url, "![cover](https://example.org/cover.png)"] {
+            assert_eq!(
+                display_value(value, DisplayContext::preview()),
+                link,
+                "{value}"
+            );
+            assert_eq!(
+                display_property_value("cover", value, DisplayContext::preview()),
+                link,
+                "{value}"
+            );
+        }
+        assert_eq!(
+            display_property_value("file.embeds", url, DisplayContext::preview()),
+            DisplayValue::UnderlinedUrls {
+                urls: vec![url.into()]
             }
         );
     }
