@@ -30,6 +30,13 @@ pub enum SourceSpec {
 pub struct Dataset {
     pub documents: Vec<Document>,
 }
+/// หลักฐานว่าไฟล์บนดิสก์เป็นเวอร์ชันเดียวกับที่เราเปิดมา
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fingerprint {
+    pub modified: Option<std::time::SystemTime>,
+    pub len: u64,
+}
+
 #[derive(Debug)]
 pub enum DocumentStoreError {
     Missing {
@@ -50,6 +57,10 @@ pub enum DocumentStoreError {
         path: PathBuf,
         source: std::io::Error,
     },
+    /// ไฟล์บนดิสก์เปลี่ยนไปหลังเปิด (มีคน/เครื่องมืออื่นแก้) — ไม่เขียนทับ
+    Conflict {
+        path: PathBuf,
+    },
 }
 impl fmt::Display for DocumentStoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -65,6 +76,11 @@ impl fmt::Display for DocumentStoreError {
                 write!(f, "restore destination already exists: {}", path.display())
             }
             Self::Io { path, source } => write!(f, "I/O error ({}): {source}", path.display()),
+            Self::Conflict { path } => write!(
+                f,
+                "document changed on disk since it was opened: {}",
+                path.display()
+            ),
         }
     }
 }
@@ -165,6 +181,34 @@ impl DocumentStore {
             .map(|p| self.read(&p))
             .collect::<Result<Vec<_>, _>>()
             .map(|documents| Dataset { documents })
+    }
+
+    /// ลายนิ้วมือของไฟล์บนดิสก์ — ใช้ตรวจว่าไฟล์ถูกแก้จากข้างนอกก่อนเขียนทับ
+    pub fn fingerprint(&self, relative: &Path) -> Option<Fingerprint> {
+        let metadata = fs::metadata(self.root.join(relative)).ok()?;
+        Some(Fingerprint {
+            modified: metadata.modified().ok(),
+            len: metadata.len(),
+        })
+    }
+
+    /// เขียนโดยยืนยันว่าไฟล์บนดิสก์ยังเหมือนตอนเปิด (`expected`)
+    ///
+    /// `None` = ไม่ตรวจ (ใช้ตอนสร้างไฟล์ใหม่หรือผู้เรียกไม่ได้เปิดมาก่อน)
+    pub fn write_checked(
+        &self,
+        document: &Document,
+        expected: Option<Fingerprint>,
+    ) -> Result<(), DocumentStoreError> {
+        if let Some(expected) = expected {
+            let current = self.fingerprint(&document.path);
+            if current != Some(expected) {
+                return Err(DocumentStoreError::Conflict {
+                    path: document.path.clone(),
+                });
+            }
+        }
+        self.write(document)
     }
 
     pub fn write(&self, document: &Document) -> Result<(), DocumentStoreError> {

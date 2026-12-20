@@ -985,6 +985,41 @@ fn write_keeps_original_frontmatter_formatting_when_values_unchanged() {
 }
 
 #[test]
+fn write_checked_refuses_to_overwrite_a_file_changed_on_disk() {
+    let root = temp_vault("conflict");
+    write_document(&root, "notes/race.md", "เดิม\n");
+    let store = DocumentStore::new(&root);
+    let mut document = store.read(Path::new("notes/race.md")).expect("read");
+    let opened = store
+        .fingerprint(Path::new("notes/race.md"))
+        .expect("fingerprint");
+
+    // มีคน/เครื่องมืออื่นเขียนไฟล์นี้หลังเราเปิด
+    std::thread::sleep(std::time::Duration::from_millis(10));
+    write_document(&root, "notes/race.md", "แก้จากที่อื่น\n");
+
+    document.body = "ของเรา\n".to_owned();
+    let refused = store.write_checked(&document, Some(opened));
+    assert!(
+        matches!(refused, Err(DocumentStoreError::Conflict { .. })),
+        "ต้องปฏิเสธเมื่อไฟล์เปลี่ยน: {refused:?}"
+    );
+    let on_disk = fs::read_to_string(root.join("notes/race.md")).expect("read file");
+    assert_eq!(on_disk, "แก้จากที่อื่น\n", "ห้ามเขียนทับงานคนอื่น");
+
+    // เปิดใหม่ (fingerprint ใหม่) แล้วเขียนได้
+    let fresh = store
+        .fingerprint(Path::new("notes/race.md"))
+        .expect("fingerprint");
+    document.body = "ของเรา\n".to_owned();
+    store.write_checked(&document, Some(fresh)).expect("write");
+    assert_eq!(
+        fs::read_to_string(root.join("notes/race.md")).expect("read file"),
+        "ของเรา\n"
+    );
+}
+
+#[test]
 fn write_rebuilds_frontmatter_when_a_value_changes() {
     let root = temp_vault("frontmatter-changed");
     let original = "---\n# โน้ตส่วนตัว\nzeta: 1\n---\nเนื้อหาเดิม\n";

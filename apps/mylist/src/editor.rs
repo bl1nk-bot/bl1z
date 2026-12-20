@@ -86,6 +86,12 @@ pub struct EditorView {
     /// markers.json — ไฟล์เสียจะถูกล็อกไม่ให้บันทึกทับ
     marker_file: MarkerFile,
     current_path: Option<String>,
+    /// มีการแก้ที่ยังไม่ถูกเขียนลงดิสก์
+    dirty: bool,
+    /// ลายนิ้วมือของไฟล์ตอนเปิด/หลังเขียนสำเร็จ — กันเขียนทับงานที่คนอื่นแก้
+    saved_fingerprint: Option<mylist_core::Fingerprint>,
+    /// รอบของ autosave (ทิ้งรอบเก่าเมื่อมีการแก้ใหม่)
+    autosave_tick: u64,
     settings: Settings,
     i18n: I18n,
     _sub: Subscription,
@@ -114,6 +120,8 @@ impl EditorView {
         }
         let sub = cx.subscribe(&editor, |this, _input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
+                this.dirty = true;
+                this.schedule_autosave(cx);
                 this.refresh(cx);
             }
         });
@@ -158,6 +166,9 @@ impl EditorView {
             markers: Markers::default(),
             marker_file,
             current_path: None,
+            dirty: false,
+            saved_fingerprint: None,
+            autosave_tick: 0,
             i18n,
             settings,
             _sub: sub,
@@ -284,6 +295,11 @@ impl EditorView {
     /// ไม่ผ่าน doc IR โดยตั้งใจ — ข้อความต้นฉบับต้องกลับไปเหมือนเดิมทุก byte
     /// (frontmatter ส่งกลับทั้งบล็อก store จึงคง comment/ลำดับ key ของผู้ใช้)
     fn save_document(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.write_current(cx);
+    }
+
+    /// ตัวเขียนจริง — autosave เรียกได้โดยไม่ต้องมี Window
+    fn write_current(&mut self, cx: &mut Context<Self>) {
         let Some(relative) = self.current_path.clone() else {
             let message = logged(&self.i18n, "notice.save_no_file", &[], &"no note is open");
             self.pending_notices.push(message);
@@ -325,10 +341,50 @@ impl EditorView {
             // store อ่าน links ตอนเปิดไฟล์เท่านั้น ไม่ได้ใช้ตอนเขียน
             links: Vec::new(),
         };
-        if let Err(error) = DocumentStore::new(root).write(&document) {
-            self.report_failure("notice.save_failed", &[("file", &relative)], &error);
+        let store = DocumentStore::new(root);
+        match store.write_checked(&document, self.saved_fingerprint) {
+            Ok(()) => {
+                self.saved_fingerprint = store.fingerprint(&document.path);
+                self.dirty = false;
+            }
+            Err(mylist_core::DocumentStoreError::Conflict { .. }) => {
+                self.report_failure(
+                    "notice.save_conflict",
+                    &[("file", &relative)],
+                    &"file changed on disk",
+                );
+            }
+            Err(error) => {
+                self.report_failure("notice.save_failed", &[("file", &relative)], &error);
+            }
         }
         cx.notify();
+    }
+
+    /// นัด autosave หลังหยุดพิมพ์ — รอบใหม่ทับรอบเก่า (แก้รัว ๆ ไม่เขียนถี่)
+    fn schedule_autosave(&mut self, cx: &mut Context<Self>) {
+        if self.current_path.is_none() {
+            return;
+        }
+        self.autosave_tick = self.autosave_tick.wrapping_add(1);
+        let tick = self.autosave_tick;
+        let delay = std::time::Duration::from_millis(AUTOSAVE_IDLE_MS);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(delay).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.autosave_tick == tick && this.dirty {
+                    this.flush(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// เขียนสิ่งที่แก้ลงดิสก์ (autosave และ Ctrl+S ใช้ทางเดียวกัน)
+    fn flush(&mut self, cx: &mut Context<Self>) {
+        if self.current_path.is_some() {
+            self.write_current(cx);
+        }
     }
 
     /// บรรทัดปัจจุบัน (0-based)
@@ -579,6 +635,9 @@ impl EditorView {
             .cloned()
             .unwrap_or_default();
         self.current_path = Some(key);
+        self.saved_fingerprint = store.fingerprint(path);
+        self.dirty = false;
+        self.autosave_tick = self.autosave_tick.wrapping_add(1);
         self.table_open = false;
         self.table_loads.cancel();
         self.view = None;
@@ -2451,6 +2510,9 @@ fn preview_icon(
         .text_color(colors.muted)
         .into_any_element()
 }
+
+/// หลังหยุดพิมพ์นานเท่านี้ (มิลลิวินาที) จึงเขียนลงดิสก์
+const AUTOSAVE_IDLE_MS: u64 = 1200;
 
 /// สีของการ์ด callout จากชื่อสีใน IR (`yellow_bg`, `red_bg`, `blue_bg`, …)
 fn callout_tint(name: &str) -> Option<Hsla> {

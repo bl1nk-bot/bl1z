@@ -61,6 +61,7 @@ notice:
   save_failed: "Couldn't save {file}. See the log for details."
   save_no_file: "Couldn't save: no note is open."
   link_missing: "Couldn't find the note {file}."
+  save_conflict: "{file} changed on disk — not overwritten. Open it again to keep both versions."
 mode:
   edit: Edit
   preview: Preview
