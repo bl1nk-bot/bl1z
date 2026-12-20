@@ -14,15 +14,15 @@ imagesize = "0.15"
 roxmltree = "0.21"
 # ถอดรหัสรูปแล้วย่อเหลือขนาดที่แสดง (ไม่เก็บรูปเต็มขนาดไว้ในหน่วยความจำ)
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
-# เทียบว่าไฟล์ที่เปิดอยู่คือไฟล์เดียวกับ path จริงใต้ vault (กันการสลับไฟล์ระหว่างตรวจกับอ่าน)
-same-file = "1"
+# path จริงของไฟล์ที่เปิดอยู่ (จากระบบ ไม่ใช่การ resolve path ซ้ำ) ใช้ตรวจว่าไฟล์อยู่ใต้ vault
+filepath = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_yaml = "0.9"
+thiserror = "2"
 
 [target.'cfg(unix)'.dependencies]
 # เปิดไฟล์รูปแบบ O_NONBLOCK ไม่ให้ค้างถ้าไฟล์ถูกสลับเป็น FIFO
 libc = "0.2"
-serde = { version = "1", features = ["derive"] }
-serde_yaml = "0.9"
-thiserror = "2"
 
 [dev-dependencies]
 tempfile = "3"

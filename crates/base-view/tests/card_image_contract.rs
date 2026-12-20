@@ -177,3 +177,86 @@ fn no_image_anywhere_is_none() {
     vault.write("a.md", "---\ncover: plain\n---\nไม่มีรูป [[other]]\n");
     assert_eq!(cover_of(&vault.root(), &vault.row("a.md")), None);
 }
+
+// หลายแถวลิงก์ไปโน้ต book เดียวกัน: อ่านโน้ตนั้นครั้งเดียวต่อการโหลด (ตัวหารูปเดียวกัน)
+// ลบ book.md หลังหาของแถวแรกแล้ว แถวที่สองยังได้รูปเดิมจากผลที่เก็บไว้ ไม่อ่านไฟล์ซ้ำ
+#[test]
+fn linked_note_is_read_once_per_load() {
+    let vault = Fixture::new();
+    vault.write("book.md", "---\ncover: \"[[dune.png]]\"\n---\n");
+    vault.write("a.md", "---\ncover: \"[[book]]\"\n---\n");
+    vault.write("b.md", "---\ncover: \"[[book]]\"\n---\n");
+    let (a, b) = (vault.row("a.md"), vault.row("b.md"));
+    let assets = AssetIndex::new(vault.root());
+    let (first, _) = shown(card_cover(&assets, &a.cells, Some("cover")));
+    fs::remove_file(vault.root().join("book.md")).unwrap();
+    let (second, origin) = shown(card_cover(&assets, &b.cells, Some("cover")));
+    assert_eq!(first, vault.root().join("attachments/dune.png"));
+    assert_eq!(second, first);
+    assert_eq!(
+        origin,
+        CardImageOrigin::Linked {
+            note: "book".into()
+        }
+    );
+}
+
+// โน้ตนามสกุล .markdown (ตัวโหลดตารางอ่านได้) ก็เป็นโน้ตที่ลิงก์มาได้เหมือน .md
+#[test]
+fn linked_markdown_extension_note_is_used() {
+    let vault = Fixture::new();
+    vault.write("book.markdown", "---\ncover: \"[[dune.png]]\"\n---\n");
+    vault.write("a.md", "---\ncover: \"[[book]]\"\n---\n");
+    let (path, origin) = shown(cover_of(&vault.root(), &vault.row("a.md")));
+    assert_eq!(path, vault.root().join("attachments/dune.png"));
+    assert_eq!(
+        origin,
+        CardImageOrigin::Linked {
+            note: "book".into()
+        }
+    );
+}
+
+// ลิงก์รูปแบบ path สัมพัทธ์จากโฟลเดอร์ของโน้ต (`../attachments/pic.png` ใน notes/a.md)
+// หาจากโฟลเดอร์ของโน้ตก่อน ได้ attachments/pic.png ที่อยู่ใน vault
+// ส่วนที่ถอยเกินราก vault ยังใช้ไม่ได้
+#[test]
+fn content_image_relative_to_the_note_folder() {
+    let vault = Fixture::new();
+    vault.write("notes/a.md", "ปก ![](../attachments/pic.png)\n");
+    let (path, origin) = shown(cover_of(&vault.root(), &vault.row("notes/a.md")));
+    assert_eq!(path, vault.root().join("attachments/pic.png"));
+    assert_eq!(origin, CardImageOrigin::Content);
+    vault.write("notes/b.md", "นอก ![](../../outside.png)\n");
+    assert_eq!(cover_of(&vault.root(), &vault.row("notes/b.md")), None);
+}
+
+// รูปที่ชื่อไฟล์มีจุลภาค (`my, cover.png`) เป็นรูปเดียว ไม่ถูกแยกเป็น `my` กับ `cover.png`
+// (ซึ่งจะได้ attachments/cover.png ผิดรูป)
+#[test]
+fn image_name_with_comma_is_one_image() {
+    let vault = Fixture::new();
+    vault.image("my, cover.png");
+    vault.write("a.md", "![[attachments/my, cover.png]]\n");
+    let (path, _) = shown(cover_of(&vault.root(), &vault.row("a.md")));
+    assert_eq!(path, vault.root().join("attachments/my, cover.png"));
+}
+
+// โน้ตที่ลิงก์มามี frontmatter ที่ใช้ alias ซ้อนขยายเป็นข้อมูลมหาศาล (YAML bomb):
+// ไม่อ่านค่าจากโน้ตนั้น การ์ดถอยไปใช้รูปในเนื้อหาของตัวเอง และจบเร็ว ไม่กินหน่วยความจำ
+#[test]
+fn linked_note_with_yaml_alias_bomb_is_skipped() {
+    let vault = Fixture::new();
+    let items = vec!["x"; 300].join(", ");
+    let aliases = vec!["*a"; 3000].join(", ");
+    vault.write(
+        "bomb.md",
+        &format!("---\nlist: &a [{items}]\nboom: [{aliases}]\ncover: \"[[dune.png]]\"\n---\n"),
+    );
+    vault.write("a.md", "---\ncover: \"[[bomb]]\"\n---\n![[pic.png]]\n");
+    let started = std::time::Instant::now();
+    let (path, origin) = shown(cover_of(&vault.root(), &vault.row("a.md")));
+    assert_eq!(path, vault.root().join("attachments/pic.png"));
+    assert_eq!(origin, CardImageOrigin::Content);
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
+}

@@ -253,8 +253,10 @@ pub(crate) enum CellContent {
 
 /// ค่าในช่องตามนโยบายแสดงผลของ base-view: ลิงก์ขีดเส้นใต้
 ///
-/// ตารางไม่วาดรูป รูปที่หาเจอใน vault แสดงเป็นลิงก์ชื่อไฟล์ (รูปแสดงที่หน้าการ์ด [`base_view::card`])
-/// รูปที่หาไม่เจอหรือใช้ไม่ได้แสดงเหตุผล ไม่ซ่อน
+/// ตารางไม่วาดรูป (รูปแสดงที่หน้าการ์ด [`base_view::card`]) จึงตรวจแค่ที่ตอนหารูปตรวจได้โดยไม่ถอดรหัส:
+/// รูปที่หาเจอใน vault แสดงเป็นลิงก์ชื่อไฟล์ ส่วนที่หาไม่เจอ อยู่นอก vault ใหญ่เกิน
+/// อ่านหัวไฟล์ไม่ได้ หรือ SVG ที่อ้างไฟล์ภายนอก แสดงเหตุผล ไม่ซ่อน
+/// (ข้อมูลภาพที่เสียกลางไฟล์รู้ได้ตอนถอดรหัสเท่านั้น ซึ่งตารางไม่ทำ)
 pub(crate) fn cell_display(column: &str, value: &str, assets: Option<&AssetIndex>) -> CellContent {
     match display_property_value(column, value, DisplayContext::preview()) {
         DisplayValue::Image { source } => {
@@ -272,7 +274,8 @@ pub(crate) fn cell_display(column: &str, value: &str, assets: Option<&AssetIndex
     }
 }
 
-/// element ของช่องตาม [`cell_display`]; รูปสูง `image_h` (ตารางใช้ความสูงแถว การ์ดใช้ภาพหน้าการ์ด)
+/// element ของช่องตาม [`cell_display`]: ลิงก์ขีดเส้นใต้ ข้อความ หรือคำเตือนของรูปที่ใช้ไม่ได้
+/// (ไม่มีรูป: ตารางและรายละเอียดของการ์ดแสดงรูปเป็นชื่อไฟล์ รูปอยู่ที่หน้าการ์ด)
 pub(crate) fn cell_content(column: &str, value: String, assets: Option<&AssetIndex>) -> AnyElement {
     match cell_display(column, &value, assets) {
         CellContent::Warning(text) | CellContent::Text(text) => {

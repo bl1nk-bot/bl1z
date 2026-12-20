@@ -525,6 +525,19 @@ mod tests {
         assert!(line.contains(&format!("อีก {hidden} รายการ")), "{line}");
     }
 
+    // ชื่อ syntax scope ยาว 10,000 ตัวที่ค่าเสีย: ไลบรารีไม่รู้จัก scope นั้นจึงข้ามไปโดยไม่ถือเป็นปัญหา
+    // รายงานจึงไม่มีชื่อ scope ยาวโผล่ (scope ที่ทำให้รายงานได้คือชื่อที่ไลบรารีรู้จักซึ่งสั้นเสมอ)
+    #[test]
+    fn unknown_long_syntax_scope_never_reaches_problems() {
+        let mut zed = sample();
+        let scope = "s".repeat(10_000);
+        zed["themes"][0]["style"]["syntax"] = json!({ scope: 5, "comment": 5 });
+        let (_, problems) = to_theme_set(&zed);
+        let line = problems.join("\n");
+        assert!(line.contains("syntax.comment"), "{line}");
+        assert!(!line.contains(&"s".repeat(MAX_VALUE_CHARS + 1)), "{line}");
+    }
+
     // ไฟล์ที่มีรายการที่ไม่ใช่ธีม 5,000 รายการ: รายงานบรรทัดเดียว บอกลำดับแรก ๆ และจำนวนที่เหลือ
     #[test]
     fn many_non_theme_entries_are_one_bounded_line() {

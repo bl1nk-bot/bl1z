@@ -1278,6 +1278,56 @@ fn find_button(
         .into_any_element()
 }
 
+/// จำนวนบรรทัดรายละเอียดสูงสุดที่ลง log ต่อปัญหาหนึ่งชนิดต่อการโหลด
+const MAX_LOGGED_LINES: usize = 20;
+/// ความยาวสูงสุดของแต่ละค่าใน log (ชื่อสูตร path คอลัมน์ ข้อความ) ค่าจากไฟล์ของผู้ใช้ยาวได้ไม่จำกัด
+const MAX_LOGGED_CHARS: usize = 200;
+
+/// บรรทัด log ของสูตรที่คำนวณไม่ได้: ไม่เกิน [`MAX_LOGGED_LINES`] บรรทัดที่ตัดค่าสั้น
+/// และอีกบรรทัดบอกจำนวนที่ไม่ได้ลง (ตารางใหญ่ที่สูตรเสียทุกแถวไม่ท่วม log)
+fn cell_error_lines(errors: &[base_view::formula::CellError]) -> Vec<String> {
+    let cut = |text: &str| mylist_core::log::excerpt(text, MAX_LOGGED_CHARS);
+    bounded_lines(
+        "table.cell_errors",
+        errors.iter().map(|error| {
+            format!(
+                "formula.{} @ {}: {}",
+                cut(&error.formula),
+                cut(&error.path),
+                cut(&error.message)
+            )
+        }),
+        errors.len(),
+    )
+}
+
+/// บรรทัด log ของ summary ที่คำนวณไม่ได้ (คอลัมน์, เหตุผล) จำกัดแบบเดียวกับ [`cell_error_lines`]
+fn summary_error_lines(failed: &[(String, String)]) -> Vec<String> {
+    let cut = |text: &str| mylist_core::log::excerpt(text, MAX_LOGGED_CHARS);
+    bounded_lines(
+        "table.summary_failed",
+        failed
+            .iter()
+            .map(|(column, error)| format!("{}: {}", cut(column), cut(error))),
+        failed.len(),
+    )
+}
+
+/// `lines` แรก ๆ ไม่เกิน [`MAX_LOGGED_LINES`] นำหน้าด้วย `key` ที่เหลือ (จาก `total`) บอกเป็นจำนวน
+fn bounded_lines(key: &str, lines: impl Iterator<Item = String>, total: usize) -> Vec<String> {
+    let mut out: Vec<String> = lines
+        .take(MAX_LOGGED_LINES)
+        .map(|line| format!("{key}: {line}"))
+        .collect();
+    if total > MAX_LOGGED_LINES {
+        out.push(format!(
+            "{key}: อีก {} รายการไม่ได้ลง log",
+            total - MAX_LOGGED_LINES
+        ));
+    }
+    out
+}
+
 /// สิ่งที่ต้องใช้โหลดวิวหนึ่งรอบ คัดลอกจากสถานะหน้าจอ จึงส่งไป thread เบื้องหลังได้
 struct ViewRequest {
     root: Option<PathBuf>,
@@ -1398,11 +1448,8 @@ fn prepare_view(
     let report = base_view::formula::apply(&mut table, &base.formulas, &view.order, &budget)
         .map_err(|error| fail("table.formula_failed", &error))?;
     if !report.cell_errors.is_empty() {
-        for error in &report.cell_errors {
-            mylist_core::log::write(&format!(
-                "table.cell_errors: formula.{} @ {}: {}",
-                error.formula, error.path, error.message
-            ));
+        for line in cell_error_lines(&report.cell_errors) {
+            mylist_core::log::write(&line);
         }
         let count = report.cell_errors.len().to_string();
         notes.push(i18n.format("table.cell_errors", &[("count", &count)]));
@@ -1430,7 +1477,7 @@ fn prepare_view(
                     base_view::group_table(&mut model.table, group_by, view.group_order.as_deref());
             }
             // summary ที่เสียแจ้งรวมครั้งเดียว (รายละเอียดราย column ลง log) คอลัมน์อื่นยังแสดง
-            let mut summary_failed = false;
+            let mut failed = Vec::new();
             for (column, summary) in base_view::summary::compute(
                 &model.table,
                 &view.summaries,
@@ -1442,15 +1489,13 @@ fn prepare_view(
                     Ok(text) => {
                         model.summaries.insert(column, text);
                     }
-                    Err(error) => {
-                        mylist_core::log::write(&format!(
-                            "table.summary_failed: {column}: {error}"
-                        ));
-                        summary_failed = true;
-                    }
+                    Err(error) => failed.push((column, error.to_string())),
                 }
             }
-            if summary_failed {
+            for line in summary_error_lines(&failed) {
+                mylist_core::log::write(&line);
+            }
+            if !failed.is_empty() {
                 notes.push(i18n.t("table.summary_failed").to_owned());
             }
             // ไม่มี groupBy = แสดงแถวตรง ๆ; มี groupBy แต่กลุ่มถูกซ่อนหมด = ไม่มีแถว
@@ -1462,7 +1507,8 @@ fn prepare_view(
         }
         ViewKind::Cards => {
             // รูปหน้าการ์ด (cover, โน้ตที่ลิงก์มา, รูปในเนื้อหา) หาตอนโหลด ไม่ใช่ตอนวาด:
-            // โน้ตที่ลิงก์มาถูกอ่านครั้งเดียว และ frame แรกของ vault ใหญ่ไม่ค้าง
+            // ตัวหารูปตัวเดียวของการโหลดนี้เก็บผล โน้ตที่หลายแถวลิงก์ไปจึงถูกอ่านครั้งเดียว
+            // และ frame แรกของ vault ใหญ่ไม่ค้าง (ถอดรหัสรูปเฉพาะการ์ดที่เห็น ตอนวาด)
             let cover = layout::view_option(view, "image");
             if let Some(assets) = model.assets.as_ref() {
                 model.card_covers = model
@@ -1504,6 +1550,7 @@ fn view_model(i18n: &I18n, kind: ViewKind, table: base_view::Table, root: PathBu
         lines,
         card_covers: Vec::new(),
         linked_label: i18n.t("view.linked_from").to_owned(),
+        cards_width: std::cell::Cell::new(crate::views::DEFAULT_CARDS_WIDTH),
         graph: Default::default(),
         hidden_label: i18n.t("view.hidden").to_owned(),
     }
@@ -1689,5 +1736,39 @@ mod tests {
     #[test]
     fn replace_all_rejects_only_empty_query() {
         assert!(!replace_all_allowed(""));
+    }
+
+    // ตาราง 5,000 แถวที่สูตรชื่อยาว 10,000 ตัวคำนวณไม่ได้ทุกแถว: log ไม่เกิน 20 บรรทัดที่ตัดสั้น
+    // ทุกบรรทัด และอีกหนึ่งบรรทัดบอกจำนวนที่ไม่ได้ลง (ไม่ใช่ 5,000 บรรทัดยาวเท่าชื่อสูตร)
+    #[test]
+    fn formula_errors_are_logged_bounded() {
+        let errors: Vec<base_view::formula::CellError> = (0..5_000)
+            .map(|row| base_view::formula::CellError {
+                formula: "f".repeat(10_000),
+                path: format!("{}/{row}.md", "p".repeat(10_000)),
+                message: "m".repeat(10_000),
+            })
+            .collect();
+        let lines = super::cell_error_lines(&errors);
+        assert_eq!(lines.len(), 21, "{}", lines.len());
+        assert!(lines.iter().all(|line| line.chars().count() <= 1_000));
+        assert!(lines[20].contains("4980"), "{}", lines[20]);
+    }
+
+    // summary ที่คำนวณไม่ได้หลายพันคอลัมน์ (จาก .base ที่ประกาศคอลัมน์ชื่อยาวไว้มาก): log ถูกจำกัดแบบเดียวกัน
+    #[test]
+    fn summary_errors_are_logged_bounded() {
+        let failed: Vec<(String, String)> = (0..3_000)
+            .map(|column| {
+                (
+                    format!("{}{column}", "c".repeat(10_000)),
+                    "e".repeat(10_000),
+                )
+            })
+            .collect();
+        let lines = super::summary_error_lines(&failed);
+        assert_eq!(lines.len(), 21, "{}", lines.len());
+        assert!(lines.iter().all(|line| line.chars().count() <= 1_000));
+        assert!(lines[20].contains("2980"), "{}", lines[20]);
     }
 }

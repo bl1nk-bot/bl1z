@@ -6,19 +6,44 @@
 //!    คือ cover ของโน้ตนั้น (property ชื่อเดียวกัน) หรือรูปแรกในเนื้อหาของโน้ตนั้น ตามลิงก์ชั้นเดียว
 //! 3. รูปแรกที่ลิงก์หรือฝังในเนื้อหาของโน้ตเอง
 //!
+//! ลิงก์ที่มี `/` หาจากโฟลเดอร์ของโน้ตที่ลิงก์ก่อน (เช่น `../attachments/a.png`) แล้วค่อยจากราก vault
 //! ทุกไฟล์ (รูปและโน้ตที่ลิงก์มา) ผ่านตัวหาของ vault: ไม่ออกนอก vault ทั้งทาง `..` path เต็ม และ symlink
+//! โน้ตที่ลิงก์มาอ่านครั้งเดียวต่อตัวหา (ต่อการโหลด) แม้หลายแถวลิงก์โน้ตเดียวกัน
 
 use crate::asset::{open_inside, AssetError, AssetIndex, VaultImage};
-use crate::property_display::{image_targets, split_link_list};
+use crate::dataset::LIST_SEPARATOR;
+use crate::property_display::image_targets;
 use crate::{display_property_value, DisplayContext, DisplayValue};
 use std::collections::BTreeMap;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// ขนาดสูงสุดของโน้ตที่ลิงก์มาที่อ่าน (byte) โน้ตที่ยาวกว่าไม่ใช้หารูป
 const MAX_LINKED_NOTE_BYTES: u64 = 4 * 1024 * 1024;
 
+/// นามสกุลของโน้ต markdown ที่ตัวโหลดตารางอ่าน (ลิงก์แบบ Obsidian ละนามสกุลได้)
+const NOTE_EXTENSIONS: [&str; 2] = ["md", "markdown"];
+
+/// จำนวนส่วนที่คั่นด้วย ", " ที่ยอมให้รวมกลับเป็นชื่อไฟล์เดียว (ชื่อไฟล์ที่มีจุลภาค)
+const MAX_JOINED_PARTS: usize = 4;
+
 /// ที่มาของรูปหน้าการ์ด
+///
+/// # Arguments
+///
+/// ไม่มี (ได้จาก [`card_cover`])
+///
+/// # Returns
+///
+/// ไม่มี; `Linked` บอกชื่อโน้ตที่รูปมา ให้แสดงกำกับใต้รูป
+///
+/// # Examples
+///
+/// ```
+/// use base_view::card::CardImageOrigin;
+/// let origin = CardImageOrigin::Linked { note: "dune".into() };
+/// assert_ne!(origin, CardImageOrigin::Cover);
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CardImageOrigin {
     /// property cover ของแถวชี้รูปนี้
@@ -30,6 +55,26 @@ pub enum CardImageOrigin {
 }
 
 /// รูปหน้าการ์ดพร้อมที่มา
+///
+/// # Arguments
+///
+/// ไม่มี (ได้จาก [`card_cover`])
+///
+/// # Returns
+///
+/// ไม่มี; `image` คือรูปที่ผ่านการตรวจแล้ว `origin` คือที่มา
+///
+/// # Examples
+///
+/// ```
+/// use base_view::card::{card_cover, CardCover};
+/// let dir = tempfile::tempdir().unwrap();
+/// image::RgbaImage::new(2, 2).save(dir.path().join("pic.png")).unwrap();
+/// let cells = std::collections::BTreeMap::from([("file.embeds".to_owned(), "pic.png".to_owned())]);
+/// let assets = base_view::asset::AssetIndex::new(dir.path());
+/// let Some(CardCover::Image(card)) = card_cover(&assets, &cells, None) else { panic!() };
+/// assert!(card.image.path().ends_with("pic.png"));
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CardImage {
     pub image: VaultImage,
@@ -37,6 +82,23 @@ pub struct CardImage {
 }
 
 /// สิ่งที่แสดงที่หน้าการ์ด
+///
+/// # Arguments
+///
+/// ไม่มี (ได้จาก [`card_cover`])
+///
+/// # Returns
+///
+/// ไม่มี; `Image` แสดงรูป ส่วน `Broken` แสดง `source` พร้อมเหตุผล
+///
+/// # Examples
+///
+/// ```
+/// use base_view::asset::AssetError;
+/// use base_view::card::CardCover;
+/// let broken = CardCover::Broken { source: "gone.png".into(), error: AssetError::NotFound };
+/// assert!(matches!(broken, CardCover::Broken { .. }));
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CardCover {
     /// รูปที่หาเจอและผ่านการตรวจ
@@ -49,8 +111,9 @@ pub enum CardCover {
 ///
 /// # Arguments
 ///
-/// * `assets` - ตัวหารูปของ vault (ผลการหารูปเก็บใน cache ของตัวนี้)
-/// * `cells` - ค่าของแถว (ต้องมี `file.embeds` / `file.outlinks` จากตัวโหลดตาราง เพื่อหารูปในเนื้อหา)
+/// * `assets` - ตัวหารูปของ vault (ผลการหารูปและโน้ตที่ลิงก์มาเก็บใน cache ของตัวนี้)
+/// * `cells` - ค่าของแถว (ต้องมี `file.embeds` / `file.outlinks` จากตัวโหลดตาราง เพื่อหารูปในเนื้อหา
+///   และ `file.folder` เพื่อหาลิงก์ที่สัมพัทธ์กับโฟลเดอร์ของโน้ต)
 /// * `cover` - ชื่อ property cover ของวิว (`image:`) หรือ `None`
 ///
 /// # Returns
@@ -76,11 +139,12 @@ pub fn card_cover(
     cells: &BTreeMap<String, String>,
     cover: Option<&str>,
 ) -> Option<CardCover> {
+    let folder = cells.get("file.folder").map(String::as_str).unwrap_or("");
     let cover_value = cover.and_then(|key| Some((key, cells.get(key)?)));
     if let Some((key, value)) = cover_value.filter(|(_, value)| !value.trim().is_empty()) {
         let linked = match display_property_value(key, value, DisplayContext::preview()) {
             DisplayValue::Image { source } => {
-                return Some(match assets.resolve_image(&source) {
+                return Some(match resolve_near(assets, folder, &source) {
                     Ok(image) => CardCover::Image(CardImage {
                         image,
                         origin: CardImageOrigin::Cover,
@@ -92,19 +156,19 @@ pub fn card_cover(
             DisplayValue::UnderlinedUrls { urls } => urls,
             DisplayValue::Text(_) | DisplayValue::Source(_) => Vec::new(),
         };
-        if let Some(found) = linked
-            .iter()
-            .find_map(|href| linked_note_image(assets, href, key))
-        {
+        if let Some(found) = linked.iter().find_map(|href| {
+            let note = locate_note(assets, folder, href)?;
+            assets.linked_image(&note, key, || linked_note_image(assets, &note, key))
+        }) {
             return Some(CardCover::Image(found));
         }
     }
     let content = ["file.embeds", "file.outlinks"]
         .iter()
         .filter_map(|key| cells.get(*key))
-        .flat_map(|value| split_link_list(value))
+        .flat_map(|value| value.split(LIST_SEPARATOR))
         .collect::<Vec<_>>();
-    first_image(assets, content.iter().map(String::as_str)).map(|image| {
+    first_image(assets, folder, &content).map(|image| {
         CardCover::Image(CardImage {
             image,
             origin: CardImageOrigin::Content,
@@ -112,20 +176,57 @@ pub fn card_cover(
     })
 }
 
-/// รูปแรกใน `targets` ที่หาเจอใน vault และใช้ได้
-fn first_image<'a>(
-    assets: &AssetIndex,
-    targets: impl IntoIterator<Item = &'a str>,
-) -> Option<VaultImage> {
-    image_targets(targets)
-        .iter()
-        .find_map(|href| assets.resolve_image(href).ok())
+/// รูปแรกในรายการลิงก์ที่หาเจอใน vault และใช้ได้
+///
+/// รายการเป็นข้อความที่คั่นด้วย ", " ซึ่งชื่อไฟล์เองก็มีได้ (`my, cover.png`) จึงลองรวมส่วนที่ติดกัน
+/// (ยาวสุดก่อน ไม่เกิน [`MAX_JOINED_PARTS`] ส่วน) เป็นชื่อเดียวก่อนลองทีละส่วน
+fn first_image(assets: &AssetIndex, folder: &str, parts: &[&str]) -> Option<VaultImage> {
+    (0..parts.len()).find_map(|start| {
+        let last = parts.len().min(start + MAX_JOINED_PARTS);
+        (start..last).rev().find_map(|end| {
+            let joined = parts[start..=end].join(LIST_SEPARATOR);
+            image_targets([joined.trim()])
+                .first()
+                .and_then(|href| resolve_near(assets, folder, href).ok())
+        })
+    })
 }
 
-/// รูปของโน้ตที่ `href` ชี้: cover (property `key`) ของโน้ตนั้น หรือรูปแรกในเนื้อหา ไม่ตามลิงก์ต่อ
-fn linked_note_image(assets: &AssetIndex, href: &str, key: &str) -> Option<CardImage> {
-    let path = locate_note(assets, href)?;
-    let file = open_inside(assets.root(), &path).ok()?;
+/// หารูป `href` จากโฟลเดอร์ `folder` ของโน้ตที่ลิงก์ก่อน (เมื่อ `href` เป็น path) แล้วค่อยจากราก vault
+fn resolve_near(assets: &AssetIndex, folder: &str, href: &str) -> Result<VaultImage, AssetError> {
+    if let Some(near) = near_note(folder, href) {
+        match assets.resolve_image(&near) {
+            Err(AssetError::NotFound) => {}
+            found => return found,
+        }
+    }
+    assets.resolve_image(href)
+}
+
+/// path จากราก vault ของ `href` ที่สัมพัทธ์กับโฟลเดอร์ `folder` (คิดจากตัวอักษร ไม่แตะดิสก์)
+///
+/// `None` เมื่อ `href` เป็นแค่ชื่อไฟล์ (หาตามชื่อทั้ง vault แทน) เป็น path เต็ม
+/// โน้ตอยู่ที่ราก vault หรือ `..` ถอยเกินราก vault
+fn near_note(folder: &str, href: &str) -> Option<String> {
+    if folder.is_empty() || !href.contains('/') || href.starts_with('/') {
+        return None;
+    }
+    let mut parts: Vec<&str> = folder.split('/').filter(|part| !part.is_empty()).collect();
+    for part in href.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            name => parts.push(name),
+        }
+    }
+    Some(parts.join("/"))
+}
+
+/// รูปของโน้ต `note`: cover (property `key`) ของโน้ตนั้น หรือรูปแรกในเนื้อหา ไม่ตามลิงก์ต่อ
+fn linked_note_image(assets: &AssetIndex, note: &Path, key: &str) -> Option<CardImage> {
+    let file = open_inside(assets.root(), note).ok()?;
     let mut text = String::new();
     file.take(MAX_LINKED_NOTE_BYTES + 1)
         .read_to_string(&mut text)
@@ -133,32 +234,51 @@ fn linked_note_image(assets: &AssetIndex, href: &str, key: &str) -> Option<CardI
     if text.len() as u64 > MAX_LINKED_NOTE_BYTES {
         return None;
     }
+    // ลิงก์ในโน้ตนั้นสัมพัทธ์กับโฟลเดอร์ของโน้ตนั้น ไม่ใช่ของการ์ด
+    let folder = note
+        .strip_prefix(assets.root())
+        .ok()
+        .and_then(Path::parent)
+        .map(|folder| folder.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_default();
     let (cover, links) = crate::dataset::note_property_and_links(&text, key);
     let cover_image = cover.and_then(|value| {
         match display_property_value(key, &value, DisplayContext::preview()) {
-            DisplayValue::Image { source } => assets.resolve_image(&source).ok(),
+            DisplayValue::Image { source } => resolve_near(assets, &folder, &source).ok(),
             _ => None,
         }
     });
-    let image = cover_image.or_else(|| first_image(assets, links.iter().map(String::as_str)))?;
-    let note = path.file_stem()?.to_string_lossy().into_owned();
+    let links: Vec<&str> = links.iter().map(String::as_str).collect();
+    let image = cover_image.or_else(|| first_image(assets, &folder, &links))?;
+    let name = note.file_stem()?.to_string_lossy().into_owned();
     Some(CardImage {
         image,
-        origin: CardImageOrigin::Linked { note },
+        origin: CardImageOrigin::Linked { note: name },
     })
 }
 
-/// path ของโน้ต markdown ที่ลิงก์ `href` ชี้ใน vault (ลิงก์แบบ Obsidian ละ `.md` ได้)
-fn locate_note(assets: &AssetIndex, href: &str) -> Option<std::path::PathBuf> {
+/// path ของโน้ต markdown ที่ลิงก์ `href` ชี้ใน vault (ลิงก์แบบ Obsidian ละนามสกุลได้)
+/// ลิงก์ที่เป็น path หาจากโฟลเดอร์ `folder` ของการ์ดก่อน แล้วค่อยจากราก vault
+fn locate_note(assets: &AssetIndex, folder: &str, href: &str) -> Option<PathBuf> {
     let is_note = |path: &Path| {
-        path.extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("md"))
+        path.extension().is_some_and(|extension| {
+            NOTE_EXTENSIONS
+                .iter()
+                .any(|note| extension.eq_ignore_ascii_case(note))
+        })
     };
-    if is_note(Path::new(href)) {
-        return assets.locate(href).ok();
-    }
-    assets
-        .locate(&format!("{href}.md"))
-        .ok()
-        .filter(|path| is_note(path))
+    let names: Vec<String> = if is_note(Path::new(href)) {
+        vec![href.to_owned()]
+    } else {
+        NOTE_EXTENSIONS
+            .iter()
+            .map(|extension| format!("{href}.{extension}"))
+            .collect()
+    };
+    names.iter().find_map(|name| {
+        near_note(folder, name)
+            .into_iter()
+            .chain([name.clone()])
+            .find_map(|target| assets.locate(&target).ok().filter(|path| is_note(path)))
+    })
 }
