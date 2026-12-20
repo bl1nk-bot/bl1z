@@ -20,7 +20,7 @@ use gpui::{
 use mylist_core::complete::{
     cycle_index, token_prefix, word_candidates, CompletionEngine, Symbol, SymbolKind,
 };
-use mylist_core::{DocumentStore, MarkerKind, MarkerStore, Markers, SourceSpec};
+use mylist_core::{DocumentStore, MarkerFile, MarkerKind, Markers, SourceSpec};
 use std::path::PathBuf;
 
 #[derive(Clone)]
@@ -46,13 +46,19 @@ pub struct EditorView {
     search_results: Vec<SearchRow>,
     table_open: bool,
     table: Option<base_view::Table>,
+    /// กลุ่มตาม `groupBy` ของ view: `None` = ไม่มี groupBy (แสดงทุกแถวตรง ๆ);
+    /// `Some` = แสดงตามกลุ่ม โดย `Some` ที่ว่างคือ groupOrder ซ่อนทุกกลุ่ม (ไม่มีแถว)
+    table_groups: Option<Vec<base_view::RowGroup>>,
+    /// summary ท้ายคอลัมน์ตาม `summaries` ของ view
+    table_summaries: std::collections::BTreeMap<String, String>,
     table_labels: Vec<(String, String)>,
     table_note: Option<String>,
     /// error ล่าสุดที่ต้องเห็นบนหน้าจอ (ไม่ใช่ log เงียบ)
-    error: Option<String>,
+    error: ScreenError,
     table_focus: FocusHandle,
     markers: Markers,
-    marker_store: MarkerStore,
+    /// markers.json — ไฟล์เสียจะถูกล็อกไม่ให้บันทึกทับ
+    marker_file: MarkerFile,
     current_path: Option<String>,
     settings: Settings,
     _sub: Subscription,
@@ -69,6 +75,12 @@ impl EditorView {
         let find_replacement = cx.new(|cx| InputState::new(window, cx).placeholder("Replace…"));
 
         let engine = CompletionEngine::new(autocomplete::default_symbols());
+        let marker_file = MarkerFile::open(marker_store_path());
+        let mut error = ScreenError::default();
+        if let Some(message) = marker_file.load_error() {
+            eprintln!("mylist: {message}");
+            error.report(message.to_owned(), true);
+        }
         let sub = cx.subscribe(&editor, |this, _input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 this.refresh(cx);
@@ -101,12 +113,14 @@ impl EditorView {
             search_results: Vec::new(),
             table_open: false,
             table: None,
+            table_groups: None,
+            table_summaries: Default::default(),
             table_labels: Vec::new(),
             table_note: None,
-            error: None,
+            error,
             table_focus: cx.focus_handle(),
             markers: Markers::default(),
-            marker_store: load_marker_store(),
+            marker_file,
             current_path: None,
             settings,
             _sub: sub,
@@ -206,30 +220,27 @@ impl EditorView {
     }
 
     /// รายงาน error ให้ผู้ใช้เห็น (stderr + แถบแดงในหน้าต่าง) ไม่กลืนเงียบ
-    fn report_error(&mut self, message: String) {
+    ///
+    /// `from_markers` = error ของ markers.json ซึ่งหายเองเมื่อบันทึก markers สำเร็จ
+    fn report_error(&mut self, message: String, from_markers: bool) {
         eprintln!("mylist: {message}");
-        self.error = Some(message);
+        self.error.report(message, from_markers);
     }
 
-    /// บันทึก markers ของไฟล์ปัจจุบันลง store + ไฟล์
+    /// บันทึก markers ของไฟล์ปัจจุบันลง store + ไฟล์ (ไฟล์เดิมเสีย = ไม่เขียนทับ และแจ้ง error)
+    /// แล้วรับชุดหลังบันทึกกลับมาเป็นสำเนาของตัวแก้ไข
     fn persist_markers(&mut self) {
-        if let Some(key) = &self.current_path {
-            self.marker_store.set(key.clone(), self.markers.clone());
-        }
-        match self.marker_store.to_json() {
-            Ok(json) => {
-                let path = marker_store_path();
-                if let Some(parent) = path.parent() {
-                    if let Err(error) = std::fs::create_dir_all(parent) {
-                        self.report_error(format!("สร้างโฟลเดอร์ markers ไม่ได้: {error}"));
-                        return;
-                    }
-                }
-                if let Err(error) = std::fs::write(&path, json) {
-                    self.report_error(format!("บันทึก markers ไม่ได้: {error}"));
-                }
-            }
-            Err(error) => self.report_error(format!("แปลง markers เป็น JSON ไม่ได้: {error}")),
+        let saved = match &self.current_path {
+            // เก็บชุดที่คืนมา (อาจรวมของเดิมในไฟล์ที่ผู้ใช้เพิ่งแก้) แทนสำเนาเก่า
+            Some(key) => self
+                .marker_file
+                .save_markers(key, self.markers.clone())
+                .map(|markers| self.markers = markers),
+            None => self.marker_file.save(),
+        };
+        match saved {
+            Ok(_) => self.error.markers_saved(),
+            Err(error) => self.report_error(error.to_string(), true),
         }
     }
 
@@ -248,7 +259,7 @@ impl EditorView {
     fn pick_theme(&mut self, name: String, cx: &mut Context<Self>) {
         self.settings.theme = name;
         if let Err(error) = self.settings.save() {
-            self.report_error(format!("บันทึก settings ไม่ได้: {error}"));
+            self.report_error(format!("บันทึก settings ไม่ได้: {error}"), false);
         }
         let dark = self.settings.is_dark();
         themes::apply_named(cx, &self.settings.theme, dark);
@@ -261,6 +272,8 @@ impl EditorView {
     /// เก็บเหตุผลที่โหลดไม่ได้ไว้ใน `table_note` — ไม่แสดงตารางว่างเงียบ ๆ
     fn load_table(&mut self) {
         self.table = None;
+        self.table_groups = None;
+        self.table_summaries.clear();
         self.table_labels.clear();
         self.table_note = None;
 
@@ -346,7 +359,7 @@ impl EditorView {
                 return;
             }
         };
-        let table = match base_view::dataset::load(&root, &files, &view.order) {
+        let mut table = match base_view::dataset::load(&root, &files, &view.order) {
             Ok(table) => table,
             Err(error) => {
                 self.table_note = Some(format!("โหลด dataset ไม่ได้: {error}"));
@@ -354,23 +367,63 @@ impl EditorView {
             }
         };
 
-        let mut filtered_table = table.clone();
+        // สูตรก่อน filter เพราะ filter อ้าง `formula.*` ได้
+        let mut notes = Vec::new();
+        // สูตรและ summary ของรอบนี้ใช้งบเวลาก้อนเดียวกัน
+        let budget = base_view::formula::TableBudget::new(base_view::formula::TABLE_EVAL_LIMIT);
+        let typed =
+            match base_view::formula::apply(&mut table, &base.formulas, &view.order, &budget) {
+                Ok(report) => {
+                    if let Some(first) = report.cell_errors.first() {
+                        notes.push(format!(
+                            "สูตรคำนวณไม่ได้ {} ช่อง (เช่น `{}` ที่ {}: {})",
+                            report.cell_errors.len(),
+                            first.formula,
+                            first.path,
+                            first.message
+                        ));
+                    }
+                    report.values
+                }
+                Err(error) => {
+                    self.table_note = Some(error.to_string());
+                    return;
+                }
+            };
+
         for filters in [base.filters.as_ref(), view.filters.as_ref()]
             .into_iter()
             .flatten()
         {
-            if let Err(error) = base_view::filter::apply(&mut filtered_table, filters) {
-                // ฟังก์ชันของ Obsidian ที่ยังไม่รองรับ → แสดงข้อมูลทั้งชุดพร้อมบอกเหตุ
-                self.table_note = Some(format!("filter ใช้ไม่ได้ ({error}) — แสดงข้อมูลทั้งชุด"));
-                self.table = Some(table);
-                self.table_labels = labels;
+            if let Err(error) = base_view::filter::apply(&mut table, filters) {
+                // filter ใช้ไม่ได้ = ไม่แสดงข้อมูล (การแสดงทั้งชุดทำให้ผู้ใช้เข้าใจผิด)
+                self.table_note = Some(format!("filter ใช้ไม่ได้: {error}"));
                 return;
             }
         }
-        base_view::apply_sort(&mut filtered_table, &view.sort);
-        base_view::apply_limit(&mut filtered_table, view.limit);
+        base_view::apply_sort(&mut table, &view.sort);
+        base_view::apply_limit(&mut table, view.limit);
 
-        self.table = Some(filtered_table);
+        // groupOrder ซ่อนบางกลุ่มได้: ตัดตารางเหลือแถวที่เห็นก่อน summary จะนับ
+        // None = ไม่มี groupBy (แสดงแถวตรง ๆ); Some(ว่าง) = กลุ่มถูกซ่อนหมด ไม่แสดงแถวเลย
+        self.table_groups = view.group_by.as_ref().map(|group_by| {
+            base_view::group_table(&mut table, group_by, view.group_order.as_deref())
+        });
+        for (column, summary) in
+            base_view::summary::compute(&table, &view.summaries, &base.summaries, &typed, &budget)
+        {
+            match summary {
+                Ok(text) => {
+                    self.table_summaries.insert(column, text);
+                }
+                Err(error) => notes.push(error.to_string()),
+            }
+        }
+
+        if !notes.is_empty() {
+            self.table_note = Some(notes.join(" · "));
+        }
+        self.table = Some(table);
         self.table_labels = labels;
     }
 
@@ -478,10 +531,17 @@ impl EditorView {
             state.set_cursor_position(Position::new(0, 0), window, cx);
         });
         let key = row.path.to_string_lossy().to_string();
-        self.markers = self.marker_store.get(&key).cloned().unwrap_or_default();
+        self.markers = self
+            .marker_file
+            .store()
+            .get(&key)
+            .cloned()
+            .unwrap_or_default();
         self.current_path = Some(key);
         self.table_open = false;
         self.table = None;
+        self.table_groups = None;
+        self.table_summaries.clear();
         self.table_labels.clear();
         self.table_note = None;
         self.search_open = false;
@@ -715,7 +775,13 @@ impl Render for EditorView {
 
         let body: AnyElement = if self.table_open {
             let table_body = match &self.table {
-                Some(table) => crate::table::render(table, &self.table_labels, cx),
+                Some(table) => crate::table::render(
+                    table,
+                    self.table_groups.as_deref(),
+                    &self.table_summaries,
+                    &self.table_labels,
+                    cx,
+                ),
                 None => div()
                     .text_color(muted_fg)
                     .text_size(px(crate::metrics::FONT_UI))
@@ -889,18 +955,18 @@ impl Render for EditorView {
             );
 
         let mut main_col = div().flex_1().h_full().flex().flex_col().child(header);
-        if let Some(error) = self.error.clone() {
+        if let Some(error) = self.error.message() {
             main_col = main_col.child(
                 div()
-                    .mx(px(theme::SPACE_MD))
-                    .mb(px(theme::SPACE_SM))
-                    .p(px(theme::SPACE_SM))
-                    .rounded(px(theme::RADIUS_SM))
+                    .mx(px(metrics::SPACE_MD))
+                    .mb(px(metrics::SPACE_SM))
+                    .p(px(metrics::SPACE_SM))
+                    .rounded(px(metrics::RADIUS_SM))
                     .bg(popover)
                     .border_1()
                     .border_color(danger)
                     .text_color(danger)
-                    .text_size(px(theme::FONT_UI))
+                    .text_size(px(metrics::FONT_UI))
                     .child(error),
             );
         }
@@ -1053,13 +1119,6 @@ fn replace_all_allowed(query: &str) -> bool {
     !query.is_empty()
 }
 
-fn load_marker_store() -> MarkerStore {
-    std::fs::read_to_string(marker_store_path())
-        .ok()
-        .and_then(|json| MarkerStore::from_json(&json).ok())
-        .unwrap_or_default()
-}
-
 fn mark_row(
     label: &'static str,
     line: u32,
@@ -1126,9 +1185,76 @@ fn find_button(
         .into_any_element()
 }
 
+/// error บนจอ แยกช่องของ markers.json กับของที่อื่น (เช่น settings)
+///
+/// บันทึก markers สำเร็จ = ล้างเฉพาะช่องของ markers; error ของที่อื่นอยู่ต่อจนมีอันใหม่มาแทน
+#[derive(Debug, Default)]
+struct ScreenError {
+    markers: Option<String>,
+    other: Option<String>,
+}
+
+impl ScreenError {
+    /// แสดง `message` แทน error เดิมของแหล่งเดียวกัน
+    fn report(&mut self, message: String, from_markers: bool) {
+        if from_markers {
+            self.markers = Some(message);
+        } else {
+            self.other = Some(message);
+        }
+    }
+
+    /// markers บันทึกได้แล้ว: error ของ markers ที่ค้างอยู่หมดความหมาย
+    fn markers_saved(&mut self) {
+        self.markers = None;
+    }
+
+    /// ข้อความที่แสดง: ทุก error ที่ยังค้าง คั่นด้วย " · "
+    fn message(&self) -> Option<String> {
+        let parts: Vec<&str> = [self.other.as_deref(), self.markers.as_deref()]
+            .into_iter()
+            .flatten()
+            .collect();
+        (!parts.is_empty()).then(|| parts.join(" · "))
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::replace_all_allowed;
+    use super::{replace_all_allowed, ScreenError};
+
+    // markers.json เสียตอนเปิด แล้วผู้ใช้ซ่อมจนบันทึกได้: แถบ error ของ markers ต้องหาย
+    #[test]
+    fn marker_error_clears_after_markers_save() {
+        let mut error = ScreenError::default();
+        error.report("markers.json เสีย".into(), true);
+        error.markers_saved();
+        assert_eq!(error.message(), None);
+    }
+
+    // error ของ settings ที่มาทีหลังต้องไม่ถูกล้างเพราะ markers บันทึกได้
+    #[test]
+    fn settings_error_stays_after_markers_save() {
+        let mut error = ScreenError::default();
+        error.report("markers.json เสีย".into(), true);
+        error.report("บันทึก settings ไม่ได้".into(), false);
+        error.markers_saved();
+        assert_eq!(error.message().as_deref(), Some("บันทึก settings ไม่ได้"));
+    }
+
+    // error ของ settings ที่มาก่อนต้องยังอยู่ ทั้งตอน markers บันทึกไม่ได้และตอนบันทึกได้แล้ว
+    #[test]
+    fn settings_error_survives_marker_failure_and_recovery() {
+        let mut error = ScreenError::default();
+        error.report("บันทึก settings ไม่ได้".into(), false);
+        error.report("markers.json เสีย".into(), true);
+        assert_eq!(
+            error.message().as_deref(),
+            Some("บันทึก settings ไม่ได้ · markers.json เสีย")
+        );
+        error.markers_saved();
+        assert_eq!(error.message().as_deref(), Some("บันทึก settings ไม่ได้"));
+    }
 
     #[test]
     fn replace_all_allows_case_insensitive_search_queries() {

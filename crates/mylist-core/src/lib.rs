@@ -3,6 +3,7 @@
 //! crate นี้ไม่มี UI, windowing, renderer หรือ ownership ของ asset โดยตั้งใจ
 //! แต่ละโมดูลโดเมนจะถูกเพิ่มทีละเฟสพร้อม contract test
 
+pub mod atomic_file;
 pub mod complete;
 mod document_store;
 pub mod i18n;
@@ -17,7 +18,7 @@ pub use document_store::{
     RestoreReceipt, SourceSpec,
 };
 pub use i18n::{I18n, I18nError};
-pub use markers::{MarkerKind, MarkerStore, Markers};
+pub use markers::{MarkerFile, MarkerFileError, MarkerKind, MarkerStore, Markers};
 pub use migration::{migrate_legacy, LegacyMigration, MigrationError, MigrationReport};
 pub use search::{cosine, hashing_embed, search, SearchHit, VectorIndex};
 

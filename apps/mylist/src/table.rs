@@ -3,10 +3,12 @@
 //! ทุกสีมาจากธีม: `tokens.table_head`, `tokens.table`, `table_row_border`,
 //! `foreground`, `muted_foreground` — ไม่มีสี hardcode
 
-use base_view::{infer_property_type, PropertyType, Table};
+use base_view::dataset::Row;
+use base_view::{infer_property_type, PropertyType, RowGroup, Table};
 use gpui::component::ActiveTheme;
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, App, SharedString};
+use std::collections::BTreeMap;
 
 /// ความสูงหัวตาราง/แถว และ padding ของ cell
 const HEAD_H: f32 = 34.0;
@@ -14,7 +16,16 @@ const ROW_H: f32 = 32.0;
 const CELL_PX: f32 = 10.0;
 
 /// วาดตาราง: หัวตารางมี bg เฉพาะ, ทุก cell มีเส้นขวา, ทุกแถวมีเส้นล่าง
-pub fn render(table: &Table, labels: &[(String, String)], cx: &App) -> AnyElement {
+///
+/// `groups` = `None` แสดงแถวตรง ๆ; `Some` แสดงหัวกลุ่มตาม `groupBy` (ว่าง = ไม่มีแถวให้แสดง)
+/// `summaries` = แถวสรุปท้ายตาราง
+pub fn render(
+    table: &Table,
+    groups: Option<&[RowGroup]>,
+    summaries: &BTreeMap<String, String>,
+    labels: &[(String, String)],
+    cx: &App,
+) -> AnyElement {
     let theme = cx.theme();
     let head_bg = theme.tokens.table_head;
     let head_fg = theme.table_head_foreground;
@@ -47,58 +58,121 @@ pub fn render(table: &Table, labels: &[(String, String)], cx: &App) -> AnyElemen
                 .text_size(px(crate::metrics::FONT_UI))
                 .gap(px(6.))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
+                // ไอคอนไม่หดเมื่อชื่อคอลัมน์ยาว; ชื่อที่ยาวเกินถูกตัดด้วย …
                 .child(
                     crate::icons::in_app(icon_for(kind))
                         .size(px(12.))
+                        .flex_shrink_0()
                         .text_color(muted),
                 )
-                .child(SharedString::from(label))
+                .child(div().min_w_0().truncate().child(SharedString::from(label)))
                 .border_color(line)
                 .into_any_element()
         })
         .collect();
 
-    let rows: Vec<AnyElement> = table
-        .rows
-        .iter()
-        .enumerate()
-        .map(|(index, row)| {
-            let cells: Vec<AnyElement> = table
-                .columns
-                .iter()
-                .map(|column| {
-                    let value = row.cells.get(column).cloned().unwrap_or_default();
-                    let empty = value.is_empty();
-                    let numeric = base_view::property_type::is_numeric_text(&value);
-                    let mut el = cell()
-                        .bg(row_bg)
-                        .hover(move |style| style.bg(row_hover))
-                        .text_color(if empty { muted } else { fg })
-                        .border_color(line)
-                        .child(SharedString::from(if empty {
-                            "—".to_owned()
-                        } else {
-                            value
-                        }));
-                    if numeric {
-                        el = el.justify_end();
-                    }
-                    el.into_any_element()
-                })
-                .collect();
+    let render_row = |key: String, row: &Row| -> AnyElement {
+        let cells: Vec<AnyElement> = table
+            .columns
+            .iter()
+            .map(|column| {
+                let value = row.cells.get(column).cloned().unwrap_or_default();
+                let empty = value.is_empty();
+                let numeric = base_view::property_type::is_numeric_text(&value);
+                let mut el = cell()
+                    .bg(row_bg)
+                    .hover(move |style| style.bg(row_hover))
+                    .text_color(if empty { muted } else { fg })
+                    .border_color(line)
+                    .child(SharedString::from(if empty {
+                        "—".to_owned()
+                    } else {
+                        value
+                    }));
+                if numeric {
+                    el = el.justify_end();
+                }
+                el.into_any_element()
+            })
+            .collect();
 
+        div()
+            .id(SharedString::from(key))
+            .flex()
+            .flex_row()
+            .h(px(ROW_H))
+            .border_b_1()
+            .border_color(line)
+            .hover(move |style| style.bg(row_hover))
+            .children(cells)
+            .into_any_element()
+    };
+
+    let mut rows: Vec<AnyElement> = Vec::new();
+    match groups {
+        None => {
+            for (index, row) in table.rows.iter().enumerate() {
+                rows.push(render_row(format!("row-{index}"), row));
+            }
+        }
+        Some(groups) => {
+            for (group_index, group) in groups.iter().enumerate() {
+                let title = if group.key.is_empty() {
+                    "—".to_owned()
+                } else {
+                    group.key.clone()
+                };
+                rows.push(
+                    div()
+                        .flex()
+                        .items_center()
+                        .h(px(ROW_H))
+                        .px(px(CELL_PX))
+                        // ชื่อกลุ่มยาวต้องไม่ล้นทับแถวข้างล่าง (สูงคงที่ ROW_H)
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .bg(head_bg)
+                        .text_color(head_fg)
+                        .text_size(px(crate::metrics::FONT_UI))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .border_b_1()
+                        .border_color(line)
+                        .child(SharedString::from(format!(
+                            "{title} ({})",
+                            group.rows.len()
+                        )))
+                        .into_any_element(),
+                );
+                for (index, row) in group.rows.iter().enumerate() {
+                    rows.push(render_row(format!("row-{group_index}-{index}"), row));
+                }
+            }
+        }
+    }
+    if !summaries.is_empty() {
+        let cells: Vec<AnyElement> = table
+            .columns
+            .iter()
+            .map(|column| {
+                let value = summaries.get(column).cloned().unwrap_or_default();
+                cell()
+                    .bg(head_bg)
+                    .text_color(head_fg)
+                    .border_color(line)
+                    .justify_end()
+                    .child(SharedString::from(value))
+                    .into_any_element()
+            })
+            .collect();
+        rows.push(
             div()
-                .id(SharedString::from(format!("row-{index}")))
                 .flex()
                 .flex_row()
                 .h(px(ROW_H))
-                .border_b_1()
-                .border_color(line)
-                .hover(move |style| style.bg(row_hover))
                 .children(cells)
-                .into_any_element()
-        })
-        .collect();
+                .into_any_element(),
+        );
+    }
 
     div()
         .flex()
