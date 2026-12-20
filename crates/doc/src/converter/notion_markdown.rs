@@ -424,7 +424,11 @@ fn parse_blocks_at_indent(
         }
 
         if line.starts_with('#') {
-            let (level, rest) = if let Some(stripped) = line.strip_prefix("#### ") {
+            let (level, rest) = if let Some(stripped) = line.strip_prefix("###### ") {
+                (6u8, stripped)
+            } else if let Some(stripped) = line.strip_prefix("##### ") {
+                (5u8, stripped)
+            } else if let Some(stripped) = line.strip_prefix("#### ") {
                 (4u8, stripped)
             } else if let Some(stripped) = line.strip_prefix("### ") {
                 (3u8, stripped)
@@ -1092,7 +1096,9 @@ pub fn render_nfm_block(block: &UniversalBlock, indent_level: usize, out: &mut S
                 1 => "# ",
                 2 => "## ",
                 3 => "### ",
-                _ => "#### ",
+                4 => "#### ",
+                5 => "##### ",
+                _ => "###### ",
             };
             out.push_str(h);
             render_inlines(content, out);

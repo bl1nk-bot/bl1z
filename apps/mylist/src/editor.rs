@@ -2327,15 +2327,13 @@ impl EditorView {
                 }
                 column.into_any_element()
             }
-            Line::Callout {
-                icon,
-                color: _,
-                lines,
-            } => {
+            Line::Callout { icon, color, lines } => {
                 let mut inner = div().flex().flex_col().gap(px(metrics::SPACE_XS)).flex_1();
                 for line in lines {
                     inner = inner.child(self.preview_block(line, cx, colors));
                 }
+                // สีของ callout (yellow_bg/red_bg/...) ต้องเห็นต่างกันจริง
+                let tint = color.as_deref().and_then(callout_tint);
                 let mut card = div()
                     .flex()
                     .flex_row()
@@ -2344,8 +2342,8 @@ impl EditorView {
                     .p(px(metrics::SPACE_SM))
                     .rounded(px(metrics::RADIUS_MD))
                     .border_1()
-                    .border_color(colors.border)
-                    .bg(colors.surface);
+                    .border_color(tint.map_or(colors.border, |tint| tint.opacity(0.45)))
+                    .bg(tint.map_or(colors.surface, |tint| tint.opacity(0.12)));
                 if let Some(icon) = icon {
                     card = card.child(
                         div()
@@ -2452,6 +2450,30 @@ fn preview_icon(
         .size(px(metrics::icon_px(crate::metrics::FONT_CONTENT)))
         .text_color(colors.muted)
         .into_any_element()
+}
+
+/// สีของการ์ด callout จากชื่อสีใน IR (`yellow_bg`, `red_bg`, `blue_bg`, …)
+fn callout_tint(name: &str) -> Option<Hsla> {
+    let name = name.to_ascii_lowercase();
+    let hue = if name.contains("red") {
+        4.
+    } else if name.contains("orange") {
+        28.
+    } else if name.contains("yellow") {
+        48.
+    } else if name.contains("green") {
+        142.
+    } else if name.contains("blue") {
+        212.
+    } else if name.contains("purple") || name.contains("violet") {
+        268.
+    } else if name.contains("pink") {
+        330.
+    } else {
+        // default/gray หรือชื่อที่ไม่รู้จัก → ใช้สีการ์ดปกติ
+        return None;
+    };
+    Some(gpui::hsla(hue / 360., 0.55, 0.55, 1.))
 }
 
 fn marker(symbol: &str, accent: Hsla) -> AnyElement {

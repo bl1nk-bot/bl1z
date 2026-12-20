@@ -88,6 +88,8 @@ MD
 fi
 [ -n "$NOTE" ] || NOTE="ยินดีต้อนรับ.md"
 mkdir -p "$OUT"
+OUT="$(cd "$OUT" && pwd)"
+[ -d "$VAULT" ] && VAULT="$(cd "$VAULT" && pwd)"
 
 # ---------- 2) ตัวแปลงภาพ ----------
 to_png() {
@@ -138,12 +140,15 @@ for shot in "${list[@]}"; do
   [ "$PREVIEW" = "1" ] && env_args+=("MYLIST_SHOT_PREVIEW=1")
   [ -n "$THEME" ] && env_args+=("MYLIST_SHOT_THEME=$THEME")
   [ -n "$MODE" ] && env_args+=("MYLIST_SHOT_MODE=$MODE")
+  set +e
   env "${env_args[@]}" \
     cargo test -p mylist --features desktop \
       screenshot_tests::screenshot_writes_ppm_when_asked -- --nocapture >/dev/null
+  status=$?
+  set -e
 
   if [ ! -f "$ppm" ]; then
-    echo "✗ ไม่ได้ไฟล์ภาพ — เครื่องนี้ยังเรนเดอร์ headless ไม่ได้" >&2
+    echo "✗ ไม่ได้ไฟล์ภาพ (cargo test exit=$status) — เครื่องนี้ยังเรนเดอร์ headless ไม่ได้" >&2
     echo "  Linux: sudo apt install mesa-vulkan-drivers   (แล้วลองใหม่)" >&2
     exit 1
   fi

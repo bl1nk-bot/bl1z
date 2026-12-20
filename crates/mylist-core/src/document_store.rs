@@ -222,7 +222,12 @@ impl DocumentStore {
             _ if document.frontmatter.is_empty() => String::new(),
             _ => format!("---\n{yaml}---\n"),
         };
-        let contents = format!("{yaml_block}{}", document.body);
+        // บล็อกเดิมอาจไม่มี \n ปิดท้าย (ไฟล์ที่จบที่ delimiter) — ต้องกันไม่ให้ไปติดกับ body
+        let mut contents = yaml_block;
+        if !contents.is_empty() && !contents.ends_with('\n') {
+            contents.push('\n');
+        }
+        contents.push_str(&document.body);
         crate::atomic_file::replace(&path, contents.as_bytes()).map_err(|source| {
             DocumentStoreError::Io {
                 path: document.path.clone(),

@@ -41,14 +41,14 @@ public static class Win32 {
     [StructLayout(LayoutKind.Sequential)]
     public struct RECT { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
-    [DllImport("user32.dll")] public static bool GetClientRect(IntPtr hWnd, out RECT rect);
-    [DllImport("user32.dll")] public static bool ClientToScreen(IntPtr hWnd, ref POINT point);
+    [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, out RECT rect);
+    [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hWnd, ref POINT point);
     [StructLayout(LayoutKind.Sequential)]
     public struct POINT { public int X, Y; }
-    [DllImport("user32.dll")] public static bool PrintWindow(IntPtr hWnd, IntPtr hdc, uint flags);
-    [DllImport("user32.dll")] public static bool SetForegroundWindow(IntPtr hWnd);
-    [DllImport("user32.dll")] public static bool ShowWindow(IntPtr hWnd, int cmd);
-    [DllImport("user32.dll")] public static bool SetProcessDPIAware();
+    [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdc, uint flags);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int cmd);
+    [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
 }
 "@
 
@@ -227,7 +227,7 @@ try {
         $proc.Refresh()
         $name = if ($Shots -gt 1) { "shot-$i.png" } else { "shot.png" }
         $path = Join-Path $outDir $name
-        Capture-Window -Hwnd $proc.MainWindowHandle -Path $path -IncludeFrame:$TitleBar -ScreenCapture:$ScreenCapture
+        Capture-Window -Hwnd $proc.MainWindowHandle -Path $path -IncludeFrame:$TitleBar
         $size = [math]::Round((Get-Item $path).Length / 1KB, 1)
         Write-Host ("  ✓ {0} ({1} KB)" -f $path, $size) -ForegroundColor Green
     }
