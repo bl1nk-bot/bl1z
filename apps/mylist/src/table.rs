@@ -265,7 +265,7 @@ pub(crate) fn cell_display(column: &str, value: &str, assets: Option<&AssetIndex
     match display_property_value(column, value, DisplayContext::preview()) {
         DisplayValue::Image { source } => {
             let resolved = assets
-                .map(|assets| assets.resolve_image(&source))
+                .map(|assets| assets.resolve_shown_image(value, &source))
                 .unwrap_or(Err(base_view::asset::AssetError::NotFound));
             match resolved {
                 Ok(_) => CellContent::Link(source),
