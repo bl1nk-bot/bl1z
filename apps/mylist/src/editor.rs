@@ -2088,3 +2088,95 @@ mod tests {
         assert!(lines[20].contains("2980"), "{}", lines[20]);
     }
 }
+
+#[cfg(test)]
+mod screenshot_tests {
+    use super::{EditorView, Settings};
+    use gpui::AppContext;
+
+    /// ถ่ายภาพหน้าจอของแอปจริงแบบ headless (ไม่ต้องมีจอ/X server)
+    ///
+    /// ใช้เมื่อตั้ง `MYLIST_SCREENSHOT=<ไฟล์.ppm>` และ `MYLIST_SHOT_VAULT=<vault>`
+    /// (ไม่ตั้ง = ข้าม เพื่อไม่ให้ CI ปกติต้องมี GPU adapter)
+    #[test]
+    fn screenshot_writes_ppm_when_asked() {
+        let Some(out) = std::env::var_os("MYLIST_SCREENSHOT") else {
+            return;
+        };
+        let vault = std::env::var("MYLIST_SHOT_VAULT").expect("MYLIST_SHOT_VAULT");
+        let note = std::env::var("MYLIST_SHOT_NOTE").unwrap_or_else(|_| "โน้ต.md".to_owned());
+        let preview = std::env::var("MYLIST_SHOT_PREVIEW").is_ok();
+        // ใช้ทำภาพโปรโมต: ธีม/ภาษา/ความละเอียด เลือกได้จาก env
+        let locale = std::env::var("MYLIST_SHOT_LOCALE").unwrap_or_else(|_| "th".to_owned());
+        let mode = std::env::var("MYLIST_SHOT_MODE").unwrap_or_else(|_| "dark".to_owned());
+        let theme =
+            std::env::var("MYLIST_SHOT_THEME").unwrap_or_else(|_| "Default Dark".to_owned());
+        let scale: f32 = std::env::var("MYLIST_SHOT_SCALE")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(1.0);
+        let width: f32 = std::env::var("MYLIST_SHOT_WIDTH")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(1240.0);
+        let height: f32 = std::env::var("MYLIST_SHOT_HEIGHT")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(820.0);
+
+        let document = mylist_core::DocumentStore::new(vault.clone())
+            .read(std::path::Path::new(&note))
+            .expect("อ่านโน้ตตัวอย่างได้");
+        let (body, frontmatter) = (document.body, document.frontmatter);
+
+        let text_system = std::sync::Arc::new(gpui_wgpu::CosmicTextSystem::new("sans-serif"));
+        let mut headless =
+            gpui::HeadlessAppContext::with_platform(text_system, std::sync::Arc::new(()), || {
+                gpui_platform::current_headless_renderer()
+            });
+
+        let settings = Settings {
+            locale,
+            mode,
+            theme,
+            workspace: crate::settings::WorkspaceSettings {
+                root: Some(vault.clone()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let note_key = note.clone();
+
+        let window = headless
+            .open_window(
+                gpui::size(gpui::px(width), gpui::px(height)),
+                move |window, app| {
+                    app.new(|cx| {
+                        let mut view = EditorView::new(window, cx, settings);
+                        view.preview_open = preview;
+                        view.current_path = Some(note_key);
+                        view.current_frontmatter = frontmatter;
+                        let editor = view.editor.clone();
+                        editor.update(cx, |state, cx| state.set_value(body, window, cx));
+                        view
+                    })
+                },
+            )
+            .expect("เปิดหน้าต่าง headless ได้");
+        if (scale - 1.0).abs() > f32::EPSILON {
+            headless.simulate_window_scale_factor_change(window.into(), scale);
+        }
+        headless.run_until_parked();
+
+        let image = headless
+            .capture_screenshot(window.into())
+            .expect("capture screenshot (ต้องมี GPU adapter ที่ทำ headless ได้)");
+        let (width, height) = (image.width(), image.height());
+        let mut ppm = format!("P6\n{width} {height}\n255\n").into_bytes();
+        let raw = image.as_raw();
+        for start in (0..raw.len()).step_by(4) {
+            ppm.extend_from_slice(&raw[start..start + 3]);
+        }
+        std::fs::write(&out, ppm).expect("เขียนไฟล์ภาพได้");
+    }
+}

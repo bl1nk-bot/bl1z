@@ -27,3 +27,8 @@ serde_json = { version = "1", optional = true }
 
 [dev-dependencies]
 tempfile = "3"
+# เทสต์ถ่ายภาพ headless: ต้องมี text system + headless renderer + test-support
+# (ฟีเจอร์ test-support เปิดเฉพาะตอน build test — cargo ไม่รวมฟีเจอร์นี้เข้า build ปกติ)
+gpui-wgpu = { package = "gpui_renderer_wgpu", version = "=0.3.0" }
+gpui = { package = "gpui-kit", version = "1.0.0", features = ["test-support"] }
+gpui-platform = { package = "gpui_platform", version = "=0.3.0", features = ["test-support"] }
