@@ -24,6 +24,7 @@ pub struct FilterPipeline {
 }
 
 impl FilterPipeline {
+    /// สร้าง pipeline ว่าง (ยังไม่มี filter)
     pub fn new() -> Self {
         Self::default()
     }

@@ -91,26 +91,32 @@ pub struct ConverterRegistry {
 }
 
 impl ConverterRegistry {
+    /// สร้าง registry ว่าง
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// ลงทะเบียน reader ของ platform หนึ่ง
     pub fn register_reader(&mut self, platform: Platform, reader: Box<dyn Reader>) {
         self.readers.insert(platform, reader);
     }
 
+    /// ลงทะเบียน writer ของ platform หนึ่ง
     pub fn register_writer(&mut self, platform: Platform, writer: Box<dyn Writer>) {
         self.writers.insert(platform, writer);
     }
 
+    /// คืน reader ของ platform (ไม่มี = `None`)
     pub fn get_reader(&self, platform: Platform) -> Option<&dyn Reader> {
         self.readers.get(&platform).map(|r| r.as_ref())
     }
 
+    /// คืน writer ของ platform (ไม่มี = `None`)
     pub fn get_writer(&self, platform: Platform) -> Option<&dyn Writer> {
         self.writers.get(&platform).map(|w| w.as_ref())
     }
 
+    /// platform ทั้งหมดที่มี reader หรือ writer
     pub fn available_platforms(&self) -> Vec<Platform> {
         let mut platforms: Vec<Platform> = self.readers.keys().cloned().collect();
         platforms.extend(self.writers.keys().cloned());
@@ -126,14 +132,9 @@ pub mod lark_sheets;
 pub mod notion_markdown;
 pub mod obsidian_base;
 
-#[cfg(feature = "pdf")]
-pub mod pdf;
-
 pub use filter::{Filter, FilterPipeline, MarkdownAlertFilter, ThaiSanitizationFilter};
 pub use notion_markdown::NotionMarkdownConverter;
 pub use obsidian_base::ObsidianBaseAdapter;
-#[cfg(feature = "pdf")]
-pub use pdf::PdfAdapter;
 
 // --- Blanket Implementations for M2 ---
 

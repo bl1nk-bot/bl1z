@@ -63,40 +63,48 @@ pub struct TextStyle {
 }
 
 impl TextStyle {
+    /// สไตล์ว่าง (ไม่จัดรูปแบบ)
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// เปิดตัวหนา
     pub fn bold(mut self) -> Self {
         self.bold = Some(true);
         self
     }
 
+    /// เปิดตัวเอียง
     pub fn italic(mut self) -> Self {
         self.italic = Some(true);
         self
     }
 
+    /// เปิดขีดฆ่า
     pub fn strikethrough(mut self) -> Self {
         self.strikethrough = Some(true);
         self
     }
 
+    /// เปิดขีดเส้นใต้
     pub fn underline(mut self) -> Self {
         self.underline = Some(true);
         self
     }
 
+    /// เปิดรูปแบบโค้ดอินไลน์
     pub fn code(mut self) -> Self {
         self.code = Some(true);
         self
     }
 
+    /// กำหนดสีข้อความ
     pub fn color(mut self, color: impl Into<String>) -> Self {
         self.color = Some(color.into());
         self
     }
 
+    /// แนบลิงก์ให้ข้อความ
     pub fn link(mut self, url: impl Into<String>) -> Self {
         self.link = Some(url.into());
         self
@@ -111,6 +119,7 @@ pub fn text(content: impl Into<String>) -> InlineElement {
     }
 }
 
+/// สร้าง `TextRun` พร้อมสไตล์
 pub fn styled_text(content: impl Into<String>, style: TextStyle) -> InlineElement {
     InlineElement::TextRun {
         content: content.into(),
@@ -128,6 +137,7 @@ pub fn mention(mention_type: MentionType, target: impl Into<String>) -> InlineEl
     }
 }
 
+/// สร้าง mention พร้อม label ที่แสดง
 pub fn labeled_mention(
     mention_type: MentionType,
     target: impl Into<String>,
@@ -149,10 +159,12 @@ pub fn equation(expr: impl Into<String>) -> InlineElement {
     }
 }
 
+/// ขึ้นบรรทัดใหม่แบบบังคับ
 pub fn hard_break() -> InlineElement {
     InlineElement::HardBreak
 }
 
+/// เว้นวรรคแบบอ่อน
 pub fn soft_break() -> InlineElement {
     InlineElement::SoftBreak
 }

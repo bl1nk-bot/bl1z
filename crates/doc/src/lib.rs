@@ -2,8 +2,8 @@
 //!
 //! Document model ของ mylist: Universal Document IR + offline converters
 //! (Notion-Flavored Markdown, GitHub Markdown, Obsidian Base, Lark Sheets และ
-//! PDF เบื้องหลัง feature flag — DOCX ตัดออกชั่วคราว: docx-rs ยัง pin `zip` 8.6.0
-//! ที่มีช่องโหว่ critical, ตัวแก้อยู่ที่ zip 9)
+//! ไม่มี DOCX/PDF แล้ว: DOCX ตัดเพราะ docx-rs ยัง pin `zip` 8.6.0 ที่มีช่องโหว่
+//! critical (ตัวแก้อยู่ที่ zip 9) และ PDF/importer รอการอนุมัติจากเจ้าของก่อน)
 //!
 //! แยกมาจาก `kept-doc` ของ bl1nk-kept เฉพาะส่วนที่แปลงเอกสารแบบ offline
 //! ไม่มี dependency ต่อ Notion API client, `tokio`, `reqwest`, sync engine

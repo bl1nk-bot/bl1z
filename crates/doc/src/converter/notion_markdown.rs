@@ -90,10 +90,11 @@ fn split_frontmatter(input: &str) -> (Option<&str>, &str) {
     (None, input)
 }
 
+/// แปลงข้อความเป็น block ของ IR (frontmatter แยกเก็บที่ metadata)
 pub fn parse_nfm(input: &str) -> Vec<UniversalBlock> {
     let lines: Vec<&str> = input.lines().collect();
     let mut idx = 0;
-    parse_blocks_at_indent(&lines, &mut idx, 0)
+    parse_blocks_at_indent(&lines, &mut idx, 0, 0)
 }
 
 #[inline]
@@ -124,8 +125,9 @@ fn parse_blocks_at_indent(
     lines: &[&str],
     idx: &mut usize,
     target_indent: usize,
+    depth: usize,
 ) -> Vec<UniversalBlock> {
-    if target_indent > MAX_NEST_DEPTH {
+    if depth > MAX_NEST_DEPTH {
         // เกินเพดาน: เก็บข้อความไว้ทั้งหมดในย่อหน้าเดียว ไม่ทิ้งเนื้อหาและไม่ recurse ต่อ
         let text = lines
             .iter()
@@ -248,7 +250,7 @@ fn parse_blocks_at_indent(
             }
 
             let mut c_idx = 0;
-            let children = parse_blocks_at_indent(&child_lines, &mut c_idx, 0);
+            let children = parse_blocks_at_indent(&child_lines, &mut c_idx, 0, depth + 1);
 
             blocks.push(UniversalBlock::Callout {
                 icon,
@@ -285,7 +287,7 @@ fn parse_blocks_at_indent(
             }
 
             let mut c_idx = 0;
-            let children = parse_blocks_at_indent(&child_lines, &mut c_idx, 0);
+            let children = parse_blocks_at_indent(&child_lines, &mut c_idx, 0, depth + 1);
 
             blocks.push(UniversalBlock::Toggle {
                 summary: summary_inlines,
@@ -317,7 +319,7 @@ fn parse_blocks_at_indent(
                         *idx += 1;
                     }
                     let mut c_idx = 0;
-                    cols.push(parse_blocks_at_indent(&col_lines, &mut c_idx, 0));
+                    cols.push(parse_blocks_at_indent(&col_lines, &mut c_idx, 0, depth + 1));
                 } else {
                     *idx += 1;
                 }
@@ -422,7 +424,8 @@ fn parse_blocks_at_indent(
                         }
                     }
                     let mut c_idx = 0;
-                    let children = parse_blocks_at_indent(&child_lines, &mut c_idx, indent + 1);
+                    let children =
+                        parse_blocks_at_indent(&child_lines, &mut c_idx, indent + 1, depth + 1);
                     blocks.push(UniversalBlock::Toggle {
                         summary: inlines,
                         content: children,
@@ -469,7 +472,12 @@ fn parse_blocks_at_indent(
                     content: inlines,
                     style: color.clone().map(StyleRef::new),
                 }];
-                children.extend(parse_blocks_at_indent(&child_lines, &mut c_idx, indent + 1));
+                children.extend(parse_blocks_at_indent(
+                    &child_lines,
+                    &mut c_idx,
+                    indent + 1,
+                    depth + 1,
+                ));
 
                 items.push(TaskItem {
                     content: children,
@@ -523,7 +531,12 @@ fn parse_blocks_at_indent(
                 content: inlines,
                 style: color.clone().map(StyleRef::new),
             }];
-            children.extend(parse_blocks_at_indent(&child_lines, &mut c_idx, indent + 1));
+            children.extend(parse_blocks_at_indent(
+                &child_lines,
+                &mut c_idx,
+                indent + 1,
+                depth + 1,
+            ));
 
             blocks.push(UniversalBlock::BulletList {
                 items: vec![ListItem {
@@ -535,43 +548,63 @@ fn parse_blocks_at_indent(
             continue;
         }
 
-        if line.chars().next().is_some_and(|c| c.is_ascii_digit())
-            && line.contains(". ")
-            && let Some(pos) = line.find(". ")
-        {
-            let rest = &line[pos + 2..];
-            let (text, color, _) = parse_block_attributes(rest);
-            let inlines = parse_inline_rich_text(text);
-            *idx += 1;
+        if let Some((start, _)) = ordered_marker(line) {
+            let mut line = line;
+            let mut items: Vec<ListItem> = Vec::new();
+            while let Some((_, rest)) = ordered_marker(line) {
+                let (text, color, _) = parse_block_attributes(rest);
+                let inlines = parse_inline_rich_text(text);
+                *idx += 1;
 
-            let mut child_lines = Vec::new();
-            while *idx < lines.len() {
-                let next_line = lines[*idx];
-                let next_indent = get_indent_level(next_line);
-                if next_line.trim().is_empty() {
-                    *idx += 1;
-                    continue;
+                let mut child_lines = Vec::new();
+                while *idx < lines.len() {
+                    let next_line = lines[*idx];
+                    let next_indent = get_indent_level(next_line);
+                    if next_line.trim().is_empty() {
+                        *idx += 1;
+                        continue;
+                    }
+                    if next_indent > indent {
+                        child_lines.push(next_line);
+                        *idx += 1;
+                    } else {
+                        break;
+                    }
                 }
-                if next_indent > indent {
-                    child_lines.push(next_line);
-                    *idx += 1;
-                } else {
-                    break;
-                }
-            }
-            let mut c_idx = 0;
-            let mut children = vec![UniversalBlock::Paragraph {
-                content: inlines,
-                style: color.clone().map(StyleRef::new),
-            }];
-            children.extend(parse_blocks_at_indent(&child_lines, &mut c_idx, indent + 1));
+                let mut c_idx = 0;
+                let mut children = vec![UniversalBlock::Paragraph {
+                    content: inlines,
+                    style: color.clone().map(StyleRef::new),
+                }];
+                children.extend(parse_blocks_at_indent(
+                    &child_lines,
+                    &mut c_idx,
+                    indent + 1,
+                    depth + 1,
+                ));
 
-            blocks.push(UniversalBlock::OrderedList {
-                items: vec![ListItem {
+                items.push(ListItem {
                     content: children,
                     style: color.map(StyleRef::new),
-                }],
-                start: 1,
+                });
+
+                // รายการถัดไประดับเดียวกัน = list เดียวกัน (เลขต่อเนื่อง ไม่ใช่ list ใหม่ start=1)
+                let Some(next_raw) = lines.get(*idx) else {
+                    break;
+                };
+                if get_indent_level(next_raw) != indent {
+                    break;
+                }
+                let next = strip_indent(next_raw, indent);
+                if ordered_marker(next).is_none() {
+                    break;
+                }
+                line = next;
+            }
+
+            blocks.push(UniversalBlock::OrderedList {
+                items,
+                start,
                 style: None,
             });
             continue;
@@ -602,7 +635,12 @@ fn parse_blocks_at_indent(
                 content: inlines,
                 style: color.clone().map(StyleRef::new),
             }];
-            children.extend(parse_blocks_at_indent(&child_lines, &mut c_idx, indent + 1));
+            children.extend(parse_blocks_at_indent(
+                &child_lines,
+                &mut c_idx,
+                indent + 1,
+                depth + 1,
+            ));
 
             blocks.push(UniversalBlock::Quote {
                 content: children,
@@ -763,6 +801,17 @@ fn extract_attribute(line: &str, attr: &str) -> Option<String> {
     None
 }
 
+/// `12. ข้อความ` → `Some((12, "ข้อความ"))`
+fn ordered_marker(line: &str) -> Option<(u32, &str)> {
+    let pos = line.find(". ")?;
+    let digits = &line[..pos];
+    if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let number: u32 = digits.parse().ok()?;
+    Some((number, &line[pos + 2..]))
+}
+
 fn parse_block_attributes(line: &str) -> (&str, Option<String>, bool) {
     let mut color = None;
     let mut is_toggle = false;
@@ -788,6 +837,7 @@ fn parse_block_attributes(line: &str) -> (&str, Option<String>, bool) {
     (text, color, is_toggle)
 }
 
+/// แปลงข้อความหนึ่งบรรทัดเป็น inline element (ตัวหนา/เอียง/โค้ด/ลิงก์)
 pub fn parse_inline_rich_text(input: &str) -> Vec<InlineElement> {
     if input.is_empty() {
         return vec![];
@@ -957,6 +1007,10 @@ fn unescape_nfm(s: &str) -> String {
     out
 }
 
+/// escape ตัวอักษรที่มีความหมายใน NFM (`* ~ ` $ { } ^`) — ไม่แตะ `[ ] | < >`
+///
+/// ไม่แตะวงเล็บเหลี่ยม/ไปป์/แท็ก เพราะข้อความใน vault เป็น GFM/Obsidian:
+/// ต้องคง `[[wikilink]]`, ตาราง และแท็กใน callout ตามเดิม
 pub fn escape_nfm(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 8);
     for ch in s.chars() {
@@ -977,6 +1031,7 @@ pub fn escape_nfm(s: &str) -> String {
 // Renderer Implementation
 // -----------------------------------------------------------------------------
 
+/// เขียนหนึ่ง block กลับเป็น NFM (`indent_level` = จำนวน tab นำหน้า)
 pub fn render_nfm_block(block: &UniversalBlock, indent_level: usize, out: &mut String) {
     let indent = "\t".repeat(indent_level);
 
@@ -1064,10 +1119,10 @@ pub fn render_nfm_block(block: &UniversalBlock, indent_level: usize, out: &mut S
                 }
             }
         }
-        UniversalBlock::OrderedList { items, .. } => {
+        UniversalBlock::OrderedList { items, start, .. } => {
             for (idx, item) in items.iter().enumerate() {
                 out.push_str(&indent);
-                out.push_str(&format!("{}. ", idx + 1));
+                out.push_str(&format!("{}. ", start + idx as u32));
                 if let Some(UniversalBlock::Paragraph { content, .. }) = item.content.first() {
                     render_inlines(content, out);
                 }
@@ -1227,6 +1282,7 @@ pub fn render_nfm_block(block: &UniversalBlock, indent_level: usize, out: &mut S
     }
 }
 
+/// เขียน inline element ต่อท้าย `out` พร้อมสไตล์
 pub fn render_inlines(inlines: &[InlineElement], out: &mut String) {
     for elem in inlines {
         match elem {

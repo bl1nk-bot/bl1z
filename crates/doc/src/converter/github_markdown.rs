@@ -11,6 +11,7 @@ use crate::ir::{
     DocumentMetadata, InlineElement, Platform, StyleSheet, UniversalBlock, UniversalDocument,
 };
 
+/// GFM ⇄ IR (ขาเข้าใช้ parser ของ NFM)
 pub struct GithubMarkdownConverter;
 
 impl FromPlatform for GithubMarkdownConverter {

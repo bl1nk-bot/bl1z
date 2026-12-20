@@ -19,7 +19,6 @@ crate นี้จึงไม่มี network stack อยู่ใน depende
 | `converter::obsidian_base` | Obsidian Base ⇄ IR |
 | `converter::lark_sheets` | Lark Sheet CSV ⇄ IR |
 | `converter::filter` | `FilterPipeline`, `MarkdownAlertFilter`, `ThaiSanitizationFilter` |
-| `converter::pdf` *(feature `pdf`)* | PDF → IR via `lopdf` |
 | `converter` | `Reader`/`Writer`, `FromPlatform`/`ToPlatform`, `ConverterRegistry`, errors |
 
 ## What was left out (and why)

@@ -118,6 +118,22 @@ pub fn from_document(document: &UniversalDocument) -> Vec<Line> {
     out
 }
 
+/// แยก "บรรทัดแรก" ของ list item ออกจากบล็อกย่อยที่เหลือ
+///
+/// Keeping child blocks matters: รายการที่มีหลายบล็อก (ย่อหน้า + nested list)
+/// ต้องไม่ถูกตัดทิ้ง — คืน spans ของบรรทัดแรกกับบล็อกที่เหลือไว้ต่อท้าย
+fn split_item(rows: Vec<Line>) -> (Vec<Span>, Vec<Line>) {
+    let mut iter = rows.into_iter();
+    let mut spans = Vec::new();
+    if let Some(first) = iter.next() {
+        match first {
+            Line::Paragraph(items) | Line::Quote(items) => spans = items,
+            other => spans = vec![Span::plain(other.text())],
+        }
+    }
+    (spans, iter.collect())
+}
+
 /// ความลึกสูงสุดที่ preview จะ recurse — เกินกว่านี้ flatten เป็นข้อความบรรทัดเดียว
 ///
 /// IR อาจมาจาก import (docx/pdf) ที่มี block ซ้อนลึกไม่จำกัด จึงต้องมีเพดาน
@@ -169,16 +185,9 @@ fn push_blocks(blocks: &[UniversalBlock], depth: usize, out: &mut Vec<Line>) {
                 for item in items {
                     let mut rows = Vec::new();
                     push_blocks(&item.content, depth + 1, &mut rows);
-                    match rows.into_iter().next() {
-                        Some(Line::Paragraph(spans)) | Some(Line::Quote(spans)) => {
-                            out.push(Line::Bullet { depth, spans });
-                        }
-                        Some(other) => out.push(Line::Bullet {
-                            depth,
-                            spans: vec![Span::plain(other.text())],
-                        }),
-                        None => {}
-                    }
+                    let (spans, rest) = split_item(rows);
+                    out.push(Line::Bullet { depth, spans });
+                    out.extend(rest);
                 }
             }
             UniversalBlock::OrderedList { items, start, .. } => {
@@ -207,15 +216,12 @@ fn push_blocks(blocks: &[UniversalBlock], depth: usize, out: &mut Vec<Line>) {
                 for item in items {
                     let mut rows = Vec::new();
                     push_blocks(&item.content, depth + 1, &mut rows);
-                    let spans = match rows.into_iter().next() {
-                        Some(Line::Paragraph(spans)) | Some(Line::Quote(spans)) => spans,
-                        Some(other) => vec![Span::plain(other.text())],
-                        None => Vec::new(),
-                    };
+                    let (spans, rest) = split_item(rows);
                     out.push(Line::Task {
                         checked: item.checked,
                         spans,
                     });
+                    out.extend(rest);
                 }
             }
             UniversalBlock::Table { rows, header, .. } => out.push(Line::Table {
@@ -528,5 +534,38 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         assert!(text.contains("ลึกมาก"), "เนื้อหาต้องไม่หาย: {text}");
+    }
+
+    #[test]
+    fn ordered_list_numbering_round_trips() {
+        use doc::converter::notion_markdown::NotionMarkdownConverter;
+        use doc::{FromPlatform, ToPlatform};
+
+        let source = "3. สาม\n4. สี่\n";
+        let parsed = lines(source).expect("parse");
+        assert!(
+            matches!(parsed[0], Line::Ordered { number: 3, .. }),
+            "{parsed:?}"
+        );
+        assert!(
+            matches!(parsed[1], Line::Ordered { number: 4, .. }),
+            "{parsed:?}"
+        );
+        let document = NotionMarkdownConverter::from_platform(source.to_owned()).expect("parse");
+        let out = NotionMarkdownConverter::from_universal(&document).expect("render");
+        assert_eq!(out, source, "เลขรายการต้องเขียนกลับตามจริง");
+    }
+
+    #[test]
+    fn nested_children_of_list_items_are_kept() {
+        let source = "- แม่\n\t- ลูก\n";
+        let parsed = lines(source).expect("parse");
+        let text = parsed
+            .iter()
+            .map(|line| line.text())
+            .collect::<Vec<_>>()
+            .join("|");
+        assert!(text.contains("แม่"), "{text}");
+        assert!(text.contains("ลูก"), "บล็อกย่อยของรายการต้องไม่หาย: {text}");
     }
 }
