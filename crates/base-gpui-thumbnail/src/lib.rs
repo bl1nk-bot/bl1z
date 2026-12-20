@@ -306,6 +306,9 @@ fn resolve_columns(base: &BaseFile, view: &View, table: &Table) -> Vec<RenderCol
         .collect()
 }
 
+mod preview;
+pub use preview::decode_preview;
+
 #[cfg(feature = "gpui-render")]
 mod gpui_renderer;
 

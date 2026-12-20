@@ -2,7 +2,7 @@
 //! (path สัมพัทธ์ก่อน แล้วค่อยหาตามชื่อไฟล์ โดยตื้นสุดชนะ) ไม่หลุดออกนอก vault
 //! ทั้งทาง `..` และทาง symlink และไม่ส่งรูปที่ใหญ่เกินไปให้ถอดรหัส
 
-use base_view::asset::{AssetError, AssetIndex, MAX_IMAGE_PIXELS};
+use base_view::asset::{AssetError, AssetIndex, Preview, MAX_IMAGE_PIXELS};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -47,24 +47,19 @@ fn resolve(root: &Path, href: &str) -> Result<PathBuf, AssetError> {
         .map(|image| image.path().to_path_buf())
 }
 
-/// รูปย่อของ `href` ผ่านทางเดียวที่แอปใช้: หาใน vault แล้วถอดรหัสจากไฟล์ที่หาเจอ
-fn preview(
-    root: &Path,
-    href: &str,
-    width: u32,
-    height: u32,
-) -> Result<image::RgbaImage, AssetError> {
+/// รูปของ `href` ผ่านทางเดียวที่แอปใช้: หาใน vault แล้วอ่านจากไฟล์ที่หาเจอ
+fn preview(root: &Path, href: &str, width: u32, height: u32) -> Result<Preview, AssetError> {
     AssetIndex::new(root)
         .resolve_image(href)?
         .decode_preview(width, height)
 }
 
-/// SVG สี่เหลี่ยมแดงเต็มพื้นที่ ขนาด `side`x`side`
-fn red_svg(side: u32) -> Vec<u8> {
-    format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{side}" height="{side}"><rect width="{side}" height="{side}" fill="red"/></svg>"#
-    )
-    .into_bytes()
+/// รูป raster ที่ถอดและย่อแล้วของ `href`
+fn raster(root: &Path, href: &str, width: u32, height: u32) -> image::RgbaImage {
+    match preview(root, href, width, height) {
+        Ok(Preview::Raster(pixels)) => pixels,
+        other => panic!("{href}: ต้องได้รูป raster แต่ได้ {other:?}"),
+    }
 }
 
 #[test]
@@ -175,7 +170,7 @@ fn preview_is_decoded_at_the_display_height() {
     image::RgbaImage::from_pixel(2000, 1000, image::Rgba([255, 0, 0, 255]))
         .save(vault.root().join("big.png"))
         .unwrap();
-    let preview = preview(&vault.root(), "big.png", 1000, 24).unwrap();
+    let preview = raster(&vault.root(), "big.png", 1000, 24);
     assert_eq!(preview.dimensions(), (48, 24));
     // RgbaImage ต้องเป็น RGBA จริง: แดงคือ [255, 0, 0, 255] (การสลับเป็น BGRA เป็นงานของฝั่ง GPUI)
     assert_eq!(preview.get_pixel(0, 0).0, [255, 0, 0, 255]);
@@ -188,7 +183,7 @@ fn small_preview_is_not_enlarged() {
     image::RgbaImage::from_pixel(10, 5, image::Rgba([0, 0, 255, 255]))
         .save(vault.root().join("small.png"))
         .unwrap();
-    let preview = preview(&vault.root(), "small.png", 1000, 24).unwrap();
+    let preview = raster(&vault.root(), "small.png", 1000, 24);
     assert_eq!(preview.dimensions(), (10, 5));
 }
 
@@ -200,7 +195,7 @@ fn wide_preview_fits_the_shown_width() {
     image::RgbaImage::from_pixel(400, 30, image::Rgba([0, 255, 0, 255]))
         .save(vault.root().join("wide.png"))
         .unwrap();
-    let preview = preview(&vault.root(), "wide.png", 100, 24).unwrap();
+    let preview = raster(&vault.root(), "wide.png", 100, 24);
     assert_eq!(preview.dimensions(), (100, 8));
 }
 
@@ -209,7 +204,18 @@ fn wide_preview_fits_the_shown_width() {
 fn broken_preview_is_an_error() {
     let vault = Fixture::new();
     vault.write("broken.png", b"not an image");
-    assert!(preview(&vault.root(), "broken.png", 1000, 24).is_err());
+    assert!(matches!(
+        resolve(&vault.root(), "broken.png"),
+        Err(AssetError::Unreadable(_))
+    ));
+    // cover.png ของ fixture มีแค่หัวไฟล์ PNG: ผ่านตอนหา (อ่านขนาดได้) แต่ถอดรหัสไม่ได้
+    let found = AssetIndex::new(vault.root())
+        .resolve_image("cover.png")
+        .unwrap();
+    assert!(matches!(
+        found.decode_preview(1000, 24),
+        Err(AssetError::Unreadable(_))
+    ));
 }
 
 // decode_preview ตรวจขนาดจากหัวไฟล์เองก่อนถอดรหัส: ไฟล์ที่ผ่านตอนหา แล้วถูกเขียนทับ
@@ -294,7 +300,7 @@ fn table_images_are_resolved_before_drawing() {
 }
 
 // ชนิดรูปดูจากเนื้อไฟล์ ไม่ใช่นามสกุล: PNG ที่ตั้งชื่อ .svg ถอดเป็น PNG (ย่อตามกรอบ)
-// และ SVG ที่ตั้งชื่อ .png วาดเป็น SVG เต็มกรอบ (สี่เหลี่ยมแดงทั้งรูป)
+// และ SVG ที่ตั้งชื่อ .png ได้ข้อความ SVG ไปให้ฝั่ง GUI วาด (การวาดทดสอบที่ base-gpui-thumbnail)
 #[test]
 fn image_kind_comes_from_the_bytes_not_the_name() {
     let vault = Fixture::new();
@@ -302,26 +308,12 @@ fn image_kind_comes_from_the_bytes_not_the_name() {
     image::RgbaImage::from_pixel(40, 20, image::Rgba([0, 0, 255, 255]))
         .save_with_format(root.join("cover.svg"), image::ImageFormat::Png)
         .unwrap();
+    assert_eq!(raster(&root, "cover.svg", 100, 10).dimensions(), (20, 10));
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>"#;
+    vault.write("icon.png", svg);
     assert_eq!(
-        preview(&root, "cover.svg", 100, 10).unwrap().dimensions(),
-        (20, 10)
-    );
-    vault.write("icon.png", &red_svg(10));
-    let drawn = preview(&root, "icon.png", 100, 20).unwrap();
-    assert_eq!(drawn.dimensions(), (20, 20));
-    assert_eq!(drawn.get_pixel(10, 10).0, [255, 0, 0, 255]);
-}
-
-// SVG ที่ประกาศขนาด 100000x100000 ถูกวาดในกรอบที่แสดง (24x24) ไม่ใช่ตามขนาดที่ประกาศ
-#[test]
-fn huge_svg_is_drawn_inside_the_box() {
-    let vault = Fixture::new();
-    vault.write("huge.svg", &red_svg(100_000));
-    assert_eq!(
-        preview(&vault.root(), "huge.svg", 100, 24)
-            .unwrap()
-            .dimensions(),
-        (24, 24)
+        preview(&root, "icon.png", 100, 20),
+        Ok(Preview::Svg(svg.to_vec()))
     );
 }
 
@@ -376,37 +368,74 @@ fn svg_hyperlinks_are_not_external_references() {
         "filter.svg",
         br#"<svg xmlns="http://www.w3.org/2000/svg"><filter id="f"><feImage href="../outside.png"/></filter></svg>"#,
     );
-    let drawn = preview(&root, "linked.svg", 100, 10).unwrap();
-    assert_eq!(drawn.get_pixel(5, 5).0, [255, 0, 0, 255]);
+    assert_eq!(resolve(&root, "linked.svg"), Ok(root.join("linked.svg")));
     assert_eq!(
         resolve(&root, "filter.svg"),
         Err(AssetError::ExternalReference)
     );
 }
 
-// SVG ซ้อนใน data: (ตัวสแกนอ่าน base64 ไม่ออก) ที่อ้างรูปนอก vault: ตัววาดไม่โหลดรูปนั้น
-// พื้นที่ของรูปซ้อนจึงว่าง ไม่ใช่สีเขียวของรูปข้างนอก
+// รูปที่ path ชี้ไปเป็น FIFO (named pipe): การหาต้องจบทันทีด้วย NotFound ไม่ค้างรอคนเขียนเข้า pipe
+// (เปิด FIFO แบบปกติจะบล็อกตลอดไป ทำให้การโหลดตารางค้าง)
+#[cfg(unix)]
 #[test]
-fn nested_svg_cannot_load_files_outside() {
-    use base64::Engine;
+fn fifo_is_rejected_without_hanging() {
+    let vault = Fixture::new();
+    let pipe = std::ffi::CString::new(vault.root().join("pipe.png").to_str().unwrap()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
+    let root = vault.root();
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = send.send(resolve(&root, "pipe.png"));
+    });
+    let result = receive
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("การหารูปค้างที่ FIFO");
+    assert_eq!(result, Err(AssetError::NotFound));
+}
+
+// ไฟล์ถูกเขียนทับด้วยเนื้อหาใหม่ขนาดเท่าเดิม แล้วตั้งเวลาแก้ไขกลับเป็นค่าเดิม (เช่น cp -p, rsync -t):
+// ยังต้องได้รุ่นใหม่ จึงไม่แสดงรูปย่อเก่าค้าง
+#[cfg(unix)]
+#[test]
+fn same_size_rewrite_with_old_mtime_gets_a_new_version() {
     let vault = Fixture::new();
     let root = vault.root();
-    let outside = vault.0.path().join("green.png");
-    image::RgbaImage::from_pixel(4, 4, image::Rgba([0, 255, 0, 255]))
-        .save(&outside)
+    let path = root.join("attachments/cover.png");
+    let modified = fs::metadata(&path).unwrap().modified().unwrap();
+    let first = AssetIndex::new(&root).resolve_image("cover.png").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let mut bytes = fs::read(&path).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    fs::write(&path, &bytes).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(modified)
         .unwrap();
-    let inner = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><image href="{}" width="10" height="10"/></svg>"#,
-        outside.display()
-    );
-    let encoded = base64::engine::general_purpose::STANDARD.encode(inner);
+    let rewritten = AssetIndex::new(&root).resolve_image("cover.png").unwrap();
+    assert_ne!(first, rewritten);
+}
+
+// ไฟล์ข้อความที่แค่พูดถึงแท็ก svg ไม่ใช่รูป: ต้องปฏิเสธตั้งแต่ตอนหา
+// ส่วน SVG จริงที่มี XML declaration, comment และ DOCTYPE นำหน้ายังใช้ได้
+#[test]
+fn only_documents_rooted_at_svg_are_svg() {
+    let vault = Fixture::new();
+    let root = vault.root();
+    vault.write("notes.png", b"how to draw: write <svg> then shapes");
+    assert!(matches!(
+        resolve(&root, "notes.png"),
+        Err(AssetError::Unreadable(_))
+    ));
     vault.write(
-        "nested.svg",
-        format!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><image href="data:image/svg+xml;base64,{encoded}" width="10" height="10"/></svg>"#
-        )
-        .as_bytes(),
+        "declared.svg",
+        b"\xef\xbb\xbf<?xml version=\"1.0\"?>\n<!-- logo -->\n<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"x.dtd\">\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"2\" height=\"2\"/>",
     );
-    let drawn = preview(&root, "nested.svg", 100, 10).unwrap();
-    assert_ne!(drawn.get_pixel(5, 5).0, [0, 255, 0, 255]);
+    assert_eq!(
+        resolve(&root, "declared.svg"),
+        Ok(root.join("declared.svg"))
+    );
 }
