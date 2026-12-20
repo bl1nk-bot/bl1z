@@ -9,7 +9,7 @@ use base_view::layout::MapGraph;
 use base_view::{display_property_value, DisplayContext, DisplayValue};
 use gpui::{
     canvas, div, img, point, prelude::*, px, relative, rgb, size, AnyElement, App, AppContext,
-    HeadlessAppContext, ImageSource, PathBuilder, Render, RenderImage, Window,
+    Bounds, Div, HeadlessAppContext, ImageSource, PathBuilder, Pixels, Render, RenderImage, Window,
 };
 use gpui_platform::current_headless_renderer;
 use gpui_wgpu::CosmicTextSystem;
@@ -17,6 +17,7 @@ use image::RgbaImage;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// ข้อความ error เมื่อ host ไม่มี headless renderer (ใช้แยกกรณี skip)
@@ -69,7 +70,7 @@ pub const BACKGROUND: u32 = 0x20242b;
 /// replace an iframe. If the host has no usable graphics adapter, the platform
 /// error is returned to the caller instead of silently returning a fake image.
 pub fn render_thumbnail(plan: &RenderPlan, dimensions: ThumbnailSize) -> Result<RgbaImage> {
-    let image = capture_frame(plan, dimensions)?;
+    let (image, _hidden) = capture_frame(plan, dimensions)?;
     // frame ที่วาด 2 เท่า (ดู render_scale) ย่อกลับเป็นขนาดที่ขอ
     if (image.width(), image.height()) == (dimensions.width, dimensions.height) {
         return Ok(image);
@@ -92,8 +93,12 @@ fn render_scale(dimensions: ThumbnailSize) -> f32 {
     }
 }
 
-/// วาด plan หนึ่ง frame แล้วคืนภาพตามขนาด pixel จริงที่ renderer วาด (ก่อนย่อ)
-fn capture_frame(plan: &RenderPlan, dimensions: ThumbnailSize) -> Result<RgbaImage> {
+/// จำนวนรอบวาดสูงสุดตอนหาจำนวนแถวที่ถูกตัด (บรรทัด "+N more" ที่เพิ่มมากินที่จนตัดเพิ่มได้หนึ่งรอบ)
+const MAX_DRAW_PASSES: usize = 3;
+
+/// วาด plan จนจำนวนแถวที่ถูกตัดนิ่ง แล้วคืนภาพ frame สุดท้ายตามขนาด pixel จริงที่ renderer วาด
+/// (ก่อนย่อ) กับจำนวนแถวที่ไม่อยู่ในภาพตามที่ "+N more" บอก (ไม่ได้ส่งมาวาด รวมที่ถูกตัดที่ขอบ)
+fn capture_frame(plan: &RenderPlan, dimensions: ThumbnailSize) -> Result<(RgbaImage, usize)> {
     // ขนาดผิดต้องคืน error ที่อ่านได้ก่อนสร้าง context/หน้าต่างของ GPUI
     dimensions.validate()?;
     let text_system = Arc::new(CosmicTextSystem::new("sans-serif"));
@@ -118,18 +123,65 @@ fn capture_frame(plan: &RenderPlan, dimensions: ThumbnailSize) -> Result<RgbaIma
                 images,
                 covers,
                 plan: view_plan,
+                drawn: Rc::default(),
+                cut_off: 0,
             })
         },
     )?;
     cx.simulate_window_scale_factor_change(window.into(), scale);
     cx.run_until_parked();
     // `Window::render_to_image` แปลง frame ที่วาดล่าสุด จึงต้องวาด frame ก่อน capture
-    let image = cx.update_window(window.into(), |_, window, cx| {
-        window.draw(cx).clear(cx);
-        window.render_to_image()
+    // วาดซ้ำเมื่อจำนวนแถวที่ถูกตัดเปลี่ยน ให้ "+N more" ในภาพตรงกับที่วาดจริง
+    let frame = cx.update_window(window.into(), |root, window, cx| {
+        let view = root
+            .downcast::<ThumbnailView>()
+            .map_err(|_| anyhow::anyhow!("thumbnail window has another root view"))?;
+        for _ in 0..MAX_DRAW_PASSES {
+            window.draw(cx).clear(cx);
+            let cut_off = view.read(cx).drawn.borrow().cut_off();
+            if cut_off == view.read(cx).cut_off {
+                break;
+            }
+            view.update(cx, |view, cx| {
+                view.cut_off = cut_off;
+                cx.notify();
+            });
+        }
+        let hidden = view.read(cx).hidden();
+        anyhow::Ok((window.render_to_image()?, hidden))
     })??;
     cx.run_until_parked();
-    Ok(image)
+    Ok(frame)
+}
+
+/// กรอบที่วาดจริงจากการวาดครั้งล่าสุด: พื้นที่เนื้อหา (ที่ตัดส่วนล้น) และแต่ละแถว
+#[derive(Default)]
+struct DrawnBounds {
+    content: Option<Bounds<Pixels>>,
+    rows: Vec<Bounds<Pixels>>,
+}
+
+impl DrawnBounds {
+    /// จำนวนแถวที่ไม่อยู่ในพื้นที่เนื้อหาทั้งแถว (ถูกตัดที่ขอบ)
+    fn cut_off(&self) -> usize {
+        let Some(content) = self.content else {
+            return 0;
+        };
+        // เผื่อเศษจุดจากการปัดตำแหน่ง
+        let slack = px(0.5);
+        self.rows
+            .iter()
+            .filter(|row| {
+                row.bottom() > content.bottom() + slack || row.right() > content.right() + slack
+            })
+            .count()
+    }
+}
+
+/// จดกรอบของลูกทุกตัวของ `container` (แถวข้อมูลเท่านั้น) ลง `drawn` ตอนวาด
+fn record_rows(container: Div, drawn: &Rc<RefCell<DrawnBounds>>) -> Div {
+    let drawn = drawn.clone();
+    container.on_children_prepainted(move |bounds, _, _| drawn.borrow_mut().rows.extend(bounds))
 }
 
 /// รูปที่ถอดแล้วของหนึ่ง (รูปใน vault, ความสูงเป็น pixel จริง) หรือเหตุที่ใช้ไม่ได้
@@ -180,10 +232,28 @@ struct ThumbnailView {
     images: CardImages,
     /// รูปหน้าการ์ดของแต่ละแถว (วิว cards) หาครั้งเดียวตอนสร้างภาพ ไม่ใช่ทุกครั้งที่วาด
     covers: Vec<Option<CardCover>>,
+    /// กรอบที่วาดจริงของการวาดครั้งล่าสุด (การวาดจดผ่าน listener จึงแชร์ผ่าน Rc)
+    drawn: Rc<RefCell<DrawnBounds>>,
+    /// แถวที่ถูกตัดที่ขอบภาพ วัดจากการวาดรอบก่อน
+    cut_off: usize,
+}
+
+impl ThumbnailView {
+    /// แถวที่ไม่อยู่ในภาพ: ที่ plan ไม่ได้ส่งมาวาดเพราะ cap รวมกับที่ถูกตัดที่ขอบภาพ
+    fn hidden(&self) -> usize {
+        let capped = match &self.plan.layout {
+            PlanLayout::Map { graph } => graph.hidden,
+            PlanLayout::Kanban { hidden, .. } => *hidden,
+            _ => self.plan.total_rows.saturating_sub(self.plan.rows.len()),
+        };
+        capped + self.cut_off
+    }
 }
 
 impl Render for ThumbnailView {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        *self.drawn.borrow_mut() = DrawnBounds::default();
+        let drawn = &self.drawn;
         let plan = &self.plan;
         let title = div()
             .flex()
@@ -200,21 +270,15 @@ impl Render for ThumbnailView {
                     .flex_col()
                     .gap_2()
                     .child(render_column_header(&plan.columns))
-                    .children(rows)
+                    .child(record_rows(div().flex().flex_col().gap_2(), drawn).children(rows))
                     .into_any_element()
             }
-            PlanLayout::Cards { .. } => div()
-                .flex()
-                .flex_wrap()
-                .gap_2()
+            PlanLayout::Cards { .. } => record_rows(div().flex().flex_wrap().gap_2(), drawn)
                 .children(plan.rows.iter().zip(&self.covers).map(|(row, cover)| {
                     render_card(row, &plan.columns, cover.as_ref(), &self.images)
                 }))
                 .into_any_element(),
-            PlanLayout::List => div()
-                .flex()
-                .flex_col()
-                .gap_1()
+            PlanLayout::List => record_rows(div().flex().flex_col().gap_1(), drawn)
                 .children(
                     plan.rows
                         .iter()
@@ -227,24 +291,21 @@ impl Render for ThumbnailView {
                 .children(
                     columns
                         .iter()
-                        .map(|column| render_kanban_column(column, &plan.columns)),
+                        .map(|column| render_kanban_column(column, &plan.columns, drawn)),
                 )
                 .into_any_element(),
             PlanLayout::Map { graph } => render_map(graph),
         };
 
-        // แถวที่ไม่ได้วาดเพราะ cap ต้องบอกจำนวน ไม่ให้ภาพดูเหมือนข้อมูลมีแค่นั้น
-        let hidden = match &plan.layout {
-            PlanLayout::Map { graph } => graph.hidden,
-            PlanLayout::Kanban { hidden, .. } => *hidden,
-            _ => plan.total_rows.saturating_sub(plan.rows.len()),
-        };
+        // แถวที่ไม่อยู่ในภาพ (cap หรือถูกตัดที่ขอบ) ต้องบอกจำนวน ไม่ให้ภาพดูเหมือนข้อมูลมีแค่นั้น
+        let hidden = self.hidden();
         let more = (hidden > 0).then(|| {
             div()
                 .text_xs()
                 .text_color(rgb(MUTED))
                 .child(format!("+{hidden} more"))
         });
+        let content = drawn.clone();
         div()
             .flex()
             .flex_col()
@@ -252,6 +313,10 @@ impl Render for ThumbnailView {
             .size_full()
             .p_3()
             .bg(rgb(BACKGROUND))
+            // ลูกตัวที่สองคือพื้นที่เนื้อหาที่ตัดส่วนล้น
+            .on_children_prepainted(move |bounds, _, _| {
+                content.borrow_mut().content = bounds.get(1).copied();
+            })
             .child(title)
             // เนื้อหากินที่ที่เหลือและถูกตัดเมื่อล้น เพื่อให้ "+N more" ยังอยู่ในภาพเสมอ
             .child(
@@ -356,7 +421,11 @@ fn render_list_item(row: &RenderRow, columns: &[RenderColumn]) -> impl IntoEleme
         .child(div().text_color(rgb(MUTED)).child(rest.join(" · ")))
 }
 
-fn render_kanban_column(column: &KanbanColumn, columns: &[RenderColumn]) -> impl IntoElement {
+fn render_kanban_column(
+    column: &KanbanColumn,
+    columns: &[RenderColumn],
+    drawn: &Rc<RefCell<DrawnBounds>>,
+) -> impl IntoElement {
     let title = if column.key.is_empty() {
         "—".to_owned()
     } else {
@@ -377,17 +446,21 @@ fn render_kanban_column(column: &KanbanColumn, columns: &[RenderColumn]) -> impl
                 .text_color(rgb(MUTED))
                 .child(format!("{title} ({})", column.total)),
         )
-        .children(column.rows.iter().map(|row| {
-            div()
-                .p_1()
-                .rounded_sm()
-                .border_1()
-                .border_color(rgb(LINE))
-                .text_xs()
-                .truncate()
-                .text_color(rgb(TEXT))
-                .child(row_title(row, columns))
-        }))
+        .child(
+            record_rows(div().flex().flex_col().gap_1(), drawn).children(column.rows.iter().map(
+                |row| {
+                    div()
+                        .p_1()
+                        .rounded_sm()
+                        .border_1()
+                        .border_color(rgb(LINE))
+                        .text_xs()
+                        .truncate()
+                        .text_color(rgb(TEXT))
+                        .child(row_title(row, columns))
+                },
+            )),
+        )
 }
 
 /// ปลายทั้งสองของแต่ละเส้น; เส้นที่ชี้ไปโหนดที่ไม่มีถูกข้าม (plan มาจากภายนอกได้)
@@ -647,12 +720,67 @@ mod tests {
         }
     }
 
+    // 20 แถว (ไม่เกิน cap จึงไม่มีแถวที่ plan ตัดทิ้ง) ในภาพย่อ 320x180 วาดได้ไม่ครบ ถูกตัดที่ขอบล่าง:
+    // "+N more" ต้องนับแถวที่ถูกตัดด้วย (มากกว่า 0 แต่ไม่ถึง 20 เพราะแถวบนสุดยังเห็น)
+    // ทั้งตาราง การ์ด รายการ และ kanban ส่วน 2 แถวที่วาดได้ครบไม่มีแถวซ่อน
+    #[test]
+    fn hidden_count_includes_rows_cut_off_by_the_frame() {
+        let rows = |count: usize| -> Vec<RenderRow> {
+            (0..count)
+                .map(|index| RenderRow {
+                    path: format!("{index}.md"),
+                    cells: [("name".to_owned(), format!("row {index}"))].into(),
+                })
+                .collect()
+        };
+        let plan_of = |layout: PlanLayout, count: usize| RenderPlan {
+            columns: vec![RenderColumn {
+                key: "name".into(),
+                label: "Name".into(),
+            }],
+            rows: rows(count),
+            total_rows: count,
+            layout,
+            ..plan()
+        };
+        let kanban = |count: usize| PlanLayout::Kanban {
+            columns: vec![KanbanColumn {
+                key: "todo".into(),
+                rows: rows(count),
+                total: count,
+            }],
+            hidden: 0,
+        };
+        for (name, layout, count) in [
+            ("table", PlanLayout::Table, 20),
+            ("cards", PlanLayout::Cards { image: None }, 20),
+            ("list", PlanLayout::List, 20),
+            ("kanban", kanban(20), 20),
+        ] {
+            let hidden = match capture_frame(&plan_of(layout, count), ThumbnailSize::new(320, 180))
+            {
+                Ok((_, hidden)) => hidden,
+                Err(error) if crate::is_renderer_unavailable(&error) => {
+                    eprintln!("skipping: headless renderer unavailable: {error:#}");
+                    return;
+                }
+                Err(error) => panic!("capture failed: {error:#}"),
+            };
+            assert!((1..count).contains(&hidden), "{name}: {hidden}");
+        }
+        for (name, layout) in [("list", PlanLayout::List), ("kanban", kanban(2))] {
+            let (_, hidden) =
+                capture_frame(&plan_of(layout, 2), ThumbnailSize::new(320, 180)).unwrap();
+            assert_eq!(hidden, 0, "{name}");
+        }
+    }
+
     // ภาพย่อกว้าง 3000 จุด: frame ที่ renderer วาดจริงต้องไม่กว้างเกิน MAX_THUMBNAIL_SIDE
     // (ไม่ใช่วาด 2 เท่าเป็น 6000 แล้วค่อยย่อ ซึ่งคำขอ 4096x4096 จะกลายเป็น 8192x8192)
     #[test]
     fn rendered_frame_never_exceeds_the_side_limit() {
         let frame = match capture_frame(&plan(), ThumbnailSize::new(3000, 10)) {
-            Ok(frame) => frame,
+            Ok((frame, _)) => frame,
             Err(error) if crate::is_renderer_unavailable(&error) => {
                 eprintln!("skipping: headless renderer unavailable: {error:#}");
                 return;

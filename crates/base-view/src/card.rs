@@ -11,8 +11,8 @@
 //! โน้ตที่ลิงก์มาอ่านครั้งเดียวต่อตัวหา (ต่อการโหลด) แม้หลายแถวลิงก์โน้ตเดียวกัน
 
 use crate::asset::{open_inside, AssetError, AssetIndex, VaultImage};
-use crate::dataset::LIST_SEPARATOR;
-use crate::property_display::image_targets;
+use crate::dataset::{joined_matches, LIST_SEPARATOR};
+use crate::property_display::{image_targets, is_vault_rooted};
 use crate::{display_property_value, DisplayContext, DisplayValue};
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -23,9 +23,6 @@ const MAX_LINKED_NOTE_BYTES: u64 = 4 * 1024 * 1024;
 
 /// นามสกุลของโน้ต markdown ที่ตัวโหลดตารางอ่าน (ลิงก์แบบ Obsidian ละนามสกุลได้)
 const NOTE_EXTENSIONS: [&str; 2] = ["md", "markdown"];
-
-/// จำนวนส่วนที่คั่นด้วย ", " ที่ยอมให้รวมกลับเป็นชื่อไฟล์เดียว (ชื่อไฟล์ที่มีจุลภาค)
-const MAX_JOINED_PARTS: usize = 4;
 
 /// ที่มาของรูปหน้าการ์ด
 ///
@@ -146,9 +143,10 @@ pub fn card_cover(
     let folder = cells.get("file.folder").map(String::as_str).unwrap_or("");
     let cover_value = cover.and_then(|key| Some((key, cells.get(key)?)));
     if let Some((key, value)) = cover_value.filter(|(_, value)| !value.trim().is_empty()) {
+        let rooted = is_vault_rooted(value);
         let linked = match display_property_value(key, value, DisplayContext::preview()) {
             DisplayValue::Image { source } => {
-                return Some(match resolve_near(assets, folder, &source) {
+                return Some(match resolve_near(assets, folder, &source, rooted) {
                     Ok(image) => CardCover::Image(CardImage {
                         image,
                         origin: CardImageOrigin::Cover,
@@ -156,12 +154,19 @@ pub fn card_cover(
                     Err(error) => CardCover::Broken { source, error },
                 });
             }
-            DisplayValue::UnderlinedUrl { href, .. } => vec![href],
-            DisplayValue::UnderlinedUrls { urls } => urls,
+            DisplayValue::UnderlinedUrl { href, .. } => vec![(href, rooted)],
+            // รายการ file.* เป็นลิงก์ดิบ ดูทีละตัวว่าเขียนจากราก vault หรือไม่
+            DisplayValue::UnderlinedUrls { urls } => urls
+                .into_iter()
+                .map(|url| {
+                    let rooted = is_vault_rooted(&url);
+                    (url, rooted)
+                })
+                .collect(),
             DisplayValue::Text(_) | DisplayValue::Source(_) => Vec::new(),
         };
-        if let Some(found) = linked.iter().find_map(|href| {
-            let note = locate_note(assets, folder, href)?;
+        if let Some(found) = linked.iter().find_map(|(href, rooted)| {
+            let note = locate_note(assets, folder, href, *rooted)?;
             assets.linked_image(
                 &note,
                 key,
@@ -185,25 +190,29 @@ pub fn card_cover(
     })
 }
 
-/// รูปแรกในรายการลิงก์ที่หาเจอใน vault และใช้ได้
-///
-/// รายการเป็นข้อความที่คั่นด้วย ", " ซึ่งชื่อไฟล์เองก็มีได้ (`my, cover.png`) จึงลองรวมส่วนที่ติดกัน
-/// (ยาวสุดก่อน ไม่เกิน [`MAX_JOINED_PARTS`] ส่วน) เป็นชื่อเดียวก่อนลองทีละส่วน
+/// รูปแรกในรายการลิงก์ (ข้อความที่คั่นด้วย ", " ดู [`joined_matches`]) ที่หาเจอใน vault และใช้ได้
 fn first_image(assets: &AssetIndex, folder: &str, parts: &[&str]) -> Option<VaultImage> {
-    (0..parts.len()).find_map(|start| {
-        let last = parts.len().min(start + MAX_JOINED_PARTS);
-        (start..last).rev().find_map(|end| {
-            let joined = parts[start..=end].join(LIST_SEPARATOR);
-            image_targets([joined.trim()])
-                .first()
-                .and_then(|href| resolve_near(assets, folder, href).ok())
-        })
+    joined_matches(parts, |name| {
+        image_targets([name])
+            .first()
+            .and_then(|href| resolve_near(assets, folder, href, is_vault_rooted(name)).ok())
     })
+    .next()
 }
 
 /// หารูป `href` จากโฟลเดอร์ `folder` ของโน้ตที่ลิงก์ก่อน (เมื่อ `href` เป็น path) แล้วค่อยจากราก vault
-fn resolve_near(assets: &AssetIndex, folder: &str, href: &str) -> Result<VaultImage, AssetError> {
-    if let Some(near) = near_note(folder, href) {
+/// ลิงก์ที่ `rooted` (เขียนขึ้นต้นด้วย `/`) หาจากราก vault อย่างเดียว
+fn resolve_near(
+    assets: &AssetIndex,
+    folder: &str,
+    href: &str,
+    rooted: bool,
+) -> Result<VaultImage, AssetError> {
+    let href = match href.strip_prefix('/') {
+        Some(from_root) if rooted => from_root,
+        _ => href,
+    };
+    if let Some(near) = near_note(folder, href).filter(|_| !rooted) {
         match assets.resolve_image(&near) {
             Err(AssetError::NotFound) => {}
             found => return found,
@@ -271,7 +280,9 @@ fn linked_note_image(
         .unwrap_or_default();
     let cover_image = note_links.cover.as_ref().and_then(|value| {
         match display_property_value(key, value, DisplayContext::preview()) {
-            DisplayValue::Image { source } => resolve_near(assets, &folder, &source).ok(),
+            DisplayValue::Image { source } => {
+                resolve_near(assets, &folder, &source, is_vault_rooted(value)).ok()
+            }
             _ => None,
         }
     });
@@ -286,7 +297,12 @@ fn linked_note_image(
 
 /// path ของโน้ต markdown ที่ลิงก์ `href` ชี้ใน vault (ลิงก์แบบ Obsidian ละนามสกุลได้)
 /// ลิงก์ที่เป็น path หาจากโฟลเดอร์ `folder` ของการ์ดก่อน แล้วค่อยจากราก vault
-fn locate_note(assets: &AssetIndex, folder: &str, href: &str) -> Option<PathBuf> {
+/// ลิงก์ที่ `rooted` (เขียนขึ้นต้นด้วย `/`) หาจากราก vault อย่างเดียว
+fn locate_note(assets: &AssetIndex, folder: &str, href: &str, rooted: bool) -> Option<PathBuf> {
+    let href = match href.strip_prefix('/') {
+        Some(from_root) if rooted => from_root,
+        _ => href,
+    };
     let is_note = |path: &Path| {
         path.extension().is_some_and(|extension| {
             NOTE_EXTENSIONS
@@ -296,6 +312,7 @@ fn locate_note(assets: &AssetIndex, folder: &str, href: &str) -> Option<PathBuf>
     };
     // ที่ใกล้โน้ตก่อน (ลองทุกนามสกุลที่นั่น) แล้วค่อยราก vault
     near_note(folder, href)
+        .filter(|_| !rooted)
         .into_iter()
         .chain([href.to_owned()])
         .flat_map(|target| {

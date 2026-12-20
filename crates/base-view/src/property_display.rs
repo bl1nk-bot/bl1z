@@ -243,6 +243,16 @@ struct LinkTarget {
 }
 
 fn parse_link(value: &str) -> Option<LinkTarget> {
+    // `![[note]]` เป็น embed ของ note ไม่ใช่รูป: link_target นับรูปตามนามสกุลเท่านั้น
+    if let Some(href) = markup_href(value) {
+        return Some(link_target(href));
+    }
+    let trimmed = value.trim();
+    is_url(trimmed).then(|| link_target(trimmed))
+}
+
+/// href ดิบ (ยังไม่ตัด `/` ข้างหน้า) ของ wikilink, embed หรือ markdown link ที่เป็นค่าทั้งหมดของ `value`
+fn markup_href(value: &str) -> Option<&str> {
     let trimmed = value.trim();
     let body = match trimmed.strip_prefix('!') {
         Some(rest) if rest.starts_with('[') => rest,
@@ -251,13 +261,20 @@ fn parse_link(value: &str) -> Option<LinkTarget> {
     if body.starts_with("[[") && body.ends_with("]]") {
         let inner = &body[2..body.len() - 2];
         let href = inner.split('|').next()?.split('#').next()?.trim();
-        // `![[note]]` เป็น embed ของ note ไม่ใช่รูป: นับรูปตามนามสกุลเท่านั้น
-        return (!href.is_empty()).then(|| link_target(href));
+        return (!href.is_empty()).then_some(href);
     }
     if body.starts_with('[') {
-        return markdown_destination(body).map(link_target);
+        return markdown_destination(body);
     }
-    is_url(trimmed).then(|| link_target(trimmed))
+    None
+}
+
+/// ลิงก์ใน `value` (markup หรือ path เปล่า) ชี้จากราก vault: ขึ้นต้นด้วย `/` ตัวเดียว
+///
+/// ลิงก์แบบนี้หาที่ราก vault เท่านั้น ไม่หาจากโฟลเดอร์ของโน้ตก่อน (`//host` ไม่นับ)
+pub(crate) fn is_vault_rooted(value: &str) -> bool {
+    let href = markup_href(value).unwrap_or_else(|| value.trim());
+    href.starts_with('/') && !href.starts_with("//")
 }
 
 /// เป้าหมายของ link หนึ่งตัว: URL ภายนอกเป็นลิงก์เสมอ (ไม่โหลดรูปจากเน็ตและไม่ส่งไปหาใน vault)

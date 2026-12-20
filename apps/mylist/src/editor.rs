@@ -95,7 +95,7 @@ impl EditorView {
         let mut error = ScreenError::default();
         if let Some(message) = marker_file.load_error() {
             eprintln!("mylist: {message}");
-            error.report(message.to_owned(), true);
+            error.report(message.to_owned(), ErrorSource::Markers);
         }
         let sub = cx.subscribe(&editor, |this, _input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
@@ -239,10 +239,10 @@ impl EditorView {
 
     /// รายงาน error ให้ผู้ใช้เห็น (stderr + แถบแดงในหน้าต่าง) ไม่กลืนเงียบ
     ///
-    /// `from_markers` = error ของ markers.json ซึ่งหายเองเมื่อบันทึก markers สำเร็จ
-    fn report_error(&mut self, message: String, from_markers: bool) {
+    /// error หายเองเมื่อ `source` ทำสำเร็จครั้งถัดไป
+    fn report_error(&mut self, message: String, source: ErrorSource) {
         eprintln!("mylist: {message}");
-        self.error.report(message, from_markers);
+        self.error.report(message, source);
     }
 
     /// บันทึก markers ของไฟล์ปัจจุบันลง store + ไฟล์ (ไฟล์เดิมเสีย = ไม่เขียนทับ และแจ้ง error)
@@ -257,8 +257,8 @@ impl EditorView {
             None => self.marker_file.save(),
         };
         match saved {
-            Ok(_) => self.error.markers_saved(),
-            Err(error) => self.report_error(error.to_string(), true),
+            Ok(_) => self.error.succeeded(ErrorSource::Markers),
+            Err(error) => self.report_error(error.to_string(), ErrorSource::Markers),
         }
     }
 
@@ -276,8 +276,12 @@ impl EditorView {
 
     fn pick_theme(&mut self, name: String, cx: &mut Context<Self>) {
         self.settings.theme = name;
-        if let Err(error) = self.settings.save() {
-            self.report_error(format!("บันทึก settings ไม่ได้: {error}"), false);
+        match self.settings.save() {
+            Ok(()) => self.error.succeeded(ErrorSource::Settings),
+            Err(error) => self.report_error(
+                format!("บันทึก settings ไม่ได้: {error}"),
+                ErrorSource::Settings,
+            ),
         }
         let dark = self.settings.is_dark();
         themes::apply_named(cx, &self.settings.theme, dark);
@@ -357,8 +361,12 @@ impl EditorView {
     /// ติด/ถอดดาวไฟล์ที่เปิดอยู่ และบันทึกลง markers.json
     fn toggle_star(&mut self, cx: &mut Context<Self>) {
         if self.current_path.is_none() {
-            self.report_error(self.i18n.t("starred.needs_file").to_owned(), false);
+            self.report_error(
+                self.i18n.t("starred.needs_file").to_owned(),
+                ErrorSource::Action,
+            );
         } else {
+            self.error.succeeded(ErrorSource::Action);
             let starred = !self.markers.is_starred();
             self.markers.set_starred(starred);
             self.persist_markers();
@@ -478,11 +486,15 @@ impl EditorView {
         let document = match store.read(path) {
             Ok(document) => document,
             Err(error) => {
-                self.report_error(format!("เปิด {} ไม่ได้: {error}", path.display()), false);
+                self.report_error(
+                    format!("เปิด {} ไม่ได้: {error}", path.display()),
+                    ErrorSource::Action,
+                );
                 cx.notify();
                 return;
             }
         };
+        self.error.succeeded(ErrorSource::Action);
         let body = document.body;
         self.editor.update(cx, |state, cx| {
             state.set_value(body, window, cx);
@@ -1302,6 +1314,7 @@ impl Render for EditorView {
             };
             main_col = main_col.child(
                 div()
+                    .id("side-panel")
                     .mx(px(metrics::SPACE_MD))
                     .mb(px(metrics::SPACE_SM))
                     .p(px(metrics::SPACE_SM))
@@ -1312,7 +1325,10 @@ impl Render for EditorView {
                     .rounded(px(metrics::RADIUS_MD))
                     .flex()
                     .flex_col()
+                    .flex_none()
                     .gap(px(4.))
+                    .max_h(px(metrics::SIDE_PANEL_MAX_HEIGHT))
+                    .overflow_y_scroll()
                     .children(panel_rows),
             );
         }
@@ -1562,36 +1578,56 @@ fn find_button(
         .into_any_element()
 }
 
-/// error บนจอ แยกช่องของ markers.json กับของที่อื่น (เช่น settings)
+/// แหล่งของ error บนจอ: error ของแหล่งไหนหายเมื่อแหล่งนั้นทำสำเร็จครั้งถัดไป
+#[derive(Debug, Clone, Copy)]
+enum ErrorSource {
+    /// บันทึก markers.json
+    Markers,
+    /// บันทึก settings
+    Settings,
+    /// สิ่งที่ผู้ใช้สั่ง เช่น เปิดไฟล์ ติดดาว
+    Action,
+}
+
+/// error บนจอ แยกช่องตาม [`ErrorSource`]
 ///
-/// บันทึก markers สำเร็จ = ล้างเฉพาะช่องของ markers; error ของที่อื่นอยู่ต่อจนมีอันใหม่มาแทน
+/// แหล่งหนึ่งทำสำเร็จ = ล้างเฉพาะช่องของแหล่งนั้น; error ของแหล่งอื่นอยู่ต่อ
 #[derive(Debug, Default)]
 struct ScreenError {
     markers: Option<String>,
-    other: Option<String>,
+    settings: Option<String>,
+    action: Option<String>,
 }
 
 impl ScreenError {
-    /// แสดง `message` แทน error เดิมของแหล่งเดียวกัน
-    fn report(&mut self, message: String, from_markers: bool) {
-        if from_markers {
-            self.markers = Some(message);
-        } else {
-            self.other = Some(message);
+    fn slot(&mut self, source: ErrorSource) -> &mut Option<String> {
+        match source {
+            ErrorSource::Markers => &mut self.markers,
+            ErrorSource::Settings => &mut self.settings,
+            ErrorSource::Action => &mut self.action,
         }
     }
 
-    /// markers บันทึกได้แล้ว: error ของ markers ที่ค้างอยู่หมดความหมาย
-    fn markers_saved(&mut self) {
-        self.markers = None;
+    /// แสดง `message` แทน error เดิมของแหล่งเดียวกัน
+    fn report(&mut self, message: String, source: ErrorSource) {
+        *self.slot(source) = Some(message);
+    }
+
+    /// `source` ทำสำเร็จแล้ว: error ของแหล่งนั้นที่ค้างอยู่หมดความหมาย
+    fn succeeded(&mut self, source: ErrorSource) {
+        *self.slot(source) = None;
     }
 
     /// ข้อความที่แสดง: ทุก error ที่ยังค้าง คั่นด้วย " · "
     fn message(&self) -> Option<String> {
-        let parts: Vec<&str> = [self.other.as_deref(), self.markers.as_deref()]
-            .into_iter()
-            .flatten()
-            .collect();
+        let parts: Vec<&str> = [
+            self.action.as_deref(),
+            self.settings.as_deref(),
+            self.markers.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
         (!parts.is_empty()).then(|| parts.join(" · "))
     }
 }
@@ -1599,8 +1635,8 @@ impl ScreenError {
 #[cfg(test)]
 mod tests {
     use super::{
-        carried_cards_width, load_view_data, replace_all_allowed, starred_files, ScreenError,
-        TableLoads, ViewRequest,
+        carried_cards_width, load_view_data, replace_all_allowed, starred_files, ErrorSource,
+        ScreenError, TableLoads, ViewRequest,
     };
     use base_view::card::{CardCover, CardImage, CardImageOrigin};
 
@@ -1854,8 +1890,8 @@ mod tests {
     #[test]
     fn marker_error_clears_after_markers_save() {
         let mut error = ScreenError::default();
-        error.report("markers.json เสีย".into(), true);
-        error.markers_saved();
+        error.report("markers.json เสีย".into(), ErrorSource::Markers);
+        error.succeeded(ErrorSource::Markers);
         assert_eq!(error.message(), None);
     }
 
@@ -1863,9 +1899,9 @@ mod tests {
     #[test]
     fn settings_error_stays_after_markers_save() {
         let mut error = ScreenError::default();
-        error.report("markers.json เสีย".into(), true);
-        error.report("บันทึก settings ไม่ได้".into(), false);
-        error.markers_saved();
+        error.report("markers.json เสีย".into(), ErrorSource::Markers);
+        error.report("บันทึก settings ไม่ได้".into(), ErrorSource::Settings);
+        error.succeeded(ErrorSource::Markers);
         assert_eq!(error.message().as_deref(), Some("บันทึก settings ไม่ได้"));
     }
 
@@ -1873,13 +1909,24 @@ mod tests {
     #[test]
     fn settings_error_survives_marker_failure_and_recovery() {
         let mut error = ScreenError::default();
-        error.report("บันทึก settings ไม่ได้".into(), false);
-        error.report("markers.json เสีย".into(), true);
+        error.report("บันทึก settings ไม่ได้".into(), ErrorSource::Settings);
+        error.report("markers.json เสีย".into(), ErrorSource::Markers);
         assert_eq!(
             error.message().as_deref(),
             Some("บันทึก settings ไม่ได้ · markers.json เสีย")
         );
-        error.markers_saved();
+        error.succeeded(ErrorSource::Markers);
+        assert_eq!(error.message().as_deref(), Some("บันทึก settings ไม่ได้"));
+    }
+
+    // เปิดไฟล์ไม่ได้แล้วผู้ใช้เปิดไฟล์อื่นได้: แถบ error ของการเปิดต้องหาย
+    // ส่วน error ของ settings ที่ยังไม่ได้แก้อยู่ต่อ
+    #[test]
+    fn action_error_clears_after_the_next_action_succeeds() {
+        let mut error = ScreenError::default();
+        error.report("บันทึก settings ไม่ได้".into(), ErrorSource::Settings);
+        error.report("เปิด a.md ไม่ได้".into(), ErrorSource::Action);
+        error.succeeded(ErrorSource::Action);
         assert_eq!(error.message().as_deref(), Some("บันทึก settings ไม่ได้"));
     }
 

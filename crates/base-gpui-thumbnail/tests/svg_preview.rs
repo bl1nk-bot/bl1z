@@ -121,3 +121,27 @@ fn nested_svg_with_a_slow_filter_is_not_drawn() {
         [0, 0, 0, 0]
     );
 }
+
+// SVG ที่ฝังใน data: เป็นข้อมูล gzip (svgz) ไม่ถูกคลาย: ขนาดหลังคลายไม่มีเพดาน
+// พื้นที่ของรูปซ้อนจึงว่าง ไม่ใช่สีเขียวของรูปชั้นใน
+#[test]
+fn gzip_nested_svg_is_not_expanded() {
+    use base64::Engine;
+    use std::io::Write;
+    let vault = tempfile::tempdir().unwrap();
+    let inner = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="lime"/></svg>"#;
+    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gzip.write_all(inner.as_bytes()).unwrap();
+    let encoded = base64::engine::general_purpose::STANDARD.encode(gzip.finish().unwrap());
+    fs::write(
+        vault.path().join("nested.svg"),
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><image href="data:image/svg+xml;base64,{encoded}" width="10" height="10"/></svg>"#
+        ),
+    )
+    .unwrap();
+    assert_eq!(
+        draw(vault.path(), "nested.svg", 100, 10).get_pixel(5, 5).0,
+        [0, 0, 0, 0]
+    );
+}

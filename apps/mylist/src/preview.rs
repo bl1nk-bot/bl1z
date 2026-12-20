@@ -14,6 +14,7 @@ use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// ความกว้างสูงสุดของรูปย่อเป็น pixel จริง: ช่องที่แสดงรูปกว้างไม่เกินจอ
 /// และจอที่กว้างที่สุดที่ใช้กันทั่วไปคือ 8K (7680 pixel)
@@ -48,25 +49,35 @@ impl Asset for PreviewLoader {
 /// key ของรูปย่อหนึ่งรูปใน cache ของ GPUI
 type PreviewKey = (VaultImage, u32);
 
-/// จำนวนไฟล์ที่จำรูปย่อไว้ใน cache สูงสุด (หน้าจอแสดงการ์ดพร้อมกันไม่กี่สิบใบ
+/// จำนวนไฟล์ที่จำรูปย่อไว้ใน cache (หน้าจอแสดงการ์ดพร้อมกันไม่กี่สิบใบ
 /// เลื่อนกลับไปดูไฟล์ล่าสุดยังไม่ต้องถอดรหัสใหม่) ไฟล์ที่ไม่ได้แสดงนานที่สุดถูกลบออกก่อน
 const MAX_SHOWN_FILES: usize = 128;
+
+/// ไฟล์ที่แสดงภายในช่วงนี้ยังถือว่าอยู่บนจอ ไม่ถูกลบแม้จำเกิน [`MAX_SHOWN_FILES`]
+/// (หน้าจอวาดรูปที่ยังเห็นซ้ำทุกเฟรม เวลาจึงสดอยู่เสมอ)
+const RECENTLY_SHOWN: Duration = Duration::from_secs(1);
 
 /// รูปย่อที่จดว่าแสดงแล้ว: ของแต่ละไฟล์ (ทุกความสูง ของรุ่นล่าสุด) และลำดับที่แสดงล่าสุด
 #[derive(Default)]
 struct ShownImages {
     keys: HashMap<PathBuf, Vec<PreviewKey>>,
-    /// path ของไฟล์ เรียงจากที่แสดงนานที่สุดไปล่าสุด
-    order: VecDeque<PathBuf>,
+    /// path ของไฟล์กับเวลาที่แสดงล่าสุด เรียงจากที่แสดงนานที่สุดไปล่าสุด
+    order: VecDeque<(PathBuf, Instant)>,
 }
 
 impl ShownImages {
-    /// จด `key` ว่าแสดงแล้ว คืนรูปย่อที่ต้องลบออกจาก cache: รุ่นอื่นของไฟล์เดียวกัน (ทุกความสูง)
-    /// และรูปย่อทั้งหมดของไฟล์ที่ไม่ได้แสดงนานที่สุดเมื่อจำเกิน [`MAX_SHOWN_FILES`] ไฟล์
+    /// จด `key` ว่าแสดงตอนนี้ ดู [`ShownImages::record_at`]
     fn record(&mut self, key: &PreviewKey) -> Vec<PreviewKey> {
+        self.record_at(key, Instant::now())
+    }
+
+    /// จด `key` ว่าแสดงเมื่อ `now` คืนรูปย่อที่ต้องลบออกจาก cache: รุ่นอื่นของไฟล์เดียวกัน
+    /// (ทุกความสูง) และรูปย่อทั้งหมดของไฟล์ที่ไม่ได้แสดงนานที่สุดเมื่อจำเกิน [`MAX_SHOWN_FILES`] ไฟล์
+    /// ไฟล์ที่แสดงภายใน [`RECENTLY_SHOWN`] ไม่ถูกลบ (จำเกินชั่วคราวได้ ลบเมื่อพ้นจอไปแล้ว)
+    fn record_at(&mut self, key: &PreviewKey, now: Instant) -> Vec<PreviewKey> {
         let path = key.0.path().to_path_buf();
-        self.order.retain(|shown| *shown != path);
-        self.order.push_back(path.clone());
+        self.order.retain(|(shown, _)| *shown != path);
+        self.order.push_back((path.clone(), now));
         let keys = self.keys.entry(path).or_default();
         let (current, mut evicted): (Vec<_>, Vec<_>) =
             keys.drain(..).partition(|(image, _)| *image == key.0);
@@ -75,7 +86,11 @@ impl ShownImages {
             keys.push(key.clone());
         }
         while self.order.len() > MAX_SHOWN_FILES {
-            if let Some(oldest) = self.order.pop_front() {
+            match self.order.front() {
+                Some((_, at)) if now.saturating_duration_since(*at) >= RECENTLY_SHOWN => {}
+                _ => break,
+            }
+            if let Some((oldest, _)) = self.order.pop_front() {
                 evicted.extend(self.keys.remove(&oldest).unwrap_or_default());
             }
         }
@@ -112,11 +127,12 @@ pub fn card_image(
 
 #[cfg(test)]
 mod tests {
-    use super::{ShownImages, MAX_SHOWN_FILES};
+    use super::{ShownImages, MAX_SHOWN_FILES, RECENTLY_SHOWN};
     use base_view::asset::AssetIndex;
+    use std::time::Instant;
 
     // รูปย่อที่จดว่าแสดงแล้วเก็บไว้ไม่เกิน MAX_SHOWN_FILES ไฟล์: ไฟล์ที่ไม่ได้แสดงนานที่สุด
-    // ถูกคืนให้ลบออกจาก cache เลื่อนดู vault ใหญ่นาน ๆ หน่วยความจำจึงไม่โตไม่หยุด
+    // (และพ้นจอไปแล้ว) ถูกคืนให้ลบออกจาก cache เลื่อนดู vault ใหญ่นาน ๆ หน่วยความจำจึงไม่โตไม่หยุด
     // ไฟล์ที่เพิ่งแสดงซ้ำนับเป็นไฟล์ล่าสุด ไม่ถูกลบก่อน
     #[test]
     fn shown_images_keep_only_the_latest_files() {
@@ -132,12 +148,38 @@ mod tests {
             })
             .collect();
         let mut shown = ShownImages::default();
+        let start = Instant::now();
         for image in &images[..MAX_SHOWN_FILES] {
-            assert!(shown.record(&(image.clone(), 120)).is_empty());
+            assert!(shown.record_at(&(image.clone(), 120), start).is_empty());
         }
-        assert!(shown.record(&(images[0].clone(), 120)).is_empty());
-        let evicted = shown.record(&(images[MAX_SHOWN_FILES].clone(), 120));
+        let later = start + RECENTLY_SHOWN;
+        assert!(shown.record_at(&(images[0].clone(), 120), later).is_empty());
+        let evicted = shown.record_at(&(images[MAX_SHOWN_FILES].clone(), 120), later);
         assert_eq!(evicted, vec![(images[1].clone(), 120)]);
+    }
+
+    // หน้าจอแสดงการ์ดเกิน MAX_SHOWN_FILES ใบพร้อมกัน (จดติด ๆ กันในเฟรมเดียว): ไม่มีรูปไหนถูกคืนให้ลบ
+    // ไม่อย่างนั้นรูปที่ยังอยู่บนจอถูกลบแล้วถอดรหัสใหม่ทุกเฟรม
+    #[test]
+    fn images_shown_together_are_not_evicted() {
+        let vault = tempfile::tempdir().unwrap();
+        let assets = AssetIndex::new(vault.path());
+        let mut shown = ShownImages::default();
+        for index in 0..=MAX_SHOWN_FILES + 10 {
+            let name = format!("{index}.png");
+            image::RgbaImage::new(1, 1)
+                .save(vault.path().join(&name))
+                .unwrap();
+            let image = assets.resolve_image(&name).unwrap();
+            assert!(shown.record(&(image, 120)).is_empty(), "{name}");
+        }
+        // เฟรมหลังจากนั้นที่แสดงไฟล์ใหม่: ไฟล์ที่พ้นจอไปแล้วถูกคืนให้ลบ จนเหลือ MAX_SHOWN_FILES ไฟล์
+        image::RgbaImage::new(1, 1)
+            .save(vault.path().join("next.png"))
+            .unwrap();
+        let next = assets.resolve_image("next.png").unwrap();
+        let evicted = shown.record_at(&(next, 120), Instant::now() + RECENTLY_SHOWN);
+        assert_eq!(evicted.len(), 12);
     }
 
     // รูปเดียวกันที่สองความสูง (สองจอ) เก็บไว้ทั้งคู่ แต่เมื่อไฟล์ถูกเขียนทับเป็นรุ่นใหม่

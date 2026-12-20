@@ -765,6 +765,7 @@ dependencies = [
  "anyhow",
  "base-view",
  "base64 0.22.1",
+ "flate2",
  "gpui-kit",
  "gpui_platform",
  "gpui_renderer_wgpu",
