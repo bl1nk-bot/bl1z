@@ -14,14 +14,20 @@ imagesize = "0.15"
 roxmltree = "0.21"
 # ดูชนิดรูปจากหัวไฟล์ (ไม่ถอดรหัสภาพ)
 image = { version = "0.25", default-features = false }
-# path จริงของไฟล์ที่เปิดอยู่ (จากระบบ ไม่ใช่การ resolve path ซ้ำ) ใช้ตรวจว่าไฟล์อยู่ใต้ vault
-filepath = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_yaml = "0.9"
 thiserror = "2"
 
 [target.'cfg(unix)'.dependencies]
-# เปิดไฟล์รูปแบบ O_NONBLOCK ไม่ให้ค้างถ้าไฟล์ถูกสลับเป็น FIFO
+# เปิดไฟล์รูปทีละชั้นจากโฟลเดอร์ vault ด้วย openat + O_NOFOLLOW และเปิดแบบ O_NONBLOCK (API ที่ไม่ต้องใช้ unsafe)
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+# path จริงของไฟล์ที่เปิดอยู่ (จากระบบ ไม่ใช่การ resolve path ซ้ำ) ใช้ตรวจว่าไฟล์อยู่ใต้ vault
+filepath = "0.2"
+
+[target.'cfg(unix)'.dev-dependencies]
+# เทสต์สร้าง FIFO ด้วย mkfifo
 libc = "0.2"
 
 [dev-dependencies]

@@ -517,8 +517,6 @@ mod tests {
         );
     }
 
-    // ตารางไม่วาดรูปในช่อง: ช่องที่อ้างรูปสีแดงล้วนแสดงชื่อไฟล์เป็นข้อความ
-    // ภาพย่อจึงต้องไม่มีจุดสีแดงจากรูปเลย (รูปแสดงในวิว cards ไม่ใช่ในตาราง)
     fn unique_temp_dir() -> PathBuf {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
