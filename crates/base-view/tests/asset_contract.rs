@@ -421,8 +421,7 @@ fn image_in_comment_or_cdata_is_not_a_reference() {
 #[test]
 fn fifo_is_rejected_without_hanging() {
     let vault = Fixture::new();
-    let pipe = std::ffi::CString::new(vault.root().join("pipe.png").to_str().unwrap()).unwrap();
-    assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
+    make_fifo(&vault.root().join("pipe.png"));
     let root = vault.root();
     let (send, receive) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -480,6 +479,16 @@ fn only_documents_rooted_at_svg_are_svg() {
     );
 }
 
+/// สร้าง FIFO ที่ `path` ด้วยคำสั่ง `mkfifo` ของระบบ (มีทุก unix และไม่ต้องใช้ unsafe)
+#[cfg(unix)]
+fn make_fifo(path: &Path) {
+    let made = std::process::Command::new("mkfifo")
+        .arg(path)
+        .status()
+        .unwrap();
+    assert!(made.success(), "สร้าง FIFO ไม่ได้");
+}
+
 /// สร้างไฟล์ `name` (ชื่อที่ไม่มีที่อื่นใน vault) แล้วสลับไปมาระหว่างสองแบบ (`first` แล้ว `second`) จนกว่า `stop` จะเป็น true
 /// แต่ละแบบสร้างที่ชื่อชั่วคราวก่อนแล้ว rename ทับ จึงสลับแบบ atomic เหมือนโปรแกรมที่เขียนไฟล์จริง
 #[cfg(unix)]
@@ -506,10 +515,11 @@ fn keep_swapping(
 }
 
 /// เรียก `check` ซ้ำในอีก thread ไม่เกิน 3 วินาที คืน false ถ้าการหาครั้งไหนค้างเกิน 5 วินาที
+/// `check` ที่ panic ทำให้เทสต์ล้มด้วย panic เดียวกัน
 #[cfg(unix)]
 fn repeat_for_a_while(check: impl Fn() + Send + 'static) -> bool {
     let (send, receive) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
+    let worker = std::thread::spawn(move || {
         let start = std::time::Instant::now();
         while start.elapsed() < std::time::Duration::from_secs(3) {
             check();
@@ -519,10 +529,25 @@ fn repeat_for_a_while(check: impl Fn() + Send + 'static) -> bool {
     loop {
         match receive.recv_timeout(std::time::Duration::from_secs(5)) {
             Ok(()) => continue,
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return true,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                // ช่องปิดได้ทั้งเพราะครบเวลาและเพราะ check panic: ดูจากผลของ thread
+                if let Err(panic) = worker.join() {
+                    std::panic::resume_unwind(panic);
+                }
+                return true;
+            }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => return false,
         }
     }
+}
+
+// ตัวช่วยเรียกซ้ำต้องไม่นับการหาที่ panic เป็นการจบปกติ: panic ในอีก thread ต้องทำให้เทสต์ล้ม
+// (ไม่อย่างนั้นเทสต์สลับไฟล์ผ่านได้ทั้งที่การหาพังทุกครั้ง)
+#[cfg(unix)]
+#[test]
+#[should_panic(expected = "การหาพัง")]
+fn repeating_a_panicking_check_fails_the_test() {
+    let _ = repeat_for_a_while(|| panic!("การหาพัง"));
 }
 
 // รูปที่ถูกสลับไปมาระหว่างไฟล์ธรรมดากับ FIFO ระหว่างที่หา: การหาทุกครั้งต้องจบ ไม่ค้างรอคนเขียน pipe
@@ -538,10 +563,7 @@ fn image_swapped_with_fifo_never_hangs() {
         "swapped.png",
         stop.clone(),
         |path| fs::write(path, png(2, 2)).unwrap(),
-        |path| {
-            let path = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
-            assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
-        },
+        make_fifo,
     );
     let finished = repeat_for_a_while(move || {
         let _ = AssetIndex::new(&root).resolve_image("swapped.png");
