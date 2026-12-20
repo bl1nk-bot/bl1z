@@ -375,6 +375,46 @@ fn svg_hyperlinks_are_not_external_references() {
     );
 }
 
+// <image> ที่มี attribute อื่นซึ่งมีเครื่องหมาย > อยู่ก่อน href ที่อ้างไฟล์นอก vault:
+// ยังต้องนับเป็นการอ้างภายนอก (ตัวสแกนเดิมตัดแท็กที่ > ตัวแรกจึงไม่เห็น href)
+// และ href ที่เขียนเป็น entity ก็ต้องถูกจับเหมือนกัน
+#[test]
+fn image_href_after_quoted_angle_bracket_is_external() {
+    let vault = Fixture::new();
+    let root = vault.root();
+    vault.write(
+        "quoted.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg"><image title="a>b" href="../outside.png"/></svg>"#,
+    );
+    vault.write(
+        "entity.svg",
+        br#"<!DOCTYPE svg [<!ENTITY p "../outside.png">]><svg xmlns="http://www.w3.org/2000/svg"><image href="&p;"/></svg>"#,
+    );
+    assert_eq!(
+        resolve(&root, "quoted.svg"),
+        Err(AssetError::ExternalReference)
+    );
+    assert_eq!(
+        resolve(&root, "entity.svg"),
+        Err(AssetError::ExternalReference)
+    );
+}
+
+// <image href> ที่อยู่ในคอมเมนต์หรือ CDATA ไม่ใช่แท็กจริง ตัววาดไม่โหลด: SVG นี้ต้องใช้ได้
+#[test]
+fn image_in_comment_or_cdata_is_not_a_reference() {
+    let vault = Fixture::new();
+    let root = vault.root();
+    vault.write(
+        "commented.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg"><!-- <image href="../outside.png"/> --><style><![CDATA[ <image href="x.png"/> ]]></style><rect width="1" height="1"/></svg>"#,
+    );
+    assert_eq!(
+        resolve(&root, "commented.svg"),
+        Ok(root.join("commented.svg"))
+    );
+}
+
 // รูปที่ path ชี้ไปเป็น FIFO (named pipe): การหาต้องจบทันทีด้วย NotFound ไม่ค้างรอคนเขียนเข้า pipe
 // (เปิด FIFO แบบปกติจะบล็อกตลอดไป ทำให้การโหลดตารางค้าง)
 #[cfg(unix)]

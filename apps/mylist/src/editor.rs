@@ -303,7 +303,7 @@ impl EditorView {
             let loaded = task.await;
             // หน้าต่างถูกปิดไปแล้ว = ไม่มีที่ให้วาง ทิ้งผลได้
             let _ = this.update(cx, |this, cx| {
-                if this.table_loads.is_current(load) {
+                if this.table_loads.finish(load) {
                     this.apply_view(loaded);
                     cx.notify();
                 }
@@ -331,6 +331,9 @@ impl EditorView {
     /// เปิด/ปิดหน้าตาราง (Ctrl+T และปุ่ม Dashboard)
     fn toggle_table(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.table_open = !self.table_open;
+        if !self.table_open {
+            self.table_loads.cancel();
+        }
         if self.table_open {
             self.find_open = false;
             self.editor.update(cx, |state, cx| state.close_search(cx));
@@ -488,6 +491,7 @@ impl EditorView {
             .unwrap_or_default();
         self.current_path = Some(key);
         self.table_open = false;
+        self.table_loads.cancel();
         self.view = None;
         self.table_note = None;
         self.search_open = false;
@@ -497,7 +501,6 @@ impl EditorView {
     }
 }
 
-/// แปลง byte offset → lsp Position (line/character)
 /// สิ่งที่ต้องใช้โหลดวิวหนึ่งรอบ คัดลอกจากสถานะหน้าจอ จึงส่งไป thread เบื้องหลังได้
 struct ViewRequest {
     root: Option<PathBuf>,
@@ -694,25 +697,44 @@ fn view_model(
     }
 }
 
-/// นับรอบการโหลดวิว: ผลของรอบที่มีรอบใหม่เริ่มแล้วถูกทิ้ง
+/// นับรอบการโหลดวิว: ผลของรอบที่มีรอบใหม่เริ่มแล้ว หรือที่ตารางถูกปิดไปแล้ว ถูกทิ้ง
 #[derive(Debug, Default)]
 struct TableLoads {
     latest: u64,
+    /// รอบล่าสุดยังไม่เสร็จ
+    loading: bool,
 }
 
 impl TableLoads {
     /// เริ่มรอบใหม่ คืนเลขรอบไว้เทียบตอนผลกลับมา
     fn start(&mut self) -> u64 {
         self.latest += 1;
+        self.loading = true;
         self.latest
     }
 
-    /// `load` ยังเป็นรอบล่าสุดอยู่หรือไม่
-    fn is_current(&self, load: u64) -> bool {
-        load == self.latest
+    /// ผลของรอบ `load` กลับมา: คืน `true` ถ้าเป็นรอบล่าสุดที่ควรวาง (และจบสถานะกำลังโหลด)
+    fn finish(&mut self, load: u64) -> bool {
+        let current = load == self.latest && self.loading;
+        if current {
+            self.loading = false;
+        }
+        current
+    }
+
+    /// รอบล่าสุดยังโหลดอยู่หรือไม่
+    fn is_loading(&self) -> bool {
+        self.loading
+    }
+
+    /// ตารางถูกปิด: ทิ้งผลของรอบที่ยังโหลดอยู่
+    fn cancel(&mut self) {
+        self.latest += 1;
+        self.loading = false;
     }
 }
 
+/// แปลง byte offset → lsp Position (line/character)
 fn position_at(text: &str, byte: usize) -> Position {
     let head = &text[..byte.min(text.len())];
     let line = head.matches('\n').count() as u32;
@@ -938,6 +960,8 @@ impl Render for EditorView {
         let body: AnyElement = if self.table_open {
             let view_body = match &self.view {
                 Some(model) => crate::views::render(model.clone(), cx),
+                // ระหว่างโหลดมีแค่ข้อความ "กำลังโหลด" ไม่บอกให้ไปแก้ settings ที่อาจถูกอยู่แล้ว
+                None if self.table_loads.is_loading() => div().into_any_element(),
                 None => div()
                     .text_color(muted_fg)
                     .text_size(px(crate::metrics::FONT_UI))
@@ -1565,8 +1589,34 @@ mod tests {
         let mut loads = TableLoads::default();
         let first = loads.start();
         let second = loads.start();
-        assert!(!loads.is_current(first));
-        assert!(loads.is_current(second));
+        assert!(!loads.finish(first));
+        assert!(loads.finish(second));
+    }
+
+    // ระหว่างโหลดยังไม่มีวิว: สถานะต้องบอกว่ากำลังโหลด (หน้าจอจึงไม่ขึ้นคำแนะนำให้ไปแก้ settings)
+    // พอผลรอบล่าสุดกลับมาแล้วไม่ใช่กำลังโหลดอีก
+    #[test]
+    fn loading_lasts_until_the_latest_result() {
+        let mut loads = TableLoads::default();
+        assert!(!loads.is_loading());
+        let first = loads.start();
+        let second = loads.start();
+        assert!(loads.is_loading());
+        assert!(!loads.finish(first));
+        assert!(loads.is_loading());
+        assert!(loads.finish(second));
+        assert!(!loads.is_loading());
+    }
+
+    // ปิดตารางระหว่างโหลด (สลับกลับไปเอกสาร หรือเปิดเอกสารจากผลค้นหา):
+    // ผลที่กลับมาทีหลังต้องถูกทิ้ง ไม่เติมข้อมูลวิวและตัวหารูปกลับเข้าไปค้างไว้
+    #[test]
+    fn closing_the_table_drops_the_running_load() {
+        let mut loads = TableLoads::default();
+        let running = loads.start();
+        loads.cancel();
+        assert!(!loads.is_loading());
+        assert!(!loads.finish(running));
     }
 
     // markers.json เสียตอนเปิด แล้วผู้ใช้ซ่อมจนบันทึกได้: แถบ error ของ markers ต้องหาย
