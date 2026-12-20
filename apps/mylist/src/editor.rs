@@ -2589,7 +2589,7 @@ fn table_row(cells: &[String], bold: bool, colors: PreviewColors) -> AnyElement 
     row.into_any_element()
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "desktop-test"))]
 mod screenshot_tests {
     use super::{EditorView, Settings};
     use gpui::AppContext;

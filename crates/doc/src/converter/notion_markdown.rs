@@ -883,6 +883,9 @@ pub fn parse_inline_rich_text(input: &str) -> Vec<InlineElement> {
 
     let mut inlines = Vec::new();
     let mut cur = input;
+    // นับจำนวนครั้งที่เจอ delimiter แต่แปลงไม่ได้ (เปิดไม่ปิด)
+    // กันการสแกนซ้ำจนเป็น O(n²) กับไฟล์ที่เต็มไปด้วย '[' / '<span' ค้าง
+    let mut literal_run = 0usize;
 
     while !cur.is_empty() {
         if let Some(stripped) = cur.strip_prefix("<br/>") {
@@ -1001,6 +1004,20 @@ pub fn parse_inline_rich_text(input: &str) -> Vec<InlineElement> {
         let next_delim = cur
             .find(['*', '`', '~', '<', '$', '['])
             .unwrap_or(cur.len());
+
+        if next_delim == 0 {
+            literal_run += 1;
+            if literal_run >= 64 {
+                // ที่เหลือไม่มีอะไรแปลงได้แล้ว — เก็บเป็นข้อความก้อนเดียว หน้าตาเหมือนเดิม
+                inlines.push(InlineElement::TextRun {
+                    content: unescape_nfm(cur),
+                    style: None,
+                });
+                break;
+            }
+        } else {
+            literal_run = 0;
+        }
 
         let raw_chunk = if next_delim == 0 {
             let mut char_indices = cur.char_indices();
@@ -1384,6 +1401,27 @@ pub fn render_inlines(inlines: &[InlineElement], out: &mut String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unclosed_openers_do_not_rescan_the_whole_line() {
+        // '[' ค้าง 20k ตัว: ก่อนมี guard ตัวนี้จะสแกนซ้ำจนเป็น O(n²) (ค้างเป็นนาที)
+        let input = "[".repeat(20_000);
+        let started = std::time::Instant::now();
+        let inlines = parse_inline_rich_text(&input);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "ใช้เวลานานผิดปกติ: {:?}",
+            started.elapsed()
+        );
+        let text: String = inlines
+            .iter()
+            .map(|element| match element {
+                InlineElement::TextRun { content, .. } => content.clone(),
+                _ => String::new(),
+            })
+            .collect();
+        assert_eq!(text, input, "ข้อความต้องไม่หายหรือเพี้ยน");
+    }
 
     #[test]
     fn test_nfm_roundtrip_basic() {

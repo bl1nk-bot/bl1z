@@ -142,7 +142,7 @@ for shot in "${list[@]}"; do
   [ -n "$MODE" ] && env_args+=("MYLIST_SHOT_MODE=$MODE")
   set +e
   env "${env_args[@]}" \
-    cargo test -p mylist --features desktop \
+    cargo test -p mylist --features desktop-test \
       screenshot_tests::screenshot_writes_ppm_when_asked -- --nocapture >/dev/null
   status=$?
   set -e
