@@ -13,7 +13,7 @@ desktop = ["dep:base-view", "dep:base-gpui-thumbnail", "dep:gpui", "dep:gpui-pla
 
 [dependencies]
 # GPUI Kit 1.0 (re-export gpui + component + assets); มี LineDecoration/GutterMarker
-gpui = { package = "gpui-kit", version = "1.0.0", optional = true }
+gpui = { package = "gpui-kit", version = "=1.0.0", optional = true }
 gpui-platform = { package = "gpui_platform", version = "=0.3.0", features = ["x11", "wayland"], optional = true }
 base-view = { path = "../../crates/base-view", optional = true }
 # ถอด/วาดรูปในช่องตารางด้วยตัวเดียวกับภาพย่อ (SVG วาดที่ crate นี้ ไม่ใช่ใน core crate)
@@ -30,5 +30,5 @@ tempfile = "3"
 # เทสต์ถ่ายภาพ headless: ต้องมี text system + headless renderer + test-support
 # (ฟีเจอร์ test-support เปิดเฉพาะตอน build test — cargo ไม่รวมฟีเจอร์นี้เข้า build ปกติ)
 gpui-wgpu = { package = "gpui_renderer_wgpu", version = "=0.3.0" }
-gpui = { package = "gpui-kit", version = "1.0.0", features = ["test-support"] }
+gpui = { package = "gpui-kit", version = "=1.0.0", features = ["test-support"] }
 gpui-platform = { package = "gpui_platform", version = "=0.3.0", features = ["test-support"] }

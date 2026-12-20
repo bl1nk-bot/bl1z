@@ -9,9 +9,6 @@ version: 2.1
 # ต้องตั้งใน CircleCI project settings:
 #   GH_TOKEN = fine-grained PAT (contents: write) สำหรับแนบไฟล์เข้า Release
 
-orbs:
-  win: circleci/windows@5.0
-
 jobs:
   # รายสัปดาห์: full workspace test + coverage (ใช้โควตาฟรี CircleCI ไม่แตะนาที GitHub)
   linux-coverage:
@@ -43,7 +40,8 @@ jobs:
           name: เตรียม cargo-llvm-cov (cache ไว้ในเครื่อง runner)
           command: |
             rustup component add llvm-tools-preview
-            command -v cargo-llvm-cov >/dev/null || cargo install cargo-llvm-cov --locked
+            # pin version: เครื่องมือวัด coverage เปลี่ยนพฤติกรรมได้ถ้าปล่อยลอย
+            command -v cargo-llvm-cov >/dev/null || cargo install cargo-llvm-cov --version 0.9.4 --locked
 
       - run:
           name: Full workspace test
@@ -80,9 +78,10 @@ jobs:
             - target
 
   windows-exe:
-    executor:
-      name: win/default
-      size: medium
+    # machine image ระบุชัดแทน orb → ไม่มี orb version ที่ลอยได้
+    machine:
+      image: windows-server-2022-gui:current
+    resource_class: windows.medium
     steps:
       - checkout
 

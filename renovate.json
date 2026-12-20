@@ -42,10 +42,11 @@
       "enabled": false
     },
     {
-      "description": "GitHub Actions: รวมเป็น PR เดียว automerge ได้",
+      "description": "GitHub Actions: รวมเป็น PR เดียว automerge ได้ (Renovate คงรูปแบบ SHA)",
       "matchManagers": ["github-actions"],
       "groupName": "github-actions",
       "automerge": true,
+      "pinDigests": true,
       "labels": ["ci"]
     },
     {
@@ -56,6 +57,7 @@
       "labels": ["docker"]
     }
   ],
+  "pinDigests": true,
   "ignorePaths": ["docs/**", "target/**"],
   "vulnerabilityAlerts": {
     "labels": ["security"],

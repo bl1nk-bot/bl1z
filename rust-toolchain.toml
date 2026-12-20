@@ -1,4 +1,6 @@
 [toolchain]
-channel = "stable"
+# pin exact: เลขนี้เปลี่ยนได้เฉพาะเมื่อตั้งใจอัปเกรด (Renovate เปิด PR ให้)
+# ถ้าใช้ "stable" ตัวคอมไพเลอร์จะเลื่อนเองทุกเดือน → ผล build/คำเตือนเปลี่ยนโดยไม่รู้ตัว
+channel = "1.100.1"
 profile = "minimal"
 components = ["rustfmt", "clippy"]
