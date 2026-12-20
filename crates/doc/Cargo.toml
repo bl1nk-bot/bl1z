@@ -7,7 +7,6 @@ description = "Universal document IR + offline converters สำหรับ edi
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-serde_yaml = "0.9"
 chrono = { version = "0.4", features = ["serde"] }
 thiserror = "2"
 # docx-rs 0.4 ยัง pin zip ^8.6.0 ซึ่งมีช่องโหว่ critical (GHSA-m665-v7pm-7grj,

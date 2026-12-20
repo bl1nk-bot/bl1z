@@ -20,7 +20,7 @@
 pub mod converter;
 pub mod ir;
 
-pub use converter::{ConverterError, ConverterRegistry, FromPlatform, ToPlatform};
+pub use converter::{ConverterError, FromPlatform, ToPlatform};
 pub use ir::{
     DocumentMetadata, InlineElement, Platform, StyleRef, StyleSheet, TextStyle, UniversalBlock,
     UniversalDocument,

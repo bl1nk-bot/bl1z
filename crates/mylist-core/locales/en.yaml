@@ -60,6 +60,7 @@ notice:
   open_failed: "Couldn't open {file}. See the log for details."
   save_failed: "Couldn't save {file}. See the log for details."
   save_no_file: "Couldn't save: no note is open."
+  link_missing: "Couldn't find the note {file}."
 mode:
   edit: Edit
   preview: Preview

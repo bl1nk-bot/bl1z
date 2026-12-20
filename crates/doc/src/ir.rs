@@ -4,13 +4,12 @@
 //! Notion, GitHub Markdown, Lark, Google Docs, PDF, HTML, Docx, and more.
 
 pub mod blocks;
-pub mod frontmatter;
 pub mod inline;
 pub mod metadata;
 pub mod style;
 pub mod table;
 
-pub use crate::converter::{ConverterError, ConverterRegistry, FromPlatform, ToPlatform};
+pub use crate::converter::{ConverterError, FromPlatform, ToPlatform};
 pub use blocks::{EmbedProvider, ListItem, MediaSource, MentionType, TaskItem, UniversalBlock};
 pub use inline::{
     InlineElement, TextStyle, equation, hard_break, labeled_mention, mention, soft_break,

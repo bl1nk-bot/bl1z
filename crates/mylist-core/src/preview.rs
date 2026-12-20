@@ -20,6 +20,8 @@ pub struct Span {
     pub code: bool,
     pub strike: bool,
     pub link: Option<String>,
+    /// ปลายทางของ wikilink `[[โน้ต]]` / `[[โน้ต|ชื่อ]]` — ใช้ให้แอปเปิดโน้ตได้
+    pub wiki_target: Option<String>,
 }
 
 impl Span {
@@ -31,6 +33,7 @@ impl Span {
             code: false,
             strike: false,
             link: None,
+            wiki_target: None,
         }
     }
 }
@@ -328,6 +331,86 @@ fn clean_wrapped(spans: Vec<Span>) -> Vec<Span> {
         .collect()
 }
 
+/// แยก `[[โน้ต]]` / `[[โน้ต|ชื่อที่แสดง]]` ออกจากข้อความ แล้วติด `wiki_target` ให้กดได้
+///
+/// converter เก็บ wikilink เป็นข้อความดิบ (เพื่อ round-trip เป๊ะ) และ parser อาจตัด
+/// ข้อความเป็นหลาย span ("[", "[โน้ต", "]]") จึงต้องสแกนข้าม span พร้อมคงสไตล์เดิมไว้
+fn split_wikilinks_all(spans: Vec<Span>) -> Vec<Span> {
+    // parser อาจตัด "[[..]]" เป็นหลาย span ("[", "[", "โน้ต", "]", "]")
+    // จึงต้องดูข้อความที่ต่อกันแล้ว ไม่ใช่ทีละ span
+    if !spans
+        .iter()
+        .map(|span| span.text.as_str())
+        .collect::<String>()
+        .contains("[[")
+    {
+        return spans;
+    }
+    let mut chars: Vec<char> = Vec::new();
+    let mut style_of: Vec<usize> = Vec::new();
+    for (index, span) in spans.iter().enumerate() {
+        for ch in span.text.chars() {
+            chars.push(ch);
+            style_of.push(index);
+        }
+    }
+
+    let flush = |out: &mut Vec<Span>, from: usize, to: usize| {
+        let mut run = from;
+        while run < to {
+            let style = style_of[run];
+            let mut run_end = run + 1;
+            while run_end < to && style_of[run_end] == style {
+                run_end += 1;
+            }
+            let text: String = chars[run..run_end].iter().collect();
+            if !text.is_empty() {
+                out.push(Span {
+                    text,
+                    ..spans[style].clone()
+                });
+            }
+            run = run_end;
+        }
+    };
+
+    let mut out: Vec<Span> = Vec::new();
+    let mut plain_start = 0usize;
+    let mut i = 0usize;
+    while i + 1 < chars.len() {
+        if chars[i] == '[' && chars[i + 1] == '[' {
+            if let Some(offset) = chars[i + 2..]
+                .windows(2)
+                .position(|pair| pair[0] == ']' && pair[1] == ']')
+            {
+                let close = i + 2 + offset;
+                let inner: String = chars[i + 2..close].iter().collect();
+                let (target, label) = match inner.split_once('|') {
+                    Some((target, label)) => (target.trim().to_owned(), label.trim().to_owned()),
+                    None => (inner.trim().to_owned(), inner.trim().to_owned()),
+                };
+                flush(&mut out, plain_start, i);
+                let template = &spans[style_of[i]];
+                out.push(Span {
+                    text: label,
+                    bold: template.bold,
+                    italic: template.italic,
+                    strike: template.strike,
+                    code: false,
+                    link: template.link.clone(),
+                    wiki_target: Some(target),
+                });
+                i = close + 2;
+                plain_start = i;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    flush(&mut out, plain_start, chars.len());
+    out
+}
+
 /// ข้อความล้วนของ block หนึ่ง (ใช้ตอน flatten ชั้นที่ลึกเกินเพดาน)
 fn plain_text_of(block: &UniversalBlock) -> String {
     match block {
@@ -402,7 +485,9 @@ fn spans(inlines: &[InlineElement]) -> Vec<Span> {
     let mut out = Vec::new();
     for inline in inlines {
         match inline {
-            InlineElement::TextRun { content, style } => out.push(styled(content, style.as_ref())),
+            InlineElement::TextRun { content, style } => {
+                out.push(styled(content, style.as_ref()));
+            }
             InlineElement::Mention { label, target, .. } => out.push(Span::plain(format!(
                 "@{}",
                 label.clone().unwrap_or_else(|| target.clone())
@@ -414,7 +499,7 @@ fn spans(inlines: &[InlineElement]) -> Vec<Span> {
             InlineElement::SoftBreak => out.push(Span::plain(" ")),
         }
     }
-    out
+    split_wikilinks_all(out)
 }
 
 fn styled(text: &str, style: Option<&TextStyle>) -> Span {
@@ -428,6 +513,7 @@ fn styled(text: &str, style: Option<&TextStyle>) -> Span {
         code: style.code.unwrap_or(false),
         strike: style.strikethrough.unwrap_or(false),
         link: style.link.clone(),
+        wiki_target: None,
     }
 }
 
@@ -460,9 +546,14 @@ mod tests {
     }
 
     #[test]
-    fn wikilink_stays_literal() {
+    fn wikilink_is_clickable_not_shown_as_brackets() {
         let parsed = lines("ลิงก์ไป [[โน้ตอื่น]]\n").expect("parse");
-        assert_eq!(text_of(&parsed[0]), "ลิงก์ไป [[โน้ตอื่น]]");
+        // ผู้ใช้เห็นชื่อโน้ต ไม่เห็นวงเล็บเหลี่ยม และกดได้ (wiki_target ติดมา)
+        assert_eq!(text_of(&parsed[0]), "ลิงก์ไป โน้ตอื่น");
+        let Line::Paragraph(spans) = &parsed[0] else {
+            panic!("ต้องเป็นย่อหน้า: {parsed:?}");
+        };
+        assert!(spans.iter().any(|span| span.wiki_target.is_some()));
     }
 
     #[test]
@@ -567,5 +658,36 @@ mod tests {
             .join("|");
         assert!(text.contains("แม่"), "{text}");
         assert!(text.contains("ลูก"), "บล็อกย่อยของรายการต้องไม่หาย: {text}");
+    }
+
+    #[test]
+    fn wikilink_becomes_clickable_target_with_alias_label() {
+        let parsed = lines("ไป [[โปรเจกต์|โครงการแรก]] ต่อ\n").expect("parse");
+        let Line::Paragraph(spans) = &parsed[0] else {
+            panic!("ต้องเป็นย่อหน้า: {parsed:?}");
+        };
+        let wiki = spans
+            .iter()
+            .find(|span| span.wiki_target.is_some())
+            .expect("ต้องมี wikilink");
+        assert_eq!(wiki.wiki_target.as_deref(), Some("โปรเจกต์"));
+        assert_eq!(wiki.text, "โครงการแรก", "แสดงชื่อที่ให้มา ไม่ใช่ target");
+        let plain: String = spans
+            .iter()
+            .filter(|span| span.wiki_target.is_none())
+            .map(|span| span.text.as_str())
+            .collect();
+        assert!(plain.contains("ไป") && plain.contains("ต่อ"), "{plain}");
+    }
+
+    #[test]
+    fn wikilink_without_alias_shows_target() {
+        let parsed = lines("[[โน้ตอื่น]]\n").expect("parse");
+        let Line::Paragraph(spans) = &parsed[0] else {
+            panic!("ต้องเป็นย่อหน้า: {parsed:?}");
+        };
+        assert_eq!(spans.len(), 1, "{spans:?}");
+        assert_eq!(spans[0].text, "โน้ตอื่น");
+        assert_eq!(spans[0].wiki_target.as_deref(), Some("โน้ตอื่น"));
     }
 }

@@ -891,10 +891,20 @@ impl Render for EditorView {
                 self.preview_doc = Some((source.clone(), parsed));
             }
             let blocks: Vec<AnyElement> = match self.preview_doc.as_ref() {
-                Some((_, Ok(lines))) => lines
-                    .iter()
-                    .map(|line| preview_block(line, fg, muted_fg, accent, border, popover))
-                    .collect(),
+                Some((_, Ok(lines))) => {
+                    let colors = PreviewColors {
+                        text: fg,
+                        muted: muted_fg,
+                        accent,
+                        border,
+                        surface: popover,
+                    };
+                    let this = &*self;
+                    lines
+                        .iter()
+                        .map(|line| this.preview_block(line, cx, colors))
+                        .collect()
+                }
                 Some((_, Err(error))) => vec![div()
                     .text_size(px(crate::metrics::FONT_UI))
                     .text_color(accent)
@@ -2112,27 +2122,212 @@ mod tests {
     }
 }
 
-/// วาดหนึ่งบรรทัดของ preview จาก IR
-///
-/// ไม่ใช้ `TextView::markdown` แล้ว: IR บอกได้ว่าอะไรคือ callout/ตาราง/task
-/// ซึ่ง markdown ดิบ ๆ วาดไม่ได้ (และเป็นเหตุผลที่ crate `doc` ถูกใช้จริงที่นี่)
-fn preview_block(
-    line: &mylist_core::preview::Line,
+/// สีที่หน้า preview ใช้ (Copy — ยืมเข้า closure ของ element ได้)
+#[derive(Clone, Copy)]
+struct PreviewColors {
     text: Hsla,
     muted: Hsla,
     accent: Hsla,
     border: Hsla,
     surface: Hsla,
-) -> AnyElement {
-    use mylist_core::preview::{Line, Span};
+}
 
-    fn span_row(
-        items: &[Span],
+impl EditorView {
+    /// เปิดโน้ตที่ wikilink อ้างถึง (`[[โน้ต]]`) — หาไฟล์ใน vault จากชื่อ
+    ///
+    /// ไม่เจอ = แจ้งบนหน้าจอ ไม่เงียบ (และไม่เปิดเอกสารอื่นแทน)
+    fn open_by_name(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(root) = self.settings.workspace.root.clone() else {
+            return;
+        };
+        let store = DocumentStore::new(root);
+        let Ok(dataset) = store.list(&SourceSpec::Vault) else {
+            return;
+        };
+        let wanted = name.trim().trim_end_matches(".md").to_owned();
+        let found = dataset.documents.iter().find(|document| {
+            let stem = document
+                .path
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or_default();
+            let full = document.path.to_string_lossy().to_string();
+            stem == wanted || full.trim_end_matches(".md") == wanted
+        });
+        match found.map(|document| document.path.clone()) {
+            Some(path) => self.open_document(&path, window, cx),
+            None => self.report_failure(
+                "notice.link_missing",
+                &[("file", &wanted)],
+                &"wikilink target not found",
+            ),
+        }
+    }
+
+    /// วาดหนึ่งบรรทัดของ preview จาก IR
+    fn preview_block(
+        &self,
+        line: &mylist_core::preview::Line,
+        cx: &mut Context<Self>,
+        colors: PreviewColors,
+    ) -> AnyElement {
+        use mylist_core::preview::Line;
+
+        match line {
+            Line::Heading { level, spans } => {
+                let size = match level {
+                    1 => 24.,
+                    2 => 20.,
+                    3 => 17.,
+                    4 => 15.,
+                    _ => 13.,
+                };
+                div()
+                    .mt(px(metrics::SPACE_MD))
+                    .child(self.preview_spans(spans, size, true, cx, colors))
+                    .into_any_element()
+            }
+            Line::Paragraph(spans) => {
+                self.preview_spans(spans, crate::metrics::FONT_CONTENT, false, cx, colors)
+            }
+            Line::Bullet { depth, spans } => div()
+                .flex()
+                .flex_row()
+                .items_start()
+                .pl(px(*depth as f32 * metrics::SPACE_MD))
+                .child(marker("•", colors.accent))
+                .child(div().flex_1().child(self.preview_spans(
+                    spans,
+                    crate::metrics::FONT_CONTENT,
+                    false,
+                    cx,
+                    colors,
+                )))
+                .into_any_element(),
+            Line::Ordered {
+                depth,
+                number,
+                spans,
+            } => div()
+                .flex()
+                .flex_row()
+                .items_start()
+                .pl(px(*depth as f32 * metrics::SPACE_MD))
+                .child(marker(&format!("{number}."), colors.accent))
+                .child(div().flex_1().child(self.preview_spans(
+                    spans,
+                    crate::metrics::FONT_CONTENT,
+                    false,
+                    cx,
+                    colors,
+                )))
+                .into_any_element(),
+            Line::Task { checked, spans } => div()
+                .flex()
+                .flex_row()
+                .items_start()
+                .child(marker(if *checked { "☑" } else { "☐" }, colors.accent))
+                .child(div().flex_1().child(self.preview_spans(
+                    spans,
+                    crate::metrics::FONT_CONTENT,
+                    false,
+                    cx,
+                    colors,
+                )))
+                .into_any_element(),
+            Line::Code { language, text } => {
+                let mut block = div()
+                    .p(px(metrics::SPACE_SM))
+                    .rounded(px(metrics::RADIUS_SM))
+                    .border_1()
+                    .border_color(colors.border)
+                    .bg(colors.surface)
+                    .font_family("monospace")
+                    .text_size(px(crate::metrics::FONT_CONTENT))
+                    .text_color(colors.text)
+                    .child(SharedString::from(text.clone()));
+                if let Some(language) = language {
+                    block = block.child(
+                        div()
+                            .mt(px(metrics::SPACE_XS))
+                            .text_size(px(crate::metrics::FONT_UI))
+                            .text_color(colors.muted)
+                            .child(SharedString::from(language.clone())),
+                    );
+                }
+                block.into_any_element()
+            }
+            Line::Quote(spans) => div()
+                .pl(px(metrics::SPACE_MD))
+                .border_l_2()
+                .border_color(colors.border)
+                .child(self.preview_spans(
+                    spans,
+                    crate::metrics::FONT_CONTENT,
+                    false,
+                    cx,
+                    PreviewColors {
+                        text: colors.muted,
+                        ..colors
+                    },
+                ))
+                .into_any_element(),
+            Line::Table { header, rows } => {
+                let mut column = div().flex().flex_col().w_full();
+                if !header.is_empty() {
+                    column = column.child(table_row(header, true, colors));
+                }
+                for row in rows {
+                    column = column.child(table_row(row, false, colors));
+                }
+                column.into_any_element()
+            }
+            Line::Callout {
+                icon,
+                color: _,
+                lines,
+            } => {
+                let mut inner = div().flex().flex_col().gap(px(metrics::SPACE_XS)).flex_1();
+                for line in lines {
+                    inner = inner.child(self.preview_block(line, cx, colors));
+                }
+                let mut card = div()
+                    .flex()
+                    .flex_row()
+                    .items_start()
+                    .gap(px(metrics::SPACE_SM))
+                    .p(px(metrics::SPACE_SM))
+                    .rounded(px(metrics::RADIUS_MD))
+                    .border_1()
+                    .border_color(colors.border)
+                    .bg(colors.surface);
+                if let Some(icon) = icon {
+                    card = card.child(
+                        div()
+                            .flex_shrink_0()
+                            .text_size(px(crate::metrics::FONT_CONTENT))
+                            .child(SharedString::from(icon.clone())),
+                    );
+                }
+                card.child(inner).into_any_element()
+            }
+            Line::Rule => div()
+                .h(px(1.))
+                .w_full()
+                .my(px(metrics::SPACE_SM))
+                .bg(colors.border)
+                .into_any_element(),
+        }
+    }
+
+    /// วาด span หลายชิ้นในบรรทัดเดียว — wikilink กดได้ เปิดโน้ตปลายทาง
+    fn preview_spans(
+        &self,
+        items: &[mylist_core::preview::Span],
         size: f32,
         bold: bool,
-        text: Hsla,
-        accent: Hsla,
-        surface: Hsla,
+        cx: &mut Context<Self>,
+        colors: PreviewColors,
     ) -> AnyElement {
         let mut row = div()
             .flex()
@@ -2140,8 +2335,13 @@ fn preview_block(
             .flex_wrap()
             .items_baseline()
             .gap(px(1.));
-        for span in items {
-            let mut piece = div().text_size(px(size)).text_color(text);
+        for (index, span) in items.iter().enumerate() {
+            // ให้ id ตั้งแต่ต้น: ปุ่มที่กดได้ต้องเป็น Stateful element
+            let mut piece = div()
+                .id(SharedString::from(format!("span:{index}:{}", span.text)))
+                .text_size(px(size))
+                .text_color(colors.text)
+                .child(SharedString::from(span.text.clone()));
             if bold || span.bold {
                 piece = piece.font_weight(gpui::FontWeight::BOLD);
             }
@@ -2156,212 +2356,60 @@ fn preview_block(
                     .font_family("monospace")
                     .px(px(metrics::SPACE_XS))
                     .rounded(px(metrics::RADIUS_SM))
-                    .bg(surface);
+                    .bg(colors.surface);
             }
             if span.link.is_some() {
-                piece = piece.text_color(accent).underline();
+                piece = piece.text_color(colors.accent).underline();
             }
-            row = row.child(piece.child(SharedString::from(span.text.clone())));
-        }
-        row.into_any_element()
-    }
-
-    fn marker(symbol: &str, accent: Hsla) -> AnyElement {
-        div()
-            .flex_shrink_0()
-            .w(px(18.))
-            .text_size(px(crate::metrics::FONT_CONTENT))
-            .text_color(accent)
-            .child(SharedString::from(symbol.to_owned()))
-            .into_any_element()
-    }
-
-    fn table_row(
-        cells: &[String],
-        bold: bool,
-        text: Hsla,
-        border: Hsla,
-        surface: Hsla,
-    ) -> AnyElement {
-        let mut row = div()
-            .flex()
-            .flex_row()
-            .items_start()
-            .gap(px(metrics::SPACE_SM))
-            .py(px(2.))
-            .border_b_1()
-            .border_color(border);
-        if bold {
-            row = row.bg(surface);
-        }
-        for cell in cells {
-            let mut piece = div()
-                .flex_1()
-                .text_size(px(crate::metrics::FONT_CONTENT))
-                .text_color(text)
-                .child(SharedString::from(cell.clone()));
-            if bold {
-                piece = piece.font_weight(gpui::FontWeight::BOLD);
+            if let Some(target) = span.wiki_target.clone() {
+                piece = piece
+                    .text_color(colors.accent)
+                    .underline()
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _event, window, cx| {
+                        this.open_by_name(&target, window, cx);
+                    }));
             }
             row = row.child(piece);
         }
         row.into_any_element()
     }
+}
 
-    match line {
-        Line::Heading { level, spans } => {
-            let size = match level {
-                1 => 24.,
-                2 => 20.,
-                3 => 17.,
-                4 => 15.,
-                _ => 13.,
-            };
-            div()
-                .mt(px(metrics::SPACE_MD))
-                .child(span_row(spans, size, true, text, accent, surface))
-                .into_any_element()
-        }
-        Line::Paragraph(spans) => span_row(
-            spans,
-            crate::metrics::FONT_CONTENT,
-            false,
-            text,
-            accent,
-            surface,
-        ),
-        Line::Bullet { depth, spans } => div()
-            .flex()
-            .flex_row()
-            .items_start()
-            .pl(px(*depth as f32 * metrics::SPACE_MD))
-            .child(marker("•", accent))
-            .child(div().flex_1().child(span_row(
-                spans,
-                crate::metrics::FONT_CONTENT,
-                false,
-                text,
-                accent,
-                surface,
-            )))
-            .into_any_element(),
-        Line::Ordered {
-            depth,
-            number,
-            spans,
-        } => div()
-            .flex()
-            .flex_row()
-            .items_start()
-            .pl(px(*depth as f32 * metrics::SPACE_MD))
-            .child(marker(&format!("{number}."), accent))
-            .child(div().flex_1().child(span_row(
-                spans,
-                crate::metrics::FONT_CONTENT,
-                false,
-                text,
-                accent,
-                surface,
-            )))
-            .into_any_element(),
-        Line::Task { checked, spans } => div()
-            .flex()
-            .flex_row()
-            .items_start()
-            .child(marker(if *checked { "☑" } else { "☐" }, accent))
-            .child(div().flex_1().child(span_row(
-                spans,
-                crate::metrics::FONT_CONTENT,
-                false,
-                text,
-                accent,
-                surface,
-            )))
-            .into_any_element(),
-        Line::Code {
-            language,
-            text: body,
-        } => {
-            let mut block = div()
-                .p(px(metrics::SPACE_SM))
-                .rounded(px(metrics::RADIUS_SM))
-                .border_1()
-                .border_color(border)
-                .bg(surface)
-                .font_family("monospace")
-                .text_size(px(crate::metrics::FONT_CONTENT))
-                .text_color(text)
-                .child(SharedString::from(body.clone()));
-            if let Some(language) = language {
-                block = block.child(
-                    div()
-                        .mt(px(metrics::SPACE_XS))
-                        .text_size(px(crate::metrics::FONT_UI))
-                        .text_color(muted)
-                        .child(SharedString::from(language.clone())),
-                );
-            }
-            block.into_any_element()
-        }
-        Line::Quote(spans) => div()
-            .pl(px(metrics::SPACE_MD))
-            .border_l_2()
-            .border_color(border)
-            .child(span_row(
-                spans,
-                crate::metrics::FONT_CONTENT,
-                false,
-                muted,
-                accent,
-                surface,
-            ))
-            .into_any_element(),
-        Line::Table { header, rows } => {
-            let mut column = div().flex().flex_col().w_full();
-            if !header.is_empty() {
-                column = column.child(table_row(header, true, text, border, surface));
-            }
-            for row in rows {
-                column = column.child(table_row(row, false, text, border, surface));
-            }
-            column.into_any_element()
-        }
-        Line::Callout {
-            icon,
-            color: _,
-            lines,
-        } => {
-            let mut inner = div().flex().flex_col().gap(px(metrics::SPACE_XS)).flex_1();
-            for line in lines {
-                inner = inner.child(preview_block(line, text, muted, accent, border, surface));
-            }
-            let mut card = div()
-                .flex()
-                .flex_row()
-                .items_start()
-                .gap(px(metrics::SPACE_SM))
-                .p(px(metrics::SPACE_SM))
-                .rounded(px(metrics::RADIUS_MD))
-                .border_1()
-                .border_color(border)
-                .bg(surface);
-            if let Some(icon) = icon {
-                card = card.child(
-                    div()
-                        .flex_shrink_0()
-                        .text_size(px(crate::metrics::FONT_CONTENT))
-                        .child(SharedString::from(icon.clone())),
-                );
-            }
-            card.child(inner).into_any_element()
-        }
-        Line::Rule => div()
-            .h(px(1.))
-            .w_full()
-            .my(px(metrics::SPACE_SM))
-            .bg(border)
-            .into_any_element(),
+fn marker(symbol: &str, accent: Hsla) -> AnyElement {
+    div()
+        .flex_shrink_0()
+        .w(px(18.))
+        .text_size(px(crate::metrics::FONT_CONTENT))
+        .text_color(accent)
+        .child(SharedString::from(symbol.to_owned()))
+        .into_any_element()
+}
+
+fn table_row(cells: &[String], bold: bool, colors: PreviewColors) -> AnyElement {
+    let mut row = div()
+        .flex()
+        .flex_row()
+        .items_start()
+        .gap(px(metrics::SPACE_SM))
+        .py(px(2.))
+        .border_b_1()
+        .border_color(colors.border);
+    if bold {
+        row = row.bg(colors.surface);
     }
+    for cell in cells {
+        let mut piece = div()
+            .flex_1()
+            .text_size(px(crate::metrics::FONT_CONTENT))
+            .text_color(colors.text)
+            .child(SharedString::from(cell.clone()));
+        if bold {
+            piece = piece.font_weight(gpui::FontWeight::BOLD);
+        }
+        row = row.child(piece);
+    }
+    row.into_any_element()
 }
 
 #[cfg(test)]

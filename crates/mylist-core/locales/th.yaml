@@ -60,6 +60,7 @@ notice:
   open_failed: "เปิด {file} ไม่ได้ ดูรายละเอียดใน log"
   save_failed: "บันทึก {file} ไม่ได้ ดูรายละเอียดใน log"
   save_no_file: บันทึกไม่ได้ ยังไม่ได้เปิดโน้ต
+  link_missing: "หาโน้ต {file} ไม่เจอ"
 mode:
   edit: แก้ไข
   preview: ดูตัวอย่าง
