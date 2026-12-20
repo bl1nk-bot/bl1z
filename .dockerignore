@@ -1,9 +1,0 @@
-# ไม่ส่งของหนักเข้า docker build context (target/ ใหญ่ถึงหลาย GB → build ช้า)
-target/
-**/target/
-.git/
-node_modules/
-**/node_modules/
-demo/
-*.zip
-*.ppm

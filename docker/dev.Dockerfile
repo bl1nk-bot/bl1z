@@ -1,22 +1,19 @@
-# dev image สำหรับ build/check GPUI (gpui-kit) บน Linux
+# ที่ทำงานสะอาดสำหรับงาน Rust/GPUI — image มี "เครื่องมือ + system lib" เท่านั้น
 #
-# ทำไมต้องมี: แอปต้องใช้ system lib ของ GPUI (xkbcommon/wayland/GL/fontconfig)
-# ซึ่งเครื่อง dev บางเครื่องไม่มี — image นี้มีให้ครบ
+# เป้าหมาย: ย้ายไปเครื่องไหนก็ได้ workspace เดิม ไม่ต้องลง lib พวก
+# xkbcommon/wayland/GL/fontconfig ใหม่ และไม่อยากได้ไฟล์แปลกปลอมค้างในเครื่อง
 #
-# ใช้แบบตรวจโค้ด (ไม่ต้อง mount — โค้ดถูก COPY เข้า image แล้ว):
-#   docker build -f docker/dev.Dockerfile -t bl1z-dev .
-#   docker run --rm bl1z-dev
+# กติกา: โค้ดอยู่ในเครื่องคุณเสมอ (mount เข้า /work) — image ไม่เก็บสำเนาโค้ด
+# เพื่อไม่ให้มี "โค้ดสองชุด" ที่อาจไม่ตรงกัน แล้วไม่รู้ว่ากำลังรันชุดไหน
 #
-# ใช้แบบแก้โค้ดสด (bind mount ทับโค้ดใน image):
-#   docker run --rm -v "$PWD:/work" bl1z-dev
-#   docker run --rm -v "$PWD:/work" bl1z-dev cargo test -p mylist-core
-#
-# ใช้ผ่าน compose (mount + cache registry ให้):
-#   docker compose -f docker/compose.dev.yml run --rm dev
+# ใช้:
+#   docker/run.sh                     # เข้า shell (/work = repo ของคุณ)
+#   docker/run.sh cargo test -p mylist-core
+#   docker/run.sh cargo check -p mylist --features desktop
 FROM rust:1-bookworm
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential pkg-config clang cmake \
+    build-essential pkg-config clang cmake git less vim-tiny \
     libfontconfig1-dev libfreetype6-dev \
     libxkbcommon-dev libxkbcommon-x11-dev \
     libx11-dev libx11-xcb-dev libxcb1-dev \
@@ -27,20 +24,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /work
-ENV CARGO_TARGET_DIR=/work/target
 
-# สำเนาโค้ดเข้า image: ทำให้ `docker run bl1z-dev` ใช้ได้ทันทีโดยไม่ต้อง mount
-# (ถ้า mount -v "$PWD:/work" ทับ สำเนานี้ถูกบัง — เหมาะกับการแก้โค้ดสด)
-# COPY ทั้ง workspace เพราะ cargo ต้องเห็น Cargo.toml ของทุก member (รวม crates/doc)
-COPY Cargo.toml Cargo.lock ./
-COPY apps ./apps
-COPY crates ./crates
+# cache อยู่ใน volume (ไม่เขียนลง repo): registry + build artifacts
+# → เปลี่ยนเครื่อง/ลบ container แล้วไม่ต้องโหลด dependency ใหม่ทั้งหมด
+ENV CARGO_HOME=/cargo \
+    CARGO_TARGET_DIR=/target
 
-# guard: /work ว่าง (เช่นลืม mount) ต้องฟ้องเป็นข้อความที่ทำต่อได้ ไม่ใช่ error ดิบของ cargo
-COPY docker/entry.sh /usr/local/bin/bl1z-entry
+# guard: ถ้าไม่ได้ mount โค้ดมา /work จะว่าง — บอกวิธีแก้เป็นข้อความ ไม่ปล่อยให้
+# cargo ฟ้อง "could not find Cargo.toml" ลอย ๆ
+COPY entry.sh /usr/local/bin/bl1z-entry
 RUN chmod +x /usr/local/bin/bl1z-entry
 ENTRYPOINT ["/usr/local/bin/bl1z-entry"]
 
-# ตรวจว่า dependency ฝั่ง GUI คอมไพล์ได้ (ไม่ต้องมี display)
-# --locked: Cargo.lock ต้องตรง manifest (กัน dependency ลื่นไถล)
-CMD ["cargo", "check", "--locked", "-p", "mylist", "--features", "desktop"]
+# ไม่ตั้ง CMD เป็น cargo check: ที่นี่คือ "ที่ทำงาน" ไม่ใช่สคริปต์ตรวจงาน
+CMD ["bash"]

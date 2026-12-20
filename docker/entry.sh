@@ -1,26 +1,32 @@
 #!/bin/sh
-# guard ของ dev image: ถ้า /work ไม่มี Cargo.toml ให้บอกวิธีแก้ ไม่ปล่อยให้ cargo ฟ้องดิบ ๆ
+# guard: /work ต้องมีโค้ดของ repo (mount จากเครื่อง) — ไม่มี = บอกวิธีแก้แล้วหยุด
 #
-# เคสที่เคยเจอ: `docker run --rm bl1z-dev` บน image รุ่นเก่าที่ไม่ได้ COPY โค้ด
-# แล้วได้ "error: could not find `Cargo.toml` in `/work` or any parent directory"
+# เคยเจอ: รัน container เปล่า ๆ แล้วได้
+# "error: could not find `Cargo.toml` in `/work` or any parent directory"
 set -e
 
 if [ ! -f /work/Cargo.toml ]; then
     cat >&2 <<'MSG'
-bl1z-dev: /work ไม่มี Cargo.toml — ยังไม่ได้ใส่โค้ดเข้า container
+bl1z-dev: /work ยังว่าง — ยังไม่ได้ mount โค้ดจากเครื่อง
 
-เลือกทางใดทางหนึ่ง:
-  1) ใช้โค้ดในเครื่อง (แนะนำ):
-       docker run --rm -v "$PWD:/work" bl1z-dev
-  2) ใช้โค้ดที่ COPY ไว้ใน image (ต้อง build image รุ่นใหม่ก่อน):
-       docker build -f docker/dev.Dockerfile -t bl1z-dev .
-       docker run --rm bl1z-dev
-  3) ผ่าน compose (mount + cache registry ให้แล้ว):
-       docker compose -f docker/compose.dev.yml run --rm dev
+image นี้ไม่เก็บสำเนาโค้ด (กันโค้ดสองชุดที่ไม่ตรงกัน) จึงต้อง mount ทุกครั้ง:
 
-ตรวจว่า mount ถูกโฟลเดอร์: โฟลเดอร์ที่ mount ต้องมี Cargo.toml ของ workspace (bl1z)
+  docker/run.sh                                  # เข้า shell
+  docker/run.sh cargo test -p mylist-core        # สั่งงานเดียว
+
+หรือถ้าเรียก docker เอง:
+  docker run --rm -it -v "$PWD:/work" -v bl1z-cargo:/cargo -v bl1z-target:/target bl1z-dev
+
+mount ต้องชี้ไปที่โฟลเดอร์ที่มี Cargo.toml ของ workspace (bl1z)
 MSG
     exit 1
+fi
+
+# ไฟล์ที่ container สร้าง (เช่น Cargo.lock ที่ cargo อัปเดต) ควรเป็นเจ้าของเดียวกับ
+# ผู้ใช้บนเครื่อง ไม่ใช่ root — เตือนเมื่อ UID ไม่ตรง
+if [ -n "$HOST_UID" ] && [ "$(id -u)" != "$HOST_UID" ]; then
+    echo "bl1z-dev: คำเตือน — container รันด้วย uid $(id -u) แต่เครื่องคุณคือ $HOST_UID" >&2
+    echo "           ไฟล์ที่ถูกสร้างจะถือเจ้าของผิด; ใช้ docker/run.sh เพื่อ map uid ให้ถูก" >&2
 fi
 
 exec "$@"
