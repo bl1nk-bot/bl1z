@@ -26,9 +26,5 @@ rustix = { version = "1", features = ["fs"] }
 # path จริงของไฟล์ที่เปิดอยู่ (จากระบบ ไม่ใช่การ resolve path ซ้ำ) ใช้ตรวจว่าไฟล์อยู่ใต้ vault
 filepath = "0.2"
 
-[target.'cfg(unix)'.dev-dependencies]
-# เทสต์สร้าง FIFO ด้วย mkfifo
-libc = "0.2"
-
 [dev-dependencies]
 tempfile = "3"
