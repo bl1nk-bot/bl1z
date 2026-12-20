@@ -40,11 +40,26 @@ pub fn decode_preview(
     max_width: u32,
     max_height: u32,
 ) -> Result<RgbaImage, AssetError> {
-    // ถอดรหัสเต็มขนาดได้ถึง 64 MB ต่อรูป: จำกัดจำนวนที่ถอดพร้อมกัน (การ์ดหลายใบขอพร้อมกันได้)
-    match DECODE_SLOTS.run(|| image.decode_preview(max_width, max_height))? {
+    decode_in_slot(
+        &DECODE_SLOTS,
+        || image.decode_preview(max_width, max_height),
+        |text| render_svg(text, max_width.max(1), max_height.max(1)),
+    )
+}
+
+/// อ่านรูปด้วย `read` แล้ววาด SVG ด้วย `render` ภายในช่องถอดรหัสเดียวกันของ `slots`
+///
+/// ถอดรหัสเต็มขนาดได้ถึง 64 MB ต่อรูป และ tree ของ SVG ก็ใหญ่ได้ตามข้อความ จึงถือช่องไว้ทั้งสองขั้น
+/// (การ์ดหลายใบขอพร้อมกันได้ หน่วยความจำตอนถอดไม่เกินจำนวนช่อง)
+fn decode_in_slot(
+    slots: &DecodeSlots,
+    read: impl FnOnce() -> Result<Preview, AssetError>,
+    render: impl FnOnce(&[u8]) -> Result<RgbaImage, AssetError>,
+) -> Result<RgbaImage, AssetError> {
+    slots.run(|| match read()? {
         Preview::Raster(pixels) => Ok(pixels),
-        Preview::Svg(text) => render_svg(&text, max_width.max(1), max_height.max(1)),
-    }
+        Preview::Svg(text) => render(&text),
+    })
 }
 
 /// จำนวนรูปที่ถอดรหัสพร้อมกันได้ทั้งโปรเซส
@@ -162,7 +177,9 @@ fn render_svg(text: &[u8], box_width: u32, box_height: u32) -> Result<RgbaImage,
 
 #[cfg(test)]
 mod tests {
-    use super::DecodeSlots;
+    use super::{decode_in_slot, DecodeSlots};
+    use base_view::asset::Preview;
+    use image::RgbaImage;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     // 8 รูปขอถอดรหัสพร้อมกัน: ถอดอยู่จริงพร้อมกันได้ไม่เกิน 2 รูป (หน่วยความจำตอนถอดไม่เกิน 2 รูปเต็ม)
@@ -190,5 +207,23 @@ mod tests {
         });
         assert_eq!(peak.load(Ordering::SeqCst), 2);
         assert_eq!(done.load(Ordering::SeqCst), 8);
+    }
+
+    // SVG ถูกวาดระหว่างที่ยังถือช่องถอดรหัสอยู่ (tree ของ SVG และ pixmap กินหน่วยความจำเหมือนรูปเต็มขนาด):
+    // ตอนวาดต้องมีช่องที่ถูกใช้อยู่ 1 ช่อง ไม่ใช่ 0
+    #[test]
+    fn svg_is_rendered_inside_a_decode_slot() {
+        let slots = DecodeSlots::new(2);
+        let busy_while_rendering = std::cell::Cell::new(0);
+        let drawn = decode_in_slot(
+            &slots,
+            || Ok(Preview::Svg(b"<svg/>".to_vec())),
+            |_| {
+                busy_while_rendering.set(*slots.lock());
+                Ok(RgbaImage::new(1, 1))
+            },
+        );
+        assert!(drawn.is_ok());
+        assert_eq!(busy_while_rendering.get(), 1);
     }
 }

@@ -280,8 +280,8 @@ pub use gpui_renderer::{
 /// แบ่งเพดานแถวของภาพย่อให้คอลัมน์ kanban แบบวนทีละแถว (ทุกคอลัมน์ที่วาดได้อย่างน้อยหนึ่งแถว)
 /// วาดไม่เกิน [`MAX_KANBAN_COLUMNS`] คอลัมน์ และนับแถวที่ไม่ได้วาดทั้งหมดไว้ใน `hidden`
 fn kanban_layout(groups: Vec<base_view::RowGroup>) -> PlanLayout {
-    let total: usize = groups.iter().map(|group| group.rows.len()).sum();
-    let shown = &groups[..groups.len().min(MAX_KANBAN_COLUMNS)];
+    let (groups, dropped) = layout::first_columns(groups, MAX_KANBAN_COLUMNS);
+    let shown = &groups;
     let mut take = vec![0usize; shown.len()];
     let mut budget = MAX_THUMBNAIL_ROWS;
     while budget > 0 {
@@ -314,10 +314,13 @@ fn kanban_layout(groups: Vec<base_view::RowGroup>) -> PlanLayout {
                 .collect(),
         })
         .collect();
-    let drawn: usize = columns.iter().map(|column| column.rows.len()).sum();
+    let undrawn: usize = columns
+        .iter()
+        .map(|column| column.total - column.rows.len())
+        .sum();
     PlanLayout::Kanban {
         columns,
-        hidden: total - drawn,
+        hidden: dropped + undrawn,
     }
 }
 

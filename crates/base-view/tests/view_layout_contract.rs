@@ -119,3 +119,25 @@ fn map_graph_caps_nodes_with_stable_positions() {
     }
     assert_eq!(graph, layout::map_graph(&table, root, 2));
 }
+
+/// kanban ที่มีคอลัมน์มากกว่าเพดาน: เก็บ `max` คอลัมน์แรกตามลำดับเดิม
+/// และนับแถวทั้งหมดในคอลัมน์ที่ไม่ได้เก็บเป็นจำนวนที่ซ่อน (ไม่มีแถวหายเงียบ)
+#[test]
+fn kanban_keeps_first_columns_and_counts_hidden_rows() {
+    let groups: Vec<base_view::RowGroup> = (0..5)
+        .map(|index| base_view::RowGroup {
+            key: format!("k{index}"),
+            rows: (0..=index)
+                .map(|n| row(&format!("{index}-{n}.md"), &[]))
+                .collect(),
+        })
+        .collect();
+    let (kept, hidden) = layout::first_columns(groups.clone(), 3);
+    assert_eq!(
+        kept.iter().map(|g| g.key.as_str()).collect::<Vec<_>>(),
+        ["k0", "k1", "k2"]
+    );
+    assert_eq!(hidden, 4 + 5);
+    let (all, none) = layout::first_columns(groups, 10);
+    assert_eq!((all.len(), none), (5, 0));
+}

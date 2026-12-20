@@ -12,7 +12,7 @@ use base_view::{RowGroup, Table};
 use gpui::component::ActiveTheme;
 use gpui::prelude::*;
 use gpui::{
-    canvas, div, img, point, px, relative, uniform_list, AnyElement, App, Hsla, PathBuilder,
+    canvas, div, img, point, px, relative, uniform_list, AnyElement, App, Div, Hsla, PathBuilder,
     SharedString, Window,
 };
 use std::cell::Cell;
@@ -34,15 +34,23 @@ pub struct ViewModel {
     pub card_covers: Vec<Option<base_view::card::CardCover>>,
     /// คำนำหน้าชื่อโน้ตใต้รูปที่มาจากโน้ตที่ลิงก์มา (แปลแล้ว)
     pub linked_label: String,
+    /// วิว cards มีรูปหน้าการ์ดอย่างน้อยหนึ่งใบ (คิดตอนโหลด การ์ดทุกใบจึงเว้นพื้นที่รูปเท่ากัน)
+    pub cards_with_cover: bool,
     /// ความกว้างพื้นที่การ์ดที่วัดได้ตอนวาดครั้งก่อน (กำหนดจำนวนการ์ดต่อแถว)
     pub cards_width: Cell<f32>,
     pub graph: MapGraph,
-    /// คำต่อท้ายจำนวนจุดที่ซ่อนบน map (แปลแล้ว)
+    /// จำนวนโน้ตในคอลัมน์ kanban ที่เกิน [`MAX_KANBAN_COLUMNS`] (ไม่ได้แสดง)
+    pub kanban_hidden: usize,
+    /// คำต่อท้ายจำนวนโน้ตที่ไม่ได้แสดงบน map และ kanban (แปลแล้ว)
     pub hidden_label: String,
 }
 
 /// จำนวนจุดสูงสุดของ map ในแอป เกินแล้วบอกจำนวนที่ซ่อน
 pub const MAX_MAP_NODES: usize = 200;
+
+/// จำนวนคอลัมน์สูงสุดของ kanban ในแอป เกินแล้วบอกจำนวนโน้ตที่ซ่อน
+/// (การ์ดในแต่ละคอลัมน์สร้างเฉพาะที่เห็น แต่คอลัมน์ถูกสร้างทุกคอลัมน์ทุก frame)
+pub const MAX_KANBAN_COLUMNS: usize = 50;
 
 /// วาดวิวตามชนิด
 pub fn render(model: Rc<ViewModel>, cx: &App) -> AnyElement {
@@ -50,7 +58,7 @@ pub fn render(model: Rc<ViewModel>, cx: &App) -> AnyElement {
         ViewKind::Table => crate::table::render(model, cx),
         ViewKind::Cards => render_cards(model, cx),
         ViewKind::List => render_list(model, cx),
-        ViewKind::Kanban => render_kanban(&model, cx),
+        ViewKind::Kanban => render_kanban(model, cx),
         ViewKind::Map => render_map(&model, cx),
     }
 }
@@ -84,6 +92,8 @@ const CARD_W: f32 = 200.0;
 const CARD_LINE_H: f32 = 18.0;
 /// ความสูงของรูปหน้าการ์ด
 const CARD_IMAGE_H: f32 = 120.0;
+/// ความหนาเส้นขอบการ์ด (`border_1`) ต่อด้าน
+const CARD_BORDER: f32 = 1.0;
 /// ความกว้างพื้นที่การ์ดก่อนวัดได้จริง (frame แรก) วัดได้แล้ววาดใหม่ตามจริง
 pub const DEFAULT_CARDS_WIDTH: f32 = 860.0;
 
@@ -106,7 +116,10 @@ pub(crate) fn card_height(details: usize, with_cover: bool) -> f32 {
     } else {
         0.0
     };
-    2.0 * SPACE_SM + cover + (1 + details) as f32 * CARD_LINE_H + details as f32 * SPACE_XS
+    2.0 * (SPACE_SM + CARD_BORDER)
+        + cover
+        + (1 + details) as f32 * CARD_LINE_H
+        + details as f32 * SPACE_XS
 }
 
 /// cards วาดเป็นรายการของแถวการ์ดด้วย uniform_list: สร้าง element (และถอดรหัสรูป)
@@ -116,7 +129,7 @@ pub(crate) fn card_height(details: usize, with_cover: bool) -> f32 {
 fn render_cards(model: Rc<ViewModel>, _cx: &App) -> AnyElement {
     let per_row = cards_per_row(model.cards_width.get());
     let count = model.table.rows.len();
-    let with_cover = model.card_covers.iter().any(Option::is_some);
+    let with_cover = model.cards_with_cover;
     let height = card_height(model.table.columns.len().saturating_sub(1), with_cover);
     let list_model = model.clone();
     let list = uniform_list(
@@ -366,69 +379,96 @@ fn render_list(model: Rc<ViewModel>, _cx: &App) -> AnyElement {
     .into_any_element()
 }
 
-fn render_kanban(model: &ViewModel, cx: &App) -> AnyElement {
+fn render_kanban(model: Rc<ViewModel>, cx: &App) -> AnyElement {
     let theme = cx.theme();
-    let (surface, card_bg, border, fg, muted) = (
-        theme.secondary,
-        theme.background,
-        theme.border,
-        theme.foreground,
-        theme.muted_foreground,
-    );
-    let columns = model
-        .groups
-        .iter()
-        .enumerate()
-        .map(|(column_index, group)| {
-            let title = if group.key.is_empty() {
-                "—".to_owned()
-            } else {
-                group.key.clone()
-            };
-            let cards = group.rows.iter().map(|row| {
-                div()
-                    .p(px(crate::metrics::SPACE_SM))
-                    .rounded(px(crate::metrics::RADIUS_SM))
-                    .bg(card_bg)
-                    .border_1()
-                    .border_color(border)
-                    .text_size(px(crate::metrics::FONT_CONTENT))
-                    .text_color(fg)
-                    .truncate()
-                    .child(SharedString::from(row_title(&model.table, row)))
-            });
-            div()
-                .id(SharedString::from(format!("kanban-{column_index}")))
-                .w(px(240.))
-                .flex_shrink_0()
-                .h_full()
-                .flex()
-                .flex_col()
-                .gap(px(crate::metrics::SPACE_XS))
-                .p(px(crate::metrics::SPACE_SM))
-                .rounded(px(crate::metrics::RADIUS_MD))
-                .bg(surface)
-                .overflow_y_scroll()
-                .child(
-                    div()
-                        .text_size(px(crate::metrics::FONT_UI))
-                        .text_color(muted)
-                        .child(SharedString::from(format!(
-                            "{title} ({})",
-                            group.rows.len()
-                        ))),
-                )
-                .children(cards)
-        });
-    div()
+    let (surface, muted) = (theme.secondary, theme.muted_foreground);
+    let columns = (0..model.groups.len()).map(|column_index| {
+        let group = &model.groups[column_index];
+        let title = if group.key.is_empty() {
+            "—".to_owned()
+        } else {
+            group.key.clone()
+        };
+        let header = div()
+            .text_size(px(crate::metrics::FONT_UI))
+            .text_color(muted)
+            .child(SharedString::from(format!(
+                "{title} ({})",
+                group.rows.len()
+            )));
+        let list_model = model.clone();
+        // การ์ดในคอลัมน์สูงเท่ากัน: สร้าง element เฉพาะการ์ดที่เห็น
+        let cards = uniform_list(
+            SharedString::from(format!("kanban-cards-{column_index}")),
+            group.rows.len(),
+            move |range, _window, cx| {
+                let rows = &list_model.groups[column_index].rows;
+                range
+                    .map(|index| kanban_card(&list_model.table, &rows[index], cx))
+                    .collect::<Vec<_>>()
+            },
+        )
+        .flex_1();
+        div()
+            .id(SharedString::from(format!("kanban-{column_index}")))
+            .w(px(240.))
+            .flex_shrink_0()
+            .h_full()
+            .flex()
+            .flex_col()
+            .gap(px(crate::metrics::SPACE_XS))
+            .p(px(crate::metrics::SPACE_SM))
+            .rounded(px(crate::metrics::RADIUS_MD))
+            .bg(surface)
+            .child(header)
+            .child(cards)
+    });
+    let board = div()
         .id("kanban")
-        .size_full()
+        .flex_1()
+        .min_h_0()
         .overflow_x_scroll()
         .flex()
         .flex_row()
         .gap(px(crate::metrics::SPACE_SM))
-        .children(columns)
+        .children(columns);
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .child(board)
+        .children(hidden_note(model.kanban_hidden, &model.hidden_label, muted))
         .into_any_element()
+}
+
+/// การ์ดหนึ่งใบใน kanban (ช่องล่างเว้นระยะห่างจากใบถัดไป)
+fn kanban_card(table: &Table, row: &Row, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    div()
+        .pb(px(crate::metrics::SPACE_XS))
+        .child(
+            div()
+                .p(px(crate::metrics::SPACE_SM))
+                .rounded(px(crate::metrics::RADIUS_SM))
+                .bg(theme.background)
+                .border_1()
+                .border_color(theme.border)
+                .text_size(px(crate::metrics::FONT_CONTENT))
+                .text_color(theme.foreground)
+                .truncate()
+                .child(SharedString::from(row_title(table, row))),
+        )
+        .into_any_element()
+}
+
+/// ข้อความ "+N โน้ตที่ไม่ได้แสดง" เมื่อมีโน้ตที่วิวตัดออก (`count` > 0)
+fn hidden_note(count: usize, label: &str, color: Hsla) -> Option<Div> {
+    (count > 0).then(|| {
+        div()
+            .text_size(px(crate::metrics::FONT_UI))
+            .text_color(color)
+            .child(SharedString::from(format!("+{count} {label}")))
+    })
 }
 
 /// กราฟลิงก์: เส้นวาดด้วย canvas, จุดและชื่อวางตามตำแหน่งสัดส่วนในกรอบ
@@ -484,18 +524,8 @@ fn render_map(model: &ViewModel, cx: &App) -> AnyElement {
                     .child(SharedString::from(node.label.clone())),
             )
     });
-    let hidden = (graph.hidden > 0).then(|| {
-        div()
-            .absolute()
-            .bottom(px(0.))
-            .left(px(0.))
-            .text_size(px(crate::metrics::FONT_UI))
-            .text_color(muted)
-            .child(SharedString::from(format!(
-                "+{} {}",
-                graph.hidden, model.hidden_label
-            )))
-    });
+    let hidden = hidden_note(graph.hidden, &model.hidden_label, muted)
+        .map(|note| note.absolute().bottom(px(0.)).left(px(0.)));
     div()
         .relative()
         .size_full()
@@ -507,7 +537,7 @@ fn render_map(model: &ViewModel, cx: &App) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{card_height, cards_per_row, CARD_W};
+    use super::{card_height, cards_per_row, CARD_LINE_H, CARD_W};
     use crate::metrics::{SPACE_SM, SPACE_XS};
 
     // การ์ดกว้าง 200 เว้นช่อง 8 และขอบซ้ายขวา 8: พื้นที่ 860 วางได้ 4 ใบต่อแถว (4*200+3*8+2*8 = 840)
@@ -536,5 +566,11 @@ mod tests {
         assert_eq!(card_height(3, false) - card_height(2, false), line);
         assert!(card_height(2, true) > card_height(2, false) + 100.0);
         assert!(card_height(0, false) >= 2.0 * SPACE_SM + SPACE_XS);
+    }
+
+    // การ์ดมีเส้นขอบ 1 จุดทุกด้าน: ความสูงการ์ดนับขอบบนล่างด้วย บรรทัดสุดท้ายจึงไม่ถูกตัด
+    #[test]
+    fn card_height_includes_the_border() {
+        assert_eq!(card_height(0, false), 2.0 * SPACE_SM + CARD_LINE_H + 2.0);
     }
 }

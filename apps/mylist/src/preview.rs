@@ -10,7 +10,7 @@
 
 use base_view::asset::VaultImage;
 use gpui::{App, Asset, ImageCacheError, RenderImage, SharedString, Window};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -48,8 +48,43 @@ impl Asset for PreviewLoader {
 /// key ของรูปย่อหนึ่งรูปใน cache ของ GPUI
 type PreviewKey = (VaultImage, u32);
 
-/// รูปย่อที่เคยขอแล้วของแต่ละไฟล์ (ทุกความสูง ของรุ่นล่าสุดที่ขอ)
-static SHOWN: Mutex<Option<HashMap<PathBuf, Vec<PreviewKey>>>> = Mutex::new(None);
+/// จำนวนไฟล์ที่จำรูปย่อไว้ใน cache สูงสุด (หน้าจอแสดงการ์ดพร้อมกันไม่กี่สิบใบ
+/// เลื่อนกลับไปดูไฟล์ล่าสุดยังไม่ต้องถอดรหัสใหม่) ไฟล์ที่ไม่ได้แสดงนานที่สุดถูกลบออกก่อน
+const MAX_SHOWN_FILES: usize = 128;
+
+/// รูปย่อที่จดว่าแสดงแล้ว: ของแต่ละไฟล์ (ทุกความสูง ของรุ่นล่าสุด) และลำดับที่แสดงล่าสุด
+#[derive(Default)]
+struct ShownImages {
+    keys: HashMap<PathBuf, Vec<PreviewKey>>,
+    /// path ของไฟล์ เรียงจากที่แสดงนานที่สุดไปล่าสุด
+    order: VecDeque<PathBuf>,
+}
+
+impl ShownImages {
+    /// จด `key` ว่าแสดงแล้ว คืนรูปย่อที่ต้องลบออกจาก cache: รุ่นอื่นของไฟล์เดียวกัน (ทุกความสูง)
+    /// และรูปย่อทั้งหมดของไฟล์ที่ไม่ได้แสดงนานที่สุดเมื่อจำเกิน [`MAX_SHOWN_FILES`] ไฟล์
+    fn record(&mut self, key: &PreviewKey) -> Vec<PreviewKey> {
+        let path = key.0.path().to_path_buf();
+        self.order.retain(|shown| *shown != path);
+        self.order.push_back(path.clone());
+        let keys = self.keys.entry(path).or_default();
+        let (current, mut evicted): (Vec<_>, Vec<_>) =
+            keys.drain(..).partition(|(image, _)| *image == key.0);
+        *keys = current;
+        if !keys.contains(key) {
+            keys.push(key.clone());
+        }
+        while self.order.len() > MAX_SHOWN_FILES {
+            if let Some(oldest) = self.order.pop_front() {
+                evicted.extend(self.keys.remove(&oldest).unwrap_or_default());
+            }
+        }
+        evicted
+    }
+}
+
+/// รูปย่อที่แสดงแล้วทั้งโปรเซส (cache รูปของ GPUI เป็นของทั้งแอป)
+static SHOWN: Mutex<Option<ShownImages>> = Mutex::new(None);
 
 /// รูปย่อสูง `height` จุด (คูณ scale ของจอให้คมบนจอ HiDPI) ของ `image`
 ///
@@ -67,7 +102,7 @@ pub fn card_image(
         let mut shown = SHOWN
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        record_shown(shown.get_or_insert_with(HashMap::new), &key)
+        shown.get_or_insert_with(ShownImages::default).record(&key)
     };
     for old in evicted {
         cx.remove_asset::<PreviewLoader>(&old);
@@ -75,26 +110,35 @@ pub fn card_image(
     window.use_asset::<PreviewLoader>(&key, cx)
 }
 
-/// จด `key` ว่าแสดงแล้ว คืนรูปย่อของรุ่นอื่นของไฟล์เดียวกัน (ทุกความสูง) ที่ต้องลบออกจาก cache
-fn record_shown(
-    shown: &mut HashMap<PathBuf, Vec<PreviewKey>>,
-    key: &PreviewKey,
-) -> Vec<PreviewKey> {
-    let keys = shown.entry(key.0.path().to_path_buf()).or_default();
-    let (current, evicted): (Vec<_>, Vec<_>) =
-        keys.drain(..).partition(|(image, _)| *image == key.0);
-    *keys = current;
-    if !keys.contains(key) {
-        keys.push(key.clone());
-    }
-    evicted
-}
-
 #[cfg(test)]
 mod tests {
-    use super::record_shown;
+    use super::{ShownImages, MAX_SHOWN_FILES};
     use base_view::asset::AssetIndex;
-    use std::collections::HashMap;
+
+    // รูปย่อที่จดว่าแสดงแล้วเก็บไว้ไม่เกิน MAX_SHOWN_FILES ไฟล์: ไฟล์ที่ไม่ได้แสดงนานที่สุด
+    // ถูกคืนให้ลบออกจาก cache เลื่อนดู vault ใหญ่นาน ๆ หน่วยความจำจึงไม่โตไม่หยุด
+    // ไฟล์ที่เพิ่งแสดงซ้ำนับเป็นไฟล์ล่าสุด ไม่ถูกลบก่อน
+    #[test]
+    fn shown_images_keep_only_the_latest_files() {
+        let vault = tempfile::tempdir().unwrap();
+        let assets = AssetIndex::new(vault.path());
+        let images: Vec<_> = (0..=MAX_SHOWN_FILES)
+            .map(|index| {
+                let name = format!("{index}.png");
+                image::RgbaImage::new(1, 1)
+                    .save(vault.path().join(&name))
+                    .unwrap();
+                assets.resolve_image(&name).unwrap()
+            })
+            .collect();
+        let mut shown = ShownImages::default();
+        for image in &images[..MAX_SHOWN_FILES] {
+            assert!(shown.record(&(image.clone(), 120)).is_empty());
+        }
+        assert!(shown.record(&(images[0].clone(), 120)).is_empty());
+        let evicted = shown.record(&(images[MAX_SHOWN_FILES].clone(), 120));
+        assert_eq!(evicted, vec![(images[1].clone(), 120)]);
+    }
 
     // รูปเดียวกันที่สองความสูง (สองจอ) เก็บไว้ทั้งคู่ แต่เมื่อไฟล์ถูกเขียนทับเป็นรุ่นใหม่
     // รูปย่อของรุ่นเก่าทุกความสูงถูกคืนให้ลบออกจาก cache เหลือแค่ของรุ่นใหม่
@@ -111,13 +155,13 @@ mod tests {
             .resolve_image("a.png")
             .unwrap();
         assert_ne!(old, new);
-        let mut shown = HashMap::new();
-        assert!(record_shown(&mut shown, &(old.clone(), 120)).is_empty());
-        assert!(record_shown(&mut shown, &(old.clone(), 240)).is_empty());
-        assert!(record_shown(&mut shown, &(old.clone(), 120)).is_empty());
-        let mut evicted = record_shown(&mut shown, &(new.clone(), 120));
+        let mut shown = ShownImages::default();
+        assert!(shown.record(&(old.clone(), 120)).is_empty());
+        assert!(shown.record(&(old.clone(), 240)).is_empty());
+        assert!(shown.record(&(old.clone(), 120)).is_empty());
+        let mut evicted = shown.record(&(new.clone(), 120));
         evicted.sort_by_key(|(_, height)| *height);
         assert_eq!(evicted, vec![(old.clone(), 120), (old, 240)]);
-        assert!(record_shown(&mut shown, &(new, 120)).is_empty());
+        assert!(shown.record(&(new, 120)).is_empty());
     }
 }

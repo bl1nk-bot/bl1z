@@ -260,3 +260,38 @@ fn linked_note_with_yaml_alias_bomb_is_skipped() {
     assert_eq!(origin, CardImageOrigin::Content);
     assert!(started.elapsed() < std::time::Duration::from_secs(2));
 }
+
+// ลิงก์ที่เป็น path (`sub/book`) จากโน้ตในโฟลเดอร์ `notes` หาโน้ตในโฟลเดอร์ของโน้ตก่อนทั้งสองนามสกุล:
+// มี `notes/sub/book.markdown` ใกล้โน้ต และ `sub/book.md` ที่ราก vault ต้องได้โน้ตที่ใกล้ (.markdown)
+// ไม่ใช่โน้ตที่รากเพียงเพราะ .md ถูกลองก่อน
+#[test]
+fn local_markdown_note_wins_over_root_md_note() {
+    let vault = Fixture::new();
+    vault.write("sub/book.md", "---\ncover: \"[[cover.png]]\"\n---\n");
+    vault.write(
+        "notes/sub/book.markdown",
+        "---\ncover: \"[[dune.png]]\"\n---\n",
+    );
+    vault.write("notes/a.md", "---\ncover: \"[[sub/book]]\"\n---\n");
+    let (path, _) = shown(cover_of(&vault.root(), &vault.row("notes/a.md")));
+    assert_eq!(path, vault.root().join("attachments/dune.png"));
+}
+
+// โน้ตเดียวกันที่ถูกลิงก์มาด้วยหลายชื่อ (symlink ใน vault ชี้โน้ตเดียว) ถูกอ่านครั้งเดียวต่อการโหลด:
+// หลังอ่านทางชื่อแรกแล้วลบโน้ตจริง ชื่อที่สองยังได้รูปเดิม เพราะไม่อ่านโน้ตซ้ำ
+#[cfg(unix)]
+#[test]
+fn one_linked_note_under_many_names_is_read_once() {
+    let vault = Fixture::new();
+    vault.write("book.md", "---\ncover: \"[[dune.png]]\"\n---\n");
+    std::os::unix::fs::symlink(vault.root().join("book.md"), vault.root().join("alias.md"))
+        .unwrap();
+    vault.write("a.md", "---\ncover: \"[[book]]\"\n---\n");
+    vault.write("b.md", "---\ncover: \"[[alias]]\"\n---\n");
+    let (a, b) = (vault.row("a.md"), vault.row("b.md"));
+    let assets = AssetIndex::new(vault.root());
+    let (first, _) = shown(card_cover(&assets, &a.cells, Some("cover")));
+    vault.write("book.md", "---\ncover: \"[[cover.png]]\"\n---\n");
+    let (second, _) = shown(card_cover(&assets, &b.cells, Some("cover")));
+    assert_eq!(second, first);
+}

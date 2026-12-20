@@ -13,7 +13,8 @@ gpui-render = ["dep:gpui", "dep:gpui-platform", "dep:gpui-wgpu", "dep:anyhow"]
 base-view = { path = "../base-view" }
 thiserror = "2"
 anyhow = { version = "1", optional = true }
-# ชุดตัวถอดรหัสเดียวกับ base-view: ไม่เปิดชนิดรูปอื่นให้ทั้งโปรแกรมโดยไม่ตั้งใจ (feature ของ cargo รวมกัน)
+# ชุดตัวถอดรหัสเดียวกับ base-view (มีผลกับ build ที่ไม่เปิด gpui-render เท่านั้น: gpui เปิดชนิดรูปตั้งต้นของ image เอง
+# และ feature ของ cargo รวมกันทั้งโปรแกรม) ชนิดรูปที่แอปยอมรับจริงตัดสินที่ base-view ตอนหารูป ไม่ใช่ที่บรรทัดนี้
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 imagesize = "0.15"
 # วาด SVG เป็น pixel ในกรอบที่แสดง (ชุด feature เดียวกับที่ GPUI ใช้ จึงคอมไพล์ร่วมกันชุดเดียว)

@@ -31,11 +31,13 @@ const MAX_JOINED_PARTS: usize = 4;
 ///
 /// # Arguments
 ///
-/// ไม่มี (ได้จาก [`card_cover`])
+/// * `Cover` - รูปจาก property cover ของแถว
+/// * `Content` - รูปแรกในเนื้อหาของโน้ต
+/// * `Linked` - รูปของโน้ต `note` ที่ cover ลิงก์ไป
 ///
 /// # Returns
 ///
-/// ไม่มี; `Linked` บอกชื่อโน้ตที่รูปมา ให้แสดงกำกับใต้รูป
+/// ที่มาของรูปที่ได้จาก [`card_cover`] แบบ `Linked` ให้แสดงชื่อโน้ตกำกับใต้รูป
 ///
 /// # Examples
 ///
@@ -58,11 +60,12 @@ pub enum CardImageOrigin {
 ///
 /// # Arguments
 ///
-/// ไม่มี (ได้จาก [`card_cover`])
+/// * `image` - รูปที่ผ่านการตรวจแล้ว
+/// * `origin` - ที่มาของรูป
 ///
 /// # Returns
 ///
-/// ไม่มี; `image` คือรูปที่ผ่านการตรวจแล้ว `origin` คือที่มา
+/// รูปหน้าการ์ดที่ได้จาก [`card_cover`] พร้อมแสดง
 ///
 /// # Examples
 ///
@@ -85,11 +88,12 @@ pub struct CardImage {
 ///
 /// # Arguments
 ///
-/// ไม่มี (ได้จาก [`card_cover`])
+/// * `Image` - รูปที่หาเจอและผ่านการตรวจ
+/// * `Broken` - `source` ที่ cover ชี้ และ `error` เหตุที่ใช้ไม่ได้
 ///
 /// # Returns
 ///
-/// ไม่มี; `Image` แสดงรูป ส่วน `Broken` แสดง `source` พร้อมเหตุผล
+/// สิ่งที่การ์ดแสดงตามผลของ [`card_cover`]: รูป หรือชื่อรูปพร้อมเหตุผล
 ///
 /// # Examples
 ///
@@ -267,18 +271,19 @@ fn locate_note(assets: &AssetIndex, folder: &str, href: &str) -> Option<PathBuf>
                 .any(|note| extension.eq_ignore_ascii_case(note))
         })
     };
-    let names: Vec<String> = if is_note(Path::new(href)) {
-        vec![href.to_owned()]
-    } else {
-        NOTE_EXTENSIONS
-            .iter()
-            .map(|extension| format!("{href}.{extension}"))
-            .collect()
-    };
-    names.iter().find_map(|name| {
-        near_note(folder, name)
-            .into_iter()
-            .chain([name.clone()])
-            .find_map(|target| assets.locate(&target).ok().filter(|path| is_note(path)))
-    })
+    // ที่ใกล้โน้ตก่อน (ลองทุกนามสกุลที่นั่น) แล้วค่อยราก vault
+    near_note(folder, href)
+        .into_iter()
+        .chain([href.to_owned()])
+        .flat_map(|target| {
+            if is_note(Path::new(&target)) {
+                vec![target]
+            } else {
+                NOTE_EXTENSIONS
+                    .iter()
+                    .map(|extension| format!("{target}.{extension}"))
+                    .collect()
+            }
+        })
+        .find_map(|target| assets.locate(&target).ok().filter(|path| is_note(path)))
 }

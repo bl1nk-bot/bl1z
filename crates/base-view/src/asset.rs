@@ -90,11 +90,12 @@ pub struct VaultImage {
 ///
 /// # Arguments
 ///
-/// ไม่มี (ได้จาก [`VaultImage::decode_preview`])
+/// * `Raster` - รูป raster ที่ถอดและย่อพอดีกรอบแล้ว ได้จาก [`VaultImage::decode_preview`]
+/// * `Svg` - ข้อความ SVG ที่ตรวจแล้ว
 ///
 /// # Returns
 ///
-/// ไม่มี; `Raster` พร้อมวาด ส่วน `Svg` ต้องวาดเป็น pixel ฝั่ง GUI
+/// `Raster` พร้อมวาด ส่วน `Svg` ผู้เรียกต้องวาดเป็น pixel ในกรอบที่แสดงเอง (ฝั่ง GUI)
 ///
 /// # Examples
 ///
@@ -149,7 +150,7 @@ pub struct AssetIndex {
     root: PathBuf,
     names: OnceLock<HashMap<OsString, PathBuf>>,
     resolved: Mutex<HashMap<String, Result<VaultImage, AssetError>>>,
-    /// รูปของโน้ตที่การ์ดลิงก์ไป ตาม (ลิงก์, ชื่อ property cover) อ่านโน้ตครั้งเดียวต่อการโหลด
+    /// รูปของโน้ตที่การ์ดลิงก์ไป ตาม (path ของโน้ต, ชื่อ property cover) อ่านโน้ตครั้งเดียวต่อการโหลด
     linked: Mutex<HashMap<(PathBuf, String), Option<crate::card::CardImage>>>,
     /// ผลตรวจเนื้อไฟล์ตาม path จริง: ไฟล์เดียวที่ถูกอ้างหลายชื่อ (symlink) ถูกอ่านครั้งเดียว
     checked: Mutex<HashMap<PathBuf, Result<FileVersion, AssetError>>>,
@@ -305,18 +306,28 @@ impl AssetIndex {
         key: &str,
         find: impl FnOnce() -> Option<crate::card::CardImage>,
     ) -> Option<crate::card::CardImage> {
-        let cache_key = (note.to_path_buf(), key.to_owned());
         let lock = || {
             self.linked
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
         };
-        if let Some(found) = lock().get(&cache_key) {
+        // จำผลทั้งตาม path ที่หาเจอและตาม path จริง: โน้ตเดียวที่ถูกลิงก์หลายชื่อ (symlink)
+        // ใช้ผลเดียวกัน และโน้ตที่ถูกลบหลังอ่านแล้วยังได้ผลเดิมตาม path ที่หาเจอ
+        let by_path = (note.to_path_buf(), key.to_owned());
+        if let Some(found) = lock().get(&by_path) {
             return found.clone();
         }
+        let by_real = fs::canonicalize(note)
+            .ok()
+            .map(|real| (real, key.to_owned()));
+        let known = by_real.as_ref().and_then(|real| lock().get(real).cloned());
         // หาโดยไม่ถือ lock: การหาอ่านไฟล์และเรียก resolve_image ที่ใช้ lock อีกตัว
-        let found = find();
-        lock().insert(cache_key, found.clone());
+        let found = known.unwrap_or_else(find);
+        let mut linked = lock();
+        linked.insert(by_path, found.clone());
+        if let Some(real) = by_real {
+            linked.insert(real, found.clone());
+        }
         found
     }
 

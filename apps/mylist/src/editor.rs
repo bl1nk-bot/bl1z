@@ -60,6 +60,8 @@ pub struct EditorView {
     table_open: bool,
     /// วิวที่เตรียมแล้ว (table, cards, list, kanban, map) ของไฟล์ใน workspace.table
     view: Option<Rc<ViewModel>>,
+    /// ความกว้างพื้นที่การ์ดที่วัดได้ล่าสุด ส่งต่อให้การโหลดวิวครั้งถัดไป
+    cards_width: f32,
     /// ชื่อวิวทั้งหมดใน `.base` สำหรับตัวสลับวิว (ว่าง = ไม่ใช่ `.base`)
     view_names: Vec<String>,
     view_index: usize,
@@ -127,6 +129,7 @@ impl EditorView {
             search_results: Vec::new(),
             table_open: false,
             view: None,
+            cards_width: crate::views::DEFAULT_CARDS_WIDTH,
             view_names: Vec::new(),
             view_index: 0,
             table_note: None,
@@ -288,7 +291,9 @@ impl EditorView {
     /// ระหว่างนั้นแสดงว่ากำลังโหลด หน้าจอไม่ค้างแม้ vault ใหญ่; ผลของรอบที่ถูกแทนด้วยรอบใหม่ถูกทิ้ง
     /// เหตุที่โหลดไม่ได้อยู่ใน `table_note` — ไม่แสดงตารางว่างเงียบ ๆ
     fn load_view(&mut self, cx: &mut Context<Self>) {
-        self.view = None;
+        if let Some(view) = self.view.take() {
+            self.cards_width = view.cards_width.get();
+        }
         self.table_note = Some(self.i18n.t("view.loading").to_owned());
         let load = self.table_loads.start();
         let request = ViewRequest {
@@ -297,6 +302,7 @@ impl EditorView {
             view_index: self.view_index,
             hidden_label: self.i18n.t("view.hidden").to_owned(),
             linked_label: self.i18n.t("view.linked_from").to_owned(),
+            cards_width: self.cards_width,
         };
         let task = cx
             .background_executor()
@@ -512,6 +518,8 @@ struct ViewRequest {
     hidden_label: String,
     /// คำนำหน้าชื่อโน้ตใต้รูปการ์ดที่มาจากโน้ตที่ลิงก์มา (แปลแล้ว)
     linked_label: String,
+    /// ความกว้างพื้นที่การ์ดที่วัดได้จากวิวก่อน (frame แรกของวิวใหม่ใช้ค่านี้)
+    cards_width: f32,
 }
 
 /// ผลโหลดวิวหนึ่งรอบ สร้างบน thread เบื้องหลังแล้วส่งกลับมาวางที่หน้าจอ
@@ -661,12 +669,15 @@ fn prepare_view(
                     .iter()
                     .map(|row| card_cover(assets, &row.cells, cover.as_deref()))
                     .collect();
+                model.cards_with_cover = model.card_covers.iter().any(Option::is_some);
             }
         }
         ViewKind::List => {}
         ViewKind::Kanban => {
-            model.groups =
-                layout::kanban_columns(&model.table, view).map_err(|error| error.to_string())?
+            let columns =
+                layout::kanban_columns(&model.table, view).map_err(|error| error.to_string())?;
+            (model.groups, model.kanban_hidden) =
+                layout::first_columns(columns, crate::views::MAX_KANBAN_COLUMNS);
         }
         ViewKind::Map => {
             if let Some(root) = model.assets.as_ref().map(AssetIndex::root) {
@@ -699,8 +710,10 @@ fn view_model(
         lines,
         card_covers: Vec::new(),
         linked_label: request.linked_label.clone(),
-        cards_width: std::cell::Cell::new(crate::views::DEFAULT_CARDS_WIDTH),
+        cards_with_cover: false,
+        cards_width: std::cell::Cell::new(request.cards_width),
         graph: Default::default(),
+        kanban_hidden: 0,
         hidden_label: request.hidden_label.clone(),
     }
 }
@@ -1582,6 +1595,7 @@ mod tests {
             view_index: 0,
             hidden_label: String::new(),
             linked_label: String::new(),
+            cards_width: crate::views::DEFAULT_CARDS_WIDTH,
         };
         let loaded = std::thread::spawn(move || load_view_data(request))
             .join()
@@ -1622,6 +1636,7 @@ mod tests {
             view_index: 0,
             hidden_label: String::new(),
             linked_label: "From".into(),
+            cards_width: crate::views::DEFAULT_CARDS_WIDTH,
         };
         let (model, note) = load_view_data(request).view.unwrap();
         assert_eq!(note, None);
@@ -1650,6 +1665,58 @@ mod tests {
             }
         }
         assert_eq!(model.linked_label, "From");
+        // รู้ตั้งแต่ตอนโหลดว่าวิวนี้มีรูปหน้าการ์ด การวาดแต่ละ frame จึงไม่ต้องไล่ทุกแถว
+        assert!(model.cards_with_cover);
+    }
+
+    // ความกว้างพื้นที่การ์ดที่วัดได้จากการโหลดครั้งก่อนติดไปกับการโหลดครั้งใหม่
+    // frame แรกของวิวที่โหลดใหม่จึงใช้ความกว้างจริง ไม่กระโดดจากค่าเดา
+    #[test]
+    fn measured_cards_width_carries_over_to_the_next_load() {
+        let vault = tempfile::tempdir().unwrap();
+        std::fs::write(vault.path().join("table.csv"), "name\nA\n").unwrap();
+        let request = ViewRequest {
+            root: Some(vault.path().to_path_buf()),
+            relative: Some("table.csv".into()),
+            view_index: 0,
+            hidden_label: String::new(),
+            linked_label: String::new(),
+            cards_width: 500.0,
+        };
+        let (model, _) = load_view_data(request).view.unwrap();
+        assert_eq!(model.cards_width.get(), 500.0);
+    }
+
+    // kanban ที่ค่า groupBy ต่างกันทุกโน้ต (60 คอลัมน์): แอปสร้างไม่เกิน MAX_KANBAN_COLUMNS คอลัมน์
+    // และนับโน้ตในคอลัมน์ที่ไม่ได้แสดงเป็นจำนวนที่ซ่อน
+    #[test]
+    fn kanban_shows_at_most_the_column_limit() {
+        let vault = tempfile::tempdir().unwrap();
+        let root = vault.path();
+        std::fs::create_dir_all(root.join("tasks")).unwrap();
+        for index in 0..60 {
+            std::fs::write(
+                root.join(format!("tasks/t{index:02}.md")),
+                format!("---\nstatus: s{index:02}\n---\n"),
+            )
+            .unwrap();
+        }
+        std::fs::write(
+            root.join("tasks.base"),
+            "filters: 'file.inFolder(\"tasks\")'\nviews:\n  - type: kanban\n    name: Board\n    groupBy:\n      property: status\n",
+        )
+        .unwrap();
+        let request = ViewRequest {
+            root: Some(root.to_path_buf()),
+            relative: Some("tasks.base".into()),
+            view_index: 0,
+            hidden_label: String::new(),
+            linked_label: String::new(),
+            cards_width: crate::views::DEFAULT_CARDS_WIDTH,
+        };
+        let (model, _) = load_view_data(request).view.unwrap();
+        assert_eq!(model.groups.len(), crate::views::MAX_KANBAN_COLUMNS);
+        assert_eq!(model.kanban_hidden, 60 - crate::views::MAX_KANBAN_COLUMNS);
     }
 
     // เปิดตารางสองครั้งติดกัน: ผลของรอบแรกที่เสร็จทีหลังต้องถูกทิ้ง ไม่ทับผลของรอบล่าสุด
