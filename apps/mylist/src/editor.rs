@@ -324,7 +324,10 @@ impl EditorView {
         if !is_base {
             match base_view::dataset::load_single(&path) {
                 Ok(table) => {
-                    self.table_assets = Some(base_view::asset::AssetIndex::new(root.clone()));
+                    let assets = base_view::asset::AssetIndex::new(root.clone());
+                    // หารูปตอนโหลด ไม่ใช่ตอนวาด: frame แรกของ vault ใหญ่จะไม่ค้าง
+                    assets.resolve_table_images(&table);
+                    self.table_assets = Some(assets);
                     self.table = Some(table);
                 }
                 Err(error) => self.table_note = Some(format!("อ่านตารางไม่ได้: {error}")),
@@ -430,7 +433,10 @@ impl EditorView {
         if !notes.is_empty() {
             self.table_note = Some(notes.join(" · "));
         }
-        self.table_assets = Some(base_view::asset::AssetIndex::new(root));
+        let assets = base_view::asset::AssetIndex::new(root);
+        // หารูปตอนโหลด ไม่ใช่ตอนวาด: frame แรกของ vault ใหญ่จะไม่ค้าง
+        assets.resolve_table_images(&table);
+        self.table_assets = Some(assets);
         self.table = Some(table);
         self.table_labels = labels;
     }

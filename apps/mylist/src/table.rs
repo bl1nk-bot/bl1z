@@ -13,6 +13,7 @@ use gpui::component::ActiveTheme;
 use gpui::prelude::*;
 use gpui::{div, img, px, AnyElement, App, SharedString};
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 /// ความสูงหัวตาราง/แถว และ padding ของ cell
 const HEAD_H: f32 = 34.0;
@@ -87,7 +88,7 @@ pub fn render(
                 let content: AnyElement = if empty {
                     SharedString::from("—").into_any_element()
                 } else {
-                    cell_content(column, value, assets)
+                    cell_content(column, &value, assets)
                 };
                 let mut el = cell()
                     .bg(row_bg)
@@ -208,39 +209,58 @@ pub fn render(
         .into_any_element()
 }
 
+/// สิ่งที่ช่องหนึ่งแสดง ตัดสินจากค่าและไฟล์ใน vault (แยกจากการสร้าง element เพื่อทดสอบได้)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CellContent {
+    /// รูปที่หาเจอใน vault (`source` คือค่าที่อ้าง ใช้แสดงแทนเมื่อถอดรหัสไม่ได้)
+    Image {
+        path: PathBuf,
+        source: String,
+    },
+    /// รูปที่ใช้ไม่ได้: แสดง path และเหตุผลให้เห็น ไม่ซ่อน
+    Warning(String),
+    /// ลิงก์ขีดเส้นใต้ (หลายลิงก์คั่นด้วย " · ")
+    Link(String),
+    Text(String),
+}
+
 /// ค่าในช่องตามนโยบายแสดงผลของ base-view: รูปเป็นรูป, ลิงก์ขีดเส้นใต้
-fn cell_content(column: &str, value: String, assets: Option<&AssetIndex>) -> AnyElement {
-    match display_property_value(column, &value, DisplayContext::preview()) {
+pub(crate) fn cell_display(column: &str, value: &str, assets: Option<&AssetIndex>) -> CellContent {
+    match display_property_value(column, value, DisplayContext::preview()) {
         DisplayValue::Image { source } => {
             let resolved = assets
                 .map(|assets| assets.resolve_image(&source))
                 .unwrap_or(Err(base_view::asset::AssetError::NotFound));
             match resolved {
-                Ok(path) => {
-                    // ไฟล์มีแต่ถอดรหัสไม่ได้ = แสดง path พร้อมเตือน ไม่ใช่ช่องว่าง
-                    let fallback = SharedString::from(format!("⚠ {source}"));
-                    // ย่อรูปก่อนให้ GPUI เก็บ: cache ถือแค่รูปเล็ก ไม่ถือรูปเต็มขนาดของทุกแถว
-                    img(crate::preview::source(path, ROW_H - 8.0))
-                        .h(px(ROW_H - 8.0))
-                        .rounded(px(crate::metrics::RADIUS_SM))
-                        .with_fallback(move || fallback.clone().into_any_element())
-                        .into_any_element()
-                }
-                // ใช้รูปไม่ได้ = แสดง path และเหตุผลให้เห็น ไม่ซ่อน
-                Err(error) => SharedString::from(format!("⚠ {source}: {error}")).into_any_element(),
+                Ok(path) => CellContent::Image { path, source },
+                Err(error) => CellContent::Warning(format!("⚠ {source}: {error}")),
             }
         }
-        DisplayValue::UnderlinedUrl { label, .. } => div()
+        DisplayValue::UnderlinedUrl { label, .. } => CellContent::Link(label),
+        DisplayValue::UnderlinedUrls { urls } => CellContent::Link(urls.join(" · ")),
+        DisplayValue::Text(text) | DisplayValue::Source(text) => CellContent::Text(text),
+    }
+}
+
+fn cell_content(column: &str, value: &str, assets: Option<&AssetIndex>) -> AnyElement {
+    match cell_display(column, value, assets) {
+        CellContent::Image { path, source } => {
+            // ไฟล์มีแต่ถอดรหัสไม่ได้ = แสดง path พร้อมเตือน ไม่ใช่ช่องว่าง
+            let fallback = SharedString::from(format!("⚠ {source}"));
+            // ย่อรูปก่อนให้ GPUI เก็บ: cache ถือแค่รูปเล็ก ไม่ถือรูปเต็มขนาดของทุกแถว
+            img(crate::preview::source(path, ROW_H - 8.0))
+                .h(px(ROW_H - 8.0))
+                .rounded(px(crate::metrics::RADIUS_SM))
+                .with_fallback(move || fallback.clone().into_any_element())
+                .into_any_element()
+        }
+        CellContent::Warning(text) | CellContent::Text(text) => {
+            SharedString::from(text).into_any_element()
+        }
+        CellContent::Link(label) => div()
             .underline()
             .child(SharedString::from(label))
             .into_any_element(),
-        DisplayValue::UnderlinedUrls { urls } => div()
-            .underline()
-            .child(SharedString::from(urls.join(" · ")))
-            .into_any_element(),
-        DisplayValue::Text(text) | DisplayValue::Source(text) => {
-            SharedString::from(text).into_any_element()
-        }
     }
 }
 
@@ -271,4 +291,42 @@ fn cell() -> gpui::Div {
         .border_r_1()
         .text_size(px(crate::metrics::FONT_CONTENT))
         .overflow_hidden()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // vault ที่มีรูป cover.png: ช่องที่อ้างรูปที่มีได้รูปพร้อม path, รูปที่ไม่มีได้ข้อความเตือน
+    // พร้อมเหตุผล, ลิงก์ note ได้ลิงก์, ลิงก์หลายตัวได้ลิงก์คั่น " · ", ข้อความธรรมดาได้ข้อความ
+    #[test]
+    fn cells_show_images_links_and_warnings_by_value() {
+        let vault = tempfile::tempdir().unwrap();
+        let png = image::RgbaImage::new(2, 2);
+        png.save(vault.path().join("cover.png")).unwrap();
+        let assets = AssetIndex::new(vault.path());
+        assert_eq!(
+            cell_display("cover", "[[cover.png]]", Some(&assets)),
+            CellContent::Image {
+                path: vault.path().join("cover.png"),
+                source: "cover.png".into(),
+            }
+        );
+        assert_eq!(
+            cell_display("cover", "[[gone.png]]", Some(&assets)),
+            CellContent::Warning("⚠ gone.png: ไม่พบไฟล์ใน vault".into())
+        );
+        assert_eq!(
+            cell_display("related", "[[notes/a]]", Some(&assets)),
+            CellContent::Link("notes/a".into())
+        );
+        assert_eq!(
+            cell_display("file.outlinks", "notes/a, notes/b", Some(&assets)),
+            CellContent::Link("notes/a · notes/b".into())
+        );
+        assert_eq!(
+            cell_display("title", "Plain", Some(&assets)),
+            CellContent::Text("Plain".into())
+        );
+    }
 }

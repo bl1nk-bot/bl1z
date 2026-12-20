@@ -317,9 +317,11 @@ fn is_url(value: &str) -> bool {
         || lower.starts_with("obsidian://")
 }
 
+/// นามสกุลที่แสดงเป็นรูปได้จริง: ตรงกับตัวถอดรหัสที่ base-view เปิดไว้ (png, jpeg, gif, webp, bmp)
+/// และ SVG ที่ GPUI วาดเอง (.avif ไม่มีตัวถอดแบบ pure Rust จึงแสดงเป็นลิงก์)
 fn is_image_path(value: &str) -> bool {
     let path = value.split(['?', '#']).next().unwrap_or(value);
-    ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif"]
+    ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp"]
         .iter()
         .any(|extension| {
             path.to_ascii_lowercase()
@@ -338,6 +340,19 @@ mod tests {
             DisplayValue::UnderlinedUrl {
                 label: "notes/a".into(),
                 href: "notes/a".into(),
+            }
+        );
+    }
+
+    // .avif ถอดรหัสไม่ได้ (crate image ไม่มีตัวถอด AVIF แบบ pure Rust) จึงไม่นับเป็นรูป
+    // ให้แสดงเป็นลิงก์แทนช่องเตือนว่าอ่านรูปไม่ได้
+    #[test]
+    fn avif_is_not_shown_as_an_image() {
+        assert_eq!(
+            display_value("[[cover.avif]]", DisplayContext::preview()),
+            DisplayValue::UnderlinedUrl {
+                label: "cover.avif".into(),
+                href: "cover.avif".into(),
             }
         );
     }
