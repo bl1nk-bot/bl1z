@@ -192,15 +192,17 @@ pub fn card_cover(
 
 /// รูปแรกในรายการลิงก์ (ข้อความที่คั่นด้วย ", " ดู [`joined_matches`]) ที่หาเจอใน vault และใช้ได้
 fn first_image(assets: &AssetIndex, folder: &str, parts: &[&str]) -> Option<VaultImage> {
-    joined_matches(parts, |name| {
-        image_targets([name])
-            .first()
-            .and_then(|href| resolve_near(assets, folder, href, is_vault_rooted(name)).ok())
-    })
-    .next()
+    joined_matches(parts, |name| link_image(assets, folder, name)).next()
 }
 
-/// หารูป `href` จากโฟลเดอร์ `folder` ของโน้ตที่ลิงก์ก่อน (เมื่อ `href` เป็น path) แล้วค่อยจากราก vault
+/// รูปของลิงก์ `name` หนึ่งตัว (หาจากโฟลเดอร์ `folder` ก่อน ดู [`resolve_near`]) ไม่ใช่รูป = `None`
+fn link_image(assets: &AssetIndex, folder: &str, name: &str) -> Option<VaultImage> {
+    image_targets([name])
+        .first()
+        .and_then(|href| resolve_near(assets, folder, href, is_vault_rooted(name)).ok())
+}
+
+/// หารูป `href` จากโฟลเดอร์ `folder` ของโน้ตที่ลิงก์ก่อน แล้วค่อยจากราก vault (ชื่อเปล่าหาตามชื่อทั้ง vault)
 /// ลิงก์ที่ `rooted` (เขียนขึ้นต้นด้วย `/`) หาที่ path นั้นจากราก vault อย่างเดียว ไม่หาตามชื่อทั้ง vault
 fn resolve_near(
     assets: &AssetIndex,
@@ -221,11 +223,11 @@ fn resolve_near(
 }
 
 /// path จากราก vault ของ `href` ที่สัมพัทธ์กับโฟลเดอร์ `folder` (คิดจากตัวอักษร ไม่แตะดิสก์)
+/// ชื่อเปล่าอย่าง `cover.png` ก็ได้ path ข้างโน้ต เพื่อให้ไฟล์ข้างโน้ตมาก่อนไฟล์ชื่อเดียวกันที่อื่น
 ///
-/// `None` เมื่อ `href` เป็นแค่ชื่อไฟล์ (หาตามชื่อทั้ง vault แทน) เป็น path เต็ม
-/// โน้ตอยู่ที่ราก vault หรือ `..` ถอยเกินราก vault
+/// `None` เมื่อ `href` เป็น path เต็ม โน้ตอยู่ที่ราก vault หรือ `..` ถอยเกินราก vault
 fn near_note(folder: &str, href: &str) -> Option<String> {
-    if folder.is_empty() || !href.contains('/') || href.starts_with('/') {
+    if folder.is_empty() || href.starts_with('/') {
         return None;
     }
     let mut parts: Vec<&str> = folder.split('/').filter(|part| !part.is_empty()).collect();
@@ -285,8 +287,13 @@ fn linked_note_image(
             _ => None,
         }
     });
-    let links: Vec<&str> = note_links.links.iter().map(String::as_str).collect();
-    let image = cover_image.or_else(|| first_image(assets, &folder, &links))?;
+    // ลิงก์ในเนื้อหาโน้ตอ่านมาแยกกันอยู่แล้ว จึงลองทีละตัว ไม่ต่อเป็นชื่อเดียว
+    let image = cover_image.or_else(|| {
+        note_links
+            .links
+            .iter()
+            .find_map(|link| link_image(assets, &folder, link))
+    })?;
     let name = note.file_stem()?.to_string_lossy().into_owned();
     Some(CardImage {
         image,
@@ -295,7 +302,7 @@ fn linked_note_image(
 }
 
 /// path ของโน้ต markdown ที่ลิงก์ `href` ชี้ใน vault (ลิงก์แบบ Obsidian ละนามสกุลได้)
-/// ลิงก์ที่เป็น path หาจากโฟลเดอร์ `folder` ของการ์ดก่อน แล้วค่อยจากราก vault
+/// หาจากโฟลเดอร์ `folder` ของการ์ดก่อน แล้วค่อยจากราก vault (ชื่อเปล่าหาตามชื่อทั้ง vault)
 /// ลิงก์ที่ `rooted` (เขียนขึ้นต้นด้วย `/`) หาที่ path นั้นจากราก vault อย่างเดียว ไม่หาตามชื่อทั้ง vault
 fn locate_note(assets: &AssetIndex, folder: &str, href: &str, rooted: bool) -> Option<PathBuf> {
     let href = match href.strip_prefix('/') {

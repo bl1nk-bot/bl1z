@@ -331,26 +331,41 @@ fn parse_frontmatter(yaml: &str) -> Result<BTreeMap<String, Value>> {
 /// รวมที่มาจาก alias ทำให้หยุดทันทีที่เกิน ส่วน alias ที่ใช้ซ้ำนิดหน่อยยังอ่านได้ตามปกติ
 fn bounded_yaml(yaml: &str) -> std::result::Result<Value, serde_yaml::Error> {
     use serde::de::DeserializeSeed;
-    let budget = std::cell::Cell::new(yaml.len().saturating_add(YAML_ALIAS_ALLOWANCE));
+    let budget = std::cell::Cell::new(
+        yaml.len()
+            .saturating_mul(YAML_MAX_GROWTH)
+            .saturating_add(YAML_ALIAS_ALLOWANCE),
+    );
     Budgeted(&budget).deserialize(serde_yaml::Deserializer::from_str(yaml))
 }
 
 /// จำนวนค่าที่ alias ขยายเพิ่มได้เกินความยาวข้อความ
 const YAML_ALIAS_ALLOWANCE: usize = 10_000;
 
-/// ตัวอ่านค่า YAML ที่หักงบหนึ่งหน่วยต่อค่าที่สร้าง หมดงบแล้วหยุดพร้อมเหตุผล
+/// ค่าที่อ่านได้ยาวรวมกันได้กี่เท่าของข้อความ frontmatter
+/// พอให้ใช้ alias ซ้ำข้อความยาวได้ไม่กี่ครั้ง แต่กัน alias ข้อความยาวซ้ำเป็นพันครั้ง
+const YAML_MAX_GROWTH: usize = 4;
+
+/// ตัวอ่านค่า YAML ที่หักงบตามขนาดของค่าที่สร้าง (ข้อความหักตามความยาว ค่าอื่นหักหนึ่งหน่วย)
+/// หมดงบแล้วหยุดพร้อมเหตุผล
 #[derive(Clone, Copy)]
 struct Budgeted<'a>(&'a std::cell::Cell<usize>);
 
 impl Budgeted<'_> {
     fn spend<E: serde::de::Error>(self) -> std::result::Result<(), E> {
+        self.spend_units(1)
+    }
+
+    fn spend_units<E: serde::de::Error>(self, units: usize) -> std::result::Result<(), E> {
+        let units = units.max(1);
         let left = self.0.get();
-        if left == 0 {
+        if left < units {
+            self.0.set(0);
             return Err(E::custom(
                 "frontmatter ขยายเกินขนาดที่ยอม (alias ซ้อนกันมากเกินไป)",
             ));
         }
-        self.0.set(left - 1);
+        self.0.set(left - units);
         Ok(())
     }
 }
@@ -394,12 +409,12 @@ impl<'de> serde::de::Visitor<'de> for Budgeted<'_> {
     }
 
     fn visit_str<E: serde::de::Error>(self, value: &str) -> std::result::Result<Value, E> {
-        self.spend()?;
+        self.spend_units(value.len())?;
         Ok(Value::String(value.to_owned()))
     }
 
     fn visit_string<E: serde::de::Error>(self, value: String) -> std::result::Result<Value, E> {
-        self.spend()?;
+        self.spend_units(value.len())?;
         Ok(Value::String(value))
     }
 
