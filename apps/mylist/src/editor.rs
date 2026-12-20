@@ -529,13 +529,13 @@ struct LoadedView {
     view_index: usize,
 }
 
-/// โหลดวิวทั้งก้อนด้วยฟังก์ชันที่ไม่แตะสถานะหน้าจอ จึงรันบน thread เบื้องหลังได้
 /// ความกว้างพื้นที่การ์ดที่ส่งให้การโหลดวิวครั้งถัดไป: ค่าที่หน้าจอวัดได้ในวิว `view` ที่โหลดอยู่
 /// หรือ `last` ที่จำไว้เมื่อยังไม่มีวิว
 fn carried_cards_width(view: Option<&ViewModel>, last: f32) -> f32 {
     view.map_or(last, |view| view.cards_width.get())
 }
 
+/// โหลดวิวทั้งก้อนด้วยฟังก์ชันที่ไม่แตะสถานะหน้าจอ จึงรันบน thread เบื้องหลังได้
 fn load_view_data(request: ViewRequest) -> LoadedView {
     let mut view_names = Vec::new();
     let mut view_index = request.view_index;
