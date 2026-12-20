@@ -149,7 +149,9 @@ struct FileVersion {
 pub struct AssetIndex {
     root: PathBuf,
     names: OnceLock<HashMap<OsString, PathBuf>>,
+    /// ผลหารูปตาม href ของแต่ละวิธีหา ([`Lookup`]) แยกกัน: `a.png` หาทั้ง vault ได้ แต่ `/a.png` ไม่ได้
     resolved: Mutex<HashMap<String, Result<VaultImage, AssetError>>>,
+    resolved_from_root: Mutex<HashMap<String, Result<VaultImage, AssetError>>>,
     /// รูปของโน้ตที่การ์ดลิงก์ไป ตาม (path ของโน้ตที่หาเจอ, ชื่อ property cover)
     linked: Mutex<HashMap<(PathBuf, String), Option<crate::card::CardImage>>>,
     /// cover กับลิงก์ที่อ่านจากโน้ต ตาม (path จริงของโน้ต, ชื่อ property cover):
@@ -181,6 +183,7 @@ impl AssetIndex {
             root: root.into(),
             names: OnceLock::new(),
             resolved: Mutex::new(HashMap::new()),
+            resolved_from_root: Mutex::new(HashMap::new()),
             linked: Mutex::new(HashMap::new()),
             note_links: Mutex::new(HashMap::new()),
             checked: Mutex::new(HashMap::new()),
@@ -209,6 +212,39 @@ impl AssetIndex {
         self.resolve_image_from(href, Lookup::Anywhere)
     }
 
+    /// หารูปของค่า `value` ในช่อง ซึ่งแสดงเป็นรูป `source` (จาก [`crate::DisplayValue::Image`])
+    ///
+    /// ค่าที่เขียนลิงก์ขึ้นต้นด้วย `/` (`[[/cover.png]]`) หาที่ path นั้นจากราก vault อย่างเดียว
+    /// เหมือนรูปหน้าการ์ด ส่วนค่าอื่นหาแบบ [`AssetIndex::resolve_image`]
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - ค่าเดิมในช่องตามที่เขียน (ใช้ดูว่าเขียนจากราก vault หรือไม่)
+    /// * `source` - path ของรูปที่ค่านั้นแสดง (ตัด `/` ข้างหน้าแล้ว)
+    ///
+    /// # Returns
+    ///
+    /// [`VaultImage`] ของไฟล์ หรือ [`AssetError`] ที่บอกว่าทำไมใช้ไม่ได้
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use base_view::asset::{AssetError, AssetIndex};
+    /// let dir = tempfile::tempdir().unwrap();
+    /// std::fs::create_dir(dir.path().join("sub")).unwrap();
+    /// image::RgbaImage::new(2, 2).save(dir.path().join("sub/a.png")).unwrap();
+    /// let index = AssetIndex::new(dir.path());
+    /// assert!(index.resolve_shown_image("[[a.png]]", "a.png").is_ok());
+    /// assert_eq!(index.resolve_shown_image("[[/a.png]]", "a.png"), Err(AssetError::NotFound));
+    /// ```
+    pub fn resolve_shown_image(&self, value: &str, source: &str) -> Result<VaultImage, AssetError> {
+        if crate::property_display::is_vault_rooted(value) {
+            self.resolve_rooted_image(source.strip_prefix('/').unwrap_or(source))
+        } else {
+            self.resolve_image(source)
+        }
+    }
+
     /// หารูปที่ path `href` จากราก vault อย่างเดียว (ลิงก์ที่เขียนขึ้นต้นด้วย `/`)
     /// ชื่อเปล่าไม่ถอยไปหาไฟล์ชื่อเดียวกันในโฟลเดอร์อื่นแบบ [`AssetIndex::resolve_image`]
     pub(crate) fn resolve_rooted_image(&self, href: &str) -> Result<VaultImage, AssetError> {
@@ -216,12 +252,7 @@ impl AssetIndex {
     }
 
     fn resolve_image_from(&self, href: &str, lookup: Lookup) -> Result<VaultImage, AssetError> {
-        // ผลของ `/a.png` กับ `a.png` ต่างกันได้ จึงเก็บแยก key
-        let key = match lookup {
-            Lookup::Anywhere => href.to_owned(),
-            Lookup::FromRoot => format!("/{href}"),
-        };
-        if let Some(found) = self.cache().get(&key) {
+        if let Some(found) = self.cache(lookup).get(href) {
             return found.clone();
         }
         let result = self.locate(href, lookup).and_then(|path| {
@@ -232,7 +263,7 @@ impl AssetIndex {
                 version,
             })
         });
-        self.cache().insert(key, result.clone());
+        self.cache(lookup).insert(href.to_owned(), result.clone());
         result
     }
 
@@ -284,7 +315,7 @@ impl AssetIndex {
                     crate::display_property_value(column, value, crate::DisplayContext::preview());
                 if let crate::DisplayValue::Image { source } = shown {
                     // ผลถูกเก็บใน cache ทั้งที่สำเร็จและไม่สำเร็จ ช่องนั้นแสดงตามผลตอนวาด
-                    let _ = self.resolve_image(&source);
+                    let _ = self.resolve_shown_image(value, &source);
                 }
             }
         }
@@ -312,9 +343,16 @@ impl AssetIndex {
         result
     }
 
-    fn cache(&self) -> std::sync::MutexGuard<'_, HashMap<String, Result<VaultImage, AssetError>>> {
+    fn cache(
+        &self,
+        lookup: Lookup,
+    ) -> std::sync::MutexGuard<'_, HashMap<String, Result<VaultImage, AssetError>>> {
+        let cache = match lookup {
+            Lookup::Anywhere => &self.resolved,
+            Lookup::FromRoot => &self.resolved_from_root,
+        };
         // cache เสียหายได้แค่เมื่อ thread อื่น panic ระหว่างเขียน; ใช้ค่าที่มีต่อได้
-        self.resolved
+        cache
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }

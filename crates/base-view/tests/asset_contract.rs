@@ -718,3 +718,39 @@ fn svg_with_slow_filters_is_rejected() {
     );
     assert!(resolve(&vault.root(), "shadow.svg").is_ok());
 }
+
+// ช่องในตารางที่เขียน `[[/cover.png]]` แต่ที่ราก vault ไม่มีไฟล์นี้ (มีแค่ attachments/cover.png):
+// ใช้ไม่ได้ เหมือนที่การ์ดแสดง เพราะลิงก์ที่ขึ้นต้นด้วย `/` หาจากราก vault อย่างเดียว
+// ส่วน `[[cover.png]]` ชื่อเปล่ายังหาเจอทั้ง vault
+#[test]
+fn rooted_cell_value_resolves_from_the_root_only() {
+    let vault = Fixture::new();
+    let index = AssetIndex::new(vault.root());
+    assert_eq!(
+        index.resolve_shown_image("[[/cover.png]]", "cover.png"),
+        Err(AssetError::NotFound)
+    );
+    assert!(index
+        .resolve_shown_image("[[cover.png]]", "cover.png")
+        .is_ok());
+}
+
+// ผลที่จำไว้ของการหาจากราก vault (`[[/top.png]]` ที่มีไฟล์จริง) ไม่ปนกับ `resolve_image("/top.png")`
+// ซึ่งเป็น path เต็มของเครื่องและต้องถูกปฏิเสธว่าอยู่นอก vault ไม่ว่าจะหาอันไหนก่อน
+#[test]
+fn rooted_and_absolute_lookups_do_not_share_cached_results() {
+    let vault = Fixture::new();
+    vault.write("top.png", &png(2, 2));
+    let index = AssetIndex::new(vault.root());
+    assert!(index.resolve_shown_image("[[/top.png]]", "top.png").is_ok());
+    assert_eq!(
+        index.resolve_image("/top.png"),
+        Err(AssetError::OutsideVault)
+    );
+    let index = AssetIndex::new(vault.root());
+    assert_eq!(
+        index.resolve_image("/top.png"),
+        Err(AssetError::OutsideVault)
+    );
+    assert!(index.resolve_shown_image("[[/top.png]]", "top.png").is_ok());
+}
