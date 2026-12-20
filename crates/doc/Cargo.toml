@@ -11,12 +11,14 @@ serde_yaml = "0.9"
 chrono = { version = "0.4", features = ["serde"] }
 csv = "1.3"
 thiserror = "2"
-docx-rs = { version = "0.4", optional = true }
+# docx-rs 0.4 ยัง pin zip ^8.6.0 ซึ่งมีช่องโหว่ critical (GHSA-m665-v7pm-7grj,
+# GHSA-qj9v-x93c-xqv3, GHSA-hjqx-j4rw-g7xv, GHSA-9hj8-73fh-9963) และตัวแก้อยู่ที่ zip 9
+# → ตัด feature docx ออกก่อน คืนเมื่อ docx-rs อัปเป็น zip 9 (ดู #110 importer)
+# docx-rs = { version = "0.4", optional = true }
 lopdf = { version = "0.45", optional = true }
 
 [features]
 default = []
-docx = ["dep:docx-rs"]
 pdf = ["dep:lopdf"]
 
 [lib]

@@ -114,11 +114,37 @@ fn strip_indent(line: &str, level: usize) -> &str {
     })
 }
 
+/// ความลึกสูงสุดของ block ที่ซ้อนได้ — เกินกว่านี้ flatten เป็นย่อหน้าเดียว
+///
+/// ไฟล์ที่ผู้ใช้ให้มาอาจมี callout/details ซ้อนกันไม่จำกัด ทำให้ parser recurse
+/// จน stack เกิน (superagent P2) จึงต้องมีเพดานตายตัว
+const MAX_NEST_DEPTH: usize = 32;
+
 fn parse_blocks_at_indent(
     lines: &[&str],
     idx: &mut usize,
     target_indent: usize,
 ) -> Vec<UniversalBlock> {
+    if target_indent > MAX_NEST_DEPTH {
+        // เกินเพดาน: เก็บข้อความไว้ทั้งหมดในย่อหน้าเดียว ไม่ทิ้งเนื้อหาและไม่ recurse ต่อ
+        let text = lines
+            .iter()
+            .map(|line| line.trim_start_matches('\t').trim_end())
+            .collect::<Vec<_>>()
+            .join("\n");
+        *idx = lines.len();
+        return if text.trim().is_empty() {
+            Vec::new()
+        } else {
+            vec![UniversalBlock::Paragraph {
+                content: vec![InlineElement::TextRun {
+                    content: text,
+                    style: None,
+                }],
+                style: None,
+            }]
+        };
+    }
     let mut blocks = Vec::new();
 
     while *idx < lines.len() {

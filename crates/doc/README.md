@@ -19,7 +19,6 @@ crate นี้จึงไม่มี network stack อยู่ใน depende
 | `converter::obsidian_base` | Obsidian Base ⇄ IR |
 | `converter::lark_sheets` | Lark Sheet CSV ⇄ IR |
 | `converter::filter` | `FilterPipeline`, `MarkdownAlertFilter`, `ThaiSanitizationFilter` |
-| `converter::docx` *(feature `docx`)* | DOCX ⇄ IR via `docx-rs` |
 | `converter::pdf` *(feature `pdf`)* | PDF → IR via `lopdf` |
 | `converter` | `Reader`/`Writer`, `FromPlatform`/`ToPlatform`, `ConverterRegistry`, errors |
 
@@ -58,8 +57,8 @@ let md = GithubMarkdownConverter::from_universal(&doc).unwrap();
 ## Verification
 
 ```bash
-cargo test -p editor                        # unit tests
-cargo test -p editor --features docx,pdf    # + integration
-cargo clippy -p editor --all-targets --features docx,pdf
-cargo tree -p editor -e normal              # ต้องไม่มี tokio/reqwest/hyper/async-trait
+cargo test -p doc                           # unit tests
+cargo test -p doc --features pdf    # + integration
+cargo clippy -p doc --all-targets --features pdf
+cargo tree -p doc -e normal                 # ต้องไม่มี tokio/reqwest/hyper/async-trait
 ```

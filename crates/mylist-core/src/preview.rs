@@ -118,7 +118,25 @@ pub fn from_document(document: &UniversalDocument) -> Vec<Line> {
     out
 }
 
+/// ความลึกสูงสุดที่ preview จะ recurse — เกินกว่านี้ flatten เป็นข้อความบรรทัดเดียว
+///
+/// IR อาจมาจาก import (docx/pdf) ที่มี block ซ้อนลึกไม่จำกัด จึงต้องมีเพดาน
+/// เพื่อไม่ให้ stack overflow ตอนวาด
+const MAX_PREVIEW_DEPTH: usize = 32;
+
 fn push_blocks(blocks: &[UniversalBlock], depth: usize, out: &mut Vec<Line>) {
+    if depth > MAX_PREVIEW_DEPTH {
+        let text = blocks
+            .iter()
+            .map(plain_text_of)
+            .filter(|line| !line.trim().is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        if !text.trim().is_empty() {
+            out.push(Line::Paragraph(vec![Span::plain(text)]));
+        }
+        return;
+    }
     for block in blocks {
         match block {
             UniversalBlock::Heading { level, content, .. } => out.push(Line::Heading {
@@ -304,6 +322,48 @@ fn clean_wrapped(spans: Vec<Span>) -> Vec<Span> {
         .collect()
 }
 
+/// ข้อความล้วนของ block หนึ่ง (ใช้ตอน flatten ชั้นที่ลึกเกินเพดาน)
+fn plain_text_of(block: &UniversalBlock) -> String {
+    match block {
+        UniversalBlock::Heading { content, .. } | UniversalBlock::Paragraph { content, .. } => {
+            join_spans(&spans(content))
+        }
+        UniversalBlock::CodeBlock { content, .. } => content.clone(),
+        UniversalBlock::Quote { content, .. }
+        | UniversalBlock::Callout { content, .. }
+        | UniversalBlock::Toggle { content, .. } => content
+            .iter()
+            .map(plain_text_of)
+            .collect::<Vec<_>>()
+            .join("\n"),
+        UniversalBlock::BulletList { items, .. } | UniversalBlock::OrderedList { items, .. } => {
+            items
+                .iter()
+                .map(|item| {
+                    item.content
+                        .iter()
+                        .map(plain_text_of)
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+        UniversalBlock::TaskList { items, .. } => items
+            .iter()
+            .map(|item| {
+                item.content
+                    .iter()
+                    .map(plain_text_of)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
+}
+
 fn cells(cells: &[doc::ir::table::TableCell]) -> Vec<String> {
     cells
         .iter()
@@ -449,5 +509,24 @@ mod tests {
         };
         assert_eq!(language.as_deref(), Some("rust"));
         assert!(text.contains("let a = 1;"));
+    }
+
+    #[test]
+    fn deeply_nested_blocks_do_not_recurse_forever() {
+        // 40 ชั้น: เกินเพดาน 32 → ต้องได้ข้อความคืนมา ไม่ใช่ stack overflow
+        let mut source = String::new();
+        for level in 0..40 {
+            source.push_str(&"\t".repeat(level));
+            source.push_str("<callout>\n");
+        }
+        source.push_str(&"\t".repeat(40));
+        source.push_str("<p>ลึกมาก</p>\n");
+        let parsed = lines(&source).expect("parse ไฟล์ซ้อนลึกได้");
+        let text = parsed
+            .iter()
+            .map(|line| line.text())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(text.contains("ลึกมาก"), "เนื้อหาต้องไม่หาย: {text}");
     }
 }

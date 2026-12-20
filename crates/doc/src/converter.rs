@@ -126,13 +126,9 @@ pub mod lark_sheets;
 pub mod notion_markdown;
 pub mod obsidian_base;
 
-#[cfg(feature = "docx")]
-pub mod docx;
 #[cfg(feature = "pdf")]
 pub mod pdf;
 
-#[cfg(feature = "docx")]
-pub use docx::DocxAdapter;
 pub use filter::{Filter, FilterPipeline, MarkdownAlertFilter, ThaiSanitizationFilter};
 pub use notion_markdown::NotionMarkdownConverter;
 pub use obsidian_base::ObsidianBaseAdapter;
