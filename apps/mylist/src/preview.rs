@@ -1,8 +1,8 @@
 //! รูปในช่องตาราง: ถอดรหัสแล้วย่อเหลือขนาดที่แสดง ผ่าน cache asset ของ GPUI
 //!
 //! `img(path)` ของ GPUI ถอดรหัสและถือรูปเต็มขนาดไว้ใน cache (ได้ถึง 4096x4096 ≈ 64 MB ต่อรูป)
-//! และอ่านไฟล์เองโดยไม่ผ่านการกัน vault; ที่นี่ถอดผ่าน [`VaultImage::decode_preview`] ทุกชนิด
-//! (SVG ด้วย) แล้วเก็บแค่รูปย่อ GPUI โหลดครั้งเดียวต่อ (ไฟล์และรุ่นของไฟล์, ความสูง)
+//! และอ่านไฟล์เองโดยไม่ผ่านการกัน vault; ที่นี่ถอดผ่าน [`base_gpui_thumbnail::decode_preview`]
+//! ทุกชนิด (SVG ด้วย) แล้วเก็บแค่รูปย่อ GPUI โหลดครั้งเดียวต่อ (ไฟล์และรุ่นของไฟล์, ความสูง)
 //! ไฟล์ที่ถูกเขียนทับได้รุ่นใหม่เมื่อโหลดตารางใหม่ จึงไม่แสดงรูปเก่าค้างใน cache
 //! ความสูงมีแค่สองค่าในแอป (แถวตารางและรูปการ์ด) คูณ scale ของแต่ละจอที่หน้าต่างเคยอยู่
 //! จำนวนรูปย่อต่อไฟล์จึงมีจำกัด ย้ายจอกลับไปมาใช้รูปเดิมใน cache ไม่โหลดเพิ่ม
@@ -31,9 +31,10 @@ impl Asset for PreviewLoader {
         // future ต้องไม่ยืม App (โหลดเบื้องหลัง) จึงแยก source ออกมาก่อนเข้า async
         let (image, height) = source;
         async move {
-            let mut pixels = image
-                .decode_preview(MAX_SHOWN_WIDTH, height)
-                .map_err(|error| ImageCacheError::Asset(SharedString::from(error.to_string())))?;
+            let mut pixels = base_gpui_thumbnail::decode_preview(&image, MAX_SHOWN_WIDTH, height)
+                .map_err(|error| {
+                ImageCacheError::Asset(SharedString::from(error.to_string()))
+            })?;
             // RenderImage ของ GPUI วาด pixel แบบ BGRA (ตัวโหลดรูปของ GPUI เองก็สลับแบบนี้)
             base_view::asset::swap_red_blue(&mut pixels);
             Ok(Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))
