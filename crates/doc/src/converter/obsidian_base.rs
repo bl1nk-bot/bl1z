@@ -15,11 +15,19 @@ pub struct ObsidianBaseAdapter;
 impl ObsidianBaseAdapter {
     /// Parse GFM / Obsidian markdown table into UniversalDocument Table block
     pub fn parse_markdown_table(input: &str) -> Result<UniversalDocument, ConverterError> {
-        let lines: Vec<&str> = input
-            .lines()
-            .map(|l| l.trim())
-            .filter(|l| !l.is_empty() && l.starts_with('|') && l.ends_with('|'))
-            .collect();
+        // เก็บเฉพาะตารางแรก: เจอบรรทัดที่ไม่ใช่แถวตาราง (บรรทัดว่าง/ข้อความ) = จบตาราง
+        // (เดิมกรองทั้งไฟล์ ทำให้ตารางที่สองถูกต่อเข้ากับตารางแรก และแถบคั่นกลายเป็นข้อมูล)
+        let mut lines: Vec<&str> = Vec::new();
+        for line in input.lines().map(str::trim) {
+            let is_row = line.starts_with('|') && line.ends_with('|');
+            if !is_row {
+                if lines.is_empty() {
+                    continue;
+                }
+                break;
+            }
+            lines.push(line);
+        }
 
         if lines.len() < 2 {
             return Err(ConverterError::InvalidData(
@@ -243,6 +251,35 @@ impl ToPlatform for ObsidianBaseAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ir::inline::InlineElement;
+
+    #[test]
+    fn second_table_after_blank_line_is_not_merged_into_the_first() {
+        let input = "| a | b |\n| --- | --- |\n| 1 | 2 |\n\n| c | d |\n| --- | --- |\n| 3 | 4 |\n";
+        let document = ObsidianBaseAdapter::parse_markdown_table(input).expect("parse");
+        let UniversalBlock::Table { rows, .. } = &document.blocks[0] else {
+            panic!("ต้องเป็นตาราง: {document:?}");
+        };
+        // แถวหัวตารางถูกเก็บเป็นแถวแรกของ rows (ตามดีไซน์เดิม) — ตารางที่สองต้องไม่โผล่
+        assert_eq!(rows.len(), 2, "หัวตาราง + ข้อมูล 1 แถวเท่านั้น: {rows:?}");
+        let cells_text: Vec<String> = rows
+            .iter()
+            .flat_map(|row| row.cells.iter())
+            .map(|cell| {
+                cell.content
+                    .iter()
+                    .map(|inline| match inline {
+                        InlineElement::TextRun { content, .. } => content.clone(),
+                        _ => String::new(),
+                    })
+                    .collect::<String>()
+            })
+            .collect();
+        assert!(
+            !cells_text.iter().any(|text| text == "c" || text == "3"),
+            "แถวของตารางที่สองต้องไม่ถูกต่อเข้ามา: {cells_text:?}"
+        );
+    }
 
     #[test]
     fn test_obsidian_table_roundtrip() {

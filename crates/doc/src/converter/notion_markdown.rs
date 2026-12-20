@@ -1,10 +1,12 @@
 //! Notion-flavored Markdown (NFM) Converter
 //!
 //! Converts between Notion-flavored Markdown syntax and Universal IR.
-//! Supports block colors `{color="..."}`, toggle attributes `{toggle="true"}`,
-//! tabs for indentation, `<empty-block/>`, `<callout>`, `<details>`,
-//! `<columns>`, `<tabs>`, `<synced_block>`, Mentions, XML table syntax,
-//! and inline styles.
+//!
+//! ที่รองรับจริง: block colors `{color="..."}`, toggle attributes `{toggle="true"}`,
+//! tabs for indentation, `<empty-block/>`, `<callout>`, `<details>`, `<columns>`,
+//! Mentions, ตาราง GFM (`| a | b |`) และตาราง XML (`<table>`), inline styles
+//!
+//! ที่ **ไม่** รองรับ (จะถูกมองเป็นข้อความธรรมดา): `<tabs>`, `<synced_block>`
 
 use crate::converter::{ConverterError, FromPlatform, ToPlatform};
 use crate::ir::blocks::{ListItem, MentionType, TableRow, TaskItem, UniversalBlock};

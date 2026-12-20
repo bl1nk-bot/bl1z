@@ -188,13 +188,29 @@ fn parse_property(name: &str, v: &YamlValue) -> Result<PropertyValue, Frontmatte
                 .get(YamlValue::String("value".into()))
                 .ok_or_else(|| FrontmatterError::MissingField(name.into(), "value".into()))?;
             let n = match val {
-                YamlValue::Number(n) => n.as_f64().ok_or_else(|| {
-                    FrontmatterError::WrongFieldType(
-                        name.into(),
-                        "value".into(),
-                        format!("{:?}", n),
-                    )
-                })?,
+                YamlValue::Number(n) => {
+                    // IR เก็บตัวเลขเป็น f64: จำนวนเต็มที่ใหญ่เกิน 2^53 จะเพี้ยนถ้าแปลงเงียบ ๆ
+                    // จึง error บอกผู้ใช้แทนการปัดค่าทิ้ง
+                    if let Some(integer) = n.as_i64() {
+                        let as_float = integer as f64;
+                        if as_float as i64 != integer {
+                            return Err(FrontmatterError::WrongFieldType(
+                                name.into(),
+                                "value".into(),
+                                format!("{integer} เกินช่วงที่เก็บได้แบบไม่สูญเสีย (ต้องอยู่ในช่วง ±2^53)"),
+                            ));
+                        }
+                        as_float
+                    } else {
+                        n.as_f64().ok_or_else(|| {
+                            FrontmatterError::WrongFieldType(
+                                name.into(),
+                                "value".into(),
+                                format!("{:?}", n),
+                            )
+                        })?
+                    }
+                }
                 YamlValue::String(s) => s.parse::<f64>().map_err(|_| {
                     FrontmatterError::WrongFieldType(name.into(), "value".into(), s.clone())
                 })?,
@@ -565,6 +581,26 @@ fn inline_to_plain(inlines: &[InlineElement]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn integer_beyond_f64_exact_range_is_an_error_not_a_silent_rounding() {
+        let yaml = "big:\n  type: number\n  value: 9007199254740993\n";
+        let error = parse_frontmatter_to_properties(yaml).expect_err("ต้อง error");
+        assert!(
+            format!("{error}").contains("2^53"),
+            "error ต้องบอกเหตุผล: {error}"
+        );
+    }
+
+    #[test]
+    fn small_integer_is_still_accepted() {
+        let yaml = "n:\n  type: number\n  value: 42\n";
+        let properties = parse_frontmatter_to_properties(yaml).expect("parse");
+        assert!(matches!(
+            properties.get("n"),
+            Some(PropertyValue::Number { number: Some(value) }) if (*value - 42.0).abs() < f64::EPSILON
+        ));
+    }
 
     #[test]
     fn smoke_parse_and_serialize() {
