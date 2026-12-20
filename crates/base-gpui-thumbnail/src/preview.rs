@@ -1,0 +1,107 @@
+//! รูปในช่องตาราง/การ์ดสำหรับฝั่ง GUI: รูป raster ที่ base-view ถอดแล้ว และ SVG ที่วาดที่นี่
+//!
+//! base-view (core crate) หาไฟล์ ตรวจ และอ่านรูปจากไฟล์ใต้ vault แต่ไม่วาด
+//! การวาด SVG เป็น pixel อยู่ที่ crate ฝั่ง render นี้ ใช้ร่วมกันทั้งภาพย่อและแอป
+
+use base_view::asset::{AssetError, Preview, VaultImage};
+use image::RgbaImage;
+use std::sync::{Arc, LazyLock};
+
+/// รูปของ `image` ที่พอดีกรอบ `max_width` x `max_height` (pixel จริงของจอ)
+///
+/// รูป raster ได้จาก [`VaultImage::decode_preview`] ตรง ๆ ส่วน SVG วาดให้พอดีกรอบตามสัดส่วนเดิม
+/// (ขยายได้เพราะเป็นภาพเวกเตอร์) โดยไม่อ่าน href ที่เป็น path/URL
+///
+/// # Arguments
+///
+/// * `image` - รูปที่หาเจอใน vault
+/// * `max_width` - ความกว้างสูงสุด
+/// * `max_height` - ความสูงสูงสุด
+///
+/// # Returns
+///
+/// รูป RGBA หรือ [`AssetError`] ที่บอกว่าทำไมแสดงไม่ได้
+///
+/// # Examples
+///
+/// ```
+/// let dir = tempfile::tempdir().unwrap();
+/// std::fs::write(
+///     dir.path().join("dot.svg"),
+///     r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="2"/>"#,
+/// )
+/// .unwrap();
+/// let found = base_view::asset::AssetIndex::new(dir.path()).resolve_image("dot.svg").unwrap();
+/// let drawn = base_gpui_thumbnail::decode_preview(&found, 100, 10).unwrap();
+/// assert_eq!(drawn.dimensions(), (20, 10));
+/// ```
+pub fn decode_preview(
+    image: &VaultImage,
+    max_width: u32,
+    max_height: u32,
+) -> Result<RgbaImage, AssetError> {
+    match image.decode_preview(max_width, max_height)? {
+        Preview::Raster(pixels) => Ok(pixels),
+        Preview::Svg(text) => render_svg(&text, max_width.max(1), max_height.max(1)),
+    }
+}
+
+/// ฟอนต์ของระบบสำหรับข้อความใน SVG โหลดครั้งเดียวต่อโปรเซส (โหลดเมื่อวาด SVG ครั้งแรก)
+static SYSTEM_FONTS: LazyLock<Arc<resvg::usvg::fontdb::Database>> = LazyLock::new(|| {
+    let mut fonts = resvg::usvg::fontdb::Database::new();
+    fonts.load_system_fonts();
+    Arc::new(fonts)
+});
+
+/// วาด SVG ให้พอดีกรอบตามสัดส่วนเดิม (ขยายได้เพราะเป็นภาพเวกเตอร์)
+///
+/// href ที่เป็น path/URL ไม่ถูกอ่านเลย ส่วนรูปฝังแบบ `data:` ต้องไม่เกิน [`MAX_IMAGE_PIXELS`]
+fn render_svg(text: &[u8], box_width: u32, box_height: u32) -> Result<RgbaImage, AssetError> {
+    use resvg::usvg;
+    let options = usvg::Options {
+        fontdb: SYSTEM_FONTS.clone(),
+        image_href_resolver: usvg::ImageHrefResolver {
+            resolve_data: Box::new(|mime, data, options| {
+                let bounded = mime == "image/svg+xml"
+                    || imagesize::blob_size(&data).is_ok_and(|size| {
+                        base_view::asset::check_pixels(size.width as u64, size.height as u64)
+                            .is_ok()
+                    });
+                bounded
+                    .then(|| {
+                        (usvg::ImageHrefResolver::default_data_resolver())(mime, data, options)
+                    })
+                    .flatten()
+            }),
+            resolve_string: Box::new(|_, _| None),
+        },
+        ..usvg::Options::default()
+    };
+    let tree = usvg::Tree::from_data(text, &options)
+        .map_err(|error| AssetError::Unreadable(error.to_string()))?;
+    let size = tree.size();
+    let scale = (box_width as f32 / size.width()).min(box_height as f32 / size.height());
+    let width = (size.width() * scale).round().clamp(1.0, box_width as f32) as u32;
+    let height = (size.height() * scale)
+        .round()
+        .clamp(1.0, box_height as f32) as u32;
+    base_view::asset::check_pixels(u64::from(width), u64::from(height))?;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)
+        .ok_or_else(|| AssetError::Unreadable("SVG ขนาดไม่ถูกต้อง".into()))?;
+    let transform = resvg::tiny_skia::Transform::from_scale(
+        width as f32 / size.width(),
+        height as f32 / size.height(),
+    );
+    resvg::render(&tree, transform, &mut pixmap.as_mut());
+    // tiny-skia เก็บสีแบบ premultiplied แต่ RgbaImage เป็นสีตรง
+    let pixels = pixmap
+        .pixels()
+        .iter()
+        .flat_map(|pixel| {
+            let color = pixel.demultiply();
+            [color.red(), color.green(), color.blue(), color.alpha()]
+        })
+        .collect();
+    RgbaImage::from_raw(width, height, pixels)
+        .ok_or_else(|| AssetError::Unreadable("SVG ขนาดไม่ถูกต้อง".into()))
+}

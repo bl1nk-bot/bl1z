@@ -6,14 +6,14 @@
 //!
 //! ทุกครั้งที่อ่านไฟล์ (ตอนหาและตอนถอดรหัส) เปิดไฟล์ก่อนแล้วตรวจว่าไฟล์ที่เปิดอยู่จริงคือไฟล์ใต้ vault
 //! จึงสลับไฟล์ระหว่างตรวจกับอ่านไม่ได้ ชนิดรูปดูจากเนื้อไฟล์ไม่ใช่นามสกุล
-//! และ SVG ถูกวาดที่นี่ในกรอบที่แสดงโดยไม่ให้อ่านไฟล์อื่นจากดิสก์
+//! SVG ถูกตรวจและอ่านที่นี่ แต่วาดเป็น pixel ฝั่ง GUI (core crate ไม่มี renderer)
 
 use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Seek};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 
 /// เพดานจำนวน pixel ของรูปที่ยอมให้ถอดรหัส (4096x4096 ≈ 64 MB เมื่อเป็น RGBA)
@@ -45,11 +45,26 @@ pub struct VaultImage {
     version: FileVersion,
 }
 
+/// รูปที่อ่านแล้วพร้อมแสดง
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Preview {
+    /// รูป raster ที่ถอดและย่อพอดีกรอบแล้ว (RGBA)
+    Raster(image::RgbaImage),
+    /// ข้อความ SVG ที่ตรวจแล้ว: element แรกเป็น svg, ไม่อ้างไฟล์ภายนอก และยาวไม่เกินเพดาน
+    /// ผู้วาดต้องไม่อ่าน href ที่เป็น path/URL และต้องวาดในกรอบที่แสดง
+    Svg(Vec<u8>),
+}
+
 /// รุ่นของไฟล์จาก metadata ของไฟล์ที่เปิดอยู่
+///
+/// เวลาแก้ไข (mtime) ตั้งย้อนได้ (`cp -p`, `rsync -t`) บน unix จึงใส่ inode และเวลาเปลี่ยนสถานะ
+/// (ctime) ที่ระบบตั้งเองทุกครั้งที่เขียนและผู้ใช้ตั้งเองไม่ได้ เขียนทับด้วยขนาดเท่าเดิมก็ได้รุ่นใหม่
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct FileVersion {
     len: u64,
     modified: Option<SystemTime>,
+    /// (inode, ctime วินาที, ctime นาโนวินาที) บน unix
+    changed: Option<(u64, i64, i64)>,
 }
 
 /// ตัวหารูปของ vault หนึ่ง เก็บผลไว้ใช้ซ้ำ (สร้างครั้งเดียวต่อการโหลดตาราง/ภาพย่อ)
@@ -209,12 +224,12 @@ impl VaultImage {
         &self.path
     }
 
-    /// ถอดรหัสรูปแล้วย่อให้พอดีกรอบ `max_width` x `max_height` สำหรับแสดงในช่องตารางหรือการ์ด
+    /// อ่านรูปเพื่อแสดงในกรอบ `max_width` x `max_height` ของช่องตารางหรือการ์ด
     ///
     /// เปิดไฟล์ใหม่และตรวจว่าไฟล์ที่เปิดอยู่จริงยังอยู่ใต้ vault (ไฟล์อาจถูกสลับหลังหา)
     /// ชนิดรูปดูจากเนื้อไฟล์ รูป raster ตรวจขนาดเทียบ [`MAX_IMAGE_PIXELS`] ก่อนถอดรหัส
     /// แล้วถอดแค่เฟรมแรก (GIF เคลื่อนไหวเหลือภาพเดียว) ย่อตามสัดส่วนเดิมโดยไม่ขยายรูปที่เล็กกว่ากรอบ
-    /// SVG วาดให้พอดีกรอบตามสัดส่วนเดิม (ไม่วาดตามขนาดที่ไฟล์ประกาศ) และอ่านไฟล์อื่นไม่ได้
+    /// SVG คืนเป็นข้อความที่ตรวจแล้ว ให้ฝั่ง GUI วาดในกรอบเดียวกัน (core crate ไม่วาด)
     ///
     /// # Arguments
     ///
@@ -223,7 +238,7 @@ impl VaultImage {
     ///
     /// # Returns
     ///
-    /// รูปย่อแบบ RGBA, [`AssetError::OutsideVault`] เมื่อไฟล์ที่เปิดอยู่นอก vault,
+    /// [`Preview`] ของรูป, [`AssetError::OutsideVault`] เมื่อไฟล์ที่เปิดอยู่นอก vault,
     /// [`AssetError::TooLarge`] เมื่อรูปใหญ่เกินเพดาน หรือ [`AssetError::Unreadable`] เมื่อเปิดหรือถอดรหัสไม่ได้
     ///
     /// # Examples
@@ -232,20 +247,19 @@ impl VaultImage {
     /// let dir = tempfile::tempdir().unwrap();
     /// image::RgbaImage::new(40, 20).save(dir.path().join("a.png")).unwrap();
     /// let found = base_view::asset::AssetIndex::new(dir.path()).resolve_image("a.png").unwrap();
-    /// assert_eq!(found.decode_preview(100, 10).unwrap().dimensions(), (20, 10));
+    /// let base_view::asset::Preview::Raster(preview) = found.decode_preview(100, 10).unwrap() else {
+    ///     panic!("PNG ต้องได้รูป raster");
+    /// };
+    /// assert_eq!(preview.dimensions(), (20, 10));
     /// ```
-    pub fn decode_preview(
-        &self,
-        max_width: u32,
-        max_height: u32,
-    ) -> Result<image::RgbaImage, AssetError> {
+    pub fn decode_preview(&self, max_width: u32, max_height: u32) -> Result<Preview, AssetError> {
         let (box_width, box_height) = (max_width.max(1), max_height.max(1));
         let mut reader = BufReader::new(open_inside(&self.root, &self.path)?);
         match check_image(&mut reader)? {
-            ImageContent::Svg(text) => render_svg(&text, box_width, box_height),
+            ImageContent::Svg(text) => Ok(Preview::Svg(text)),
             ImageContent::Raster(format) => {
                 reader.rewind().map_err(|error| unreadable(&error))?;
-                decode_raster(reader, format, box_width, box_height)
+                decode_raster(reader, format, box_width, box_height).map(Preview::Raster)
             }
         }
     }
@@ -283,7 +297,20 @@ fn unreadable(error: &dyn std::fmt::Display) -> AssetError {
 /// เปิดก่อนแล้วเทียบ handle กับ path จริง: ถ้าไฟล์ถูกสลับระหว่างเปิดกับตรวจ handle จะไม่ตรงกัน
 /// ผู้เรียกอ่านจาก handle ที่คืนไปเท่านั้น จึงไม่มีช่องให้สลับไฟล์หลังตรวจ
 fn open_inside(root: &Path, path: &Path) -> Result<File, AssetError> {
-    let file = File::open(path).map_err(|_| AssetError::NotFound)?;
+    // ไม่ใช่ไฟล์ธรรมดา (FIFO, device, โฟลเดอร์) ไม่เปิดเลย: เปิด FIFO แบบปกติจะค้างรอคนเขียน
+    if !fs::metadata(path).is_ok_and(|metadata| metadata.is_file()) {
+        return Err(AssetError::NotFound);
+    }
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    // ถ้าไฟล์ถูกสลับเป็น FIFO หลังตรวจข้างบน การเปิดแบบ non-blocking ก็ยังไม่ค้าง
+    // (ไม่มีผลกับไฟล์ธรรมดา) และ handle ที่ได้ถูกตรวจว่าเป็นไฟล์ธรรมดาอีกครั้งข้างล่าง
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = options.open(path).map_err(|_| AssetError::NotFound)?;
     let root = fs::canonicalize(root).map_err(|_| AssetError::NotFound)?;
     let real = fs::canonicalize(path).map_err(|_| AssetError::NotFound)?;
     if !real.starts_with(&root) {
@@ -303,9 +330,17 @@ fn open_inside(root: &Path, path: &Path) -> Result<File, AssetError> {
 
 fn file_version(file: &File) -> Result<FileVersion, AssetError> {
     let metadata = file.metadata().map_err(|error| unreadable(&error))?;
+    #[cfg(unix)]
+    let changed = {
+        use std::os::unix::fs::MetadataExt;
+        Some((metadata.ino(), metadata.ctime(), metadata.ctime_nsec()))
+    };
+    #[cfg(not(unix))]
+    let changed = None;
     Ok(FileVersion {
         len: metadata.len(),
         modified: metadata.modified().ok(),
+        changed,
     })
 }
 
@@ -363,7 +398,7 @@ fn check_image(reader: &mut BufReader<File>) -> Result<ImageContent, AssetError>
     if text.len() as u64 > limit {
         return Err(AssetError::Unreadable("SVG ยาวเกินไป".into()));
     }
-    let is_svg = std::str::from_utf8(&text).is_ok_and(|text| text.contains("<svg"));
+    let is_svg = std::str::from_utf8(&text).is_ok_and(is_svg_document);
     if !is_svg {
         return Err(AssetError::Unreadable("ไม่ใช่รูปที่รองรับ".into()));
     }
@@ -373,11 +408,60 @@ fn check_image(reader: &mut BufReader<File>) -> Result<ImageContent, AssetError>
     Ok(ImageContent::Svg(text))
 }
 
-fn check_pixels(width: u64, height: u64) -> Result<(), AssetError> {
+/// ตรวจว่ารูปขนาด `width` x `height` ไม่เกิน [`MAX_IMAGE_PIXELS`]
+///
+/// # Arguments
+///
+/// * `width` - ความกว้างเป็น pixel
+/// * `height` - ความสูงเป็น pixel
+///
+/// # Returns
+///
+/// `Ok(())` หรือ [`AssetError::TooLarge`] เมื่อเกินเพดาน
+///
+/// # Examples
+///
+/// ```
+/// use base_view::asset::{check_pixels, AssetError};
+/// assert!(check_pixels(100, 100).is_ok());
+/// assert_eq!(check_pixels(5000, 5000), Err(AssetError::TooLarge { width: 5000, height: 5000 }));
+/// ```
+pub fn check_pixels(width: u64, height: u64) -> Result<(), AssetError> {
     if width.saturating_mul(height) > MAX_IMAGE_PIXELS {
         return Err(AssetError::TooLarge { width, height });
     }
     Ok(())
+}
+
+/// เอกสารที่ element แรกคือ `<svg` (ข้าม BOM, ช่องว่าง, XML declaration, comment และ DOCTYPE ได้)
+/// ข้อความธรรมดาที่แค่พูดถึงแท็ก svg จึงไม่นับเป็นรูป
+fn is_svg_document(text: &str) -> bool {
+    let mut rest = text.trim_start_matches('\u{feff}');
+    loop {
+        rest = rest.trim_start();
+        let skip_to = if rest.starts_with("<?") {
+            "?>"
+        } else if rest.starts_with("<!--") {
+            "-->"
+        } else if rest.starts_with("<!") {
+            ">"
+        } else {
+            break;
+        };
+        let Some(end) = rest.find(skip_to) else {
+            return false;
+        };
+        rest = &rest[end + skip_to.len()..];
+    }
+    let Some(tag) = rest.strip_prefix('<') else {
+        return false;
+    };
+    let name = tag
+        .split(|c: char| c.is_whitespace() || c == '>' || c == '/')
+        .next()
+        .unwrap_or_default();
+    // root อาจมี prefix ของ namespace เช่น `svg:svg`
+    name.rsplit(':').next() == Some("svg")
 }
 
 /// SVG ที่อ้างไฟล์อื่นแสดงไม่ครบ (ตัววาดไม่อ่านไฟล์อื่น) จึงบอกผู้ใช้แทนรูปที่ขาดไปเงียบ ๆ
@@ -459,66 +543,4 @@ fn decode_raster(
             image::imageops::FilterType::Triangle,
         )
         .into_rgba8())
-}
-
-/// ฟอนต์ของระบบสำหรับข้อความใน SVG โหลดครั้งเดียวต่อโปรเซส (โหลดเมื่อวาด SVG ครั้งแรก)
-static SYSTEM_FONTS: LazyLock<Arc<resvg::usvg::fontdb::Database>> = LazyLock::new(|| {
-    let mut fonts = resvg::usvg::fontdb::Database::new();
-    fonts.load_system_fonts();
-    Arc::new(fonts)
-});
-
-/// วาด SVG ให้พอดีกรอบตามสัดส่วนเดิม (ขยายได้เพราะเป็นภาพเวกเตอร์)
-///
-/// href ที่เป็น path/URL ไม่ถูกอ่านเลย ส่วนรูปฝังแบบ `data:` ต้องไม่เกิน [`MAX_IMAGE_PIXELS`]
-fn render_svg(
-    text: &[u8],
-    box_width: u32,
-    box_height: u32,
-) -> Result<image::RgbaImage, AssetError> {
-    use resvg::usvg;
-    let options = usvg::Options {
-        fontdb: SYSTEM_FONTS.clone(),
-        image_href_resolver: usvg::ImageHrefResolver {
-            resolve_data: Box::new(|mime, data, options| {
-                let bounded = mime == "image/svg+xml"
-                    || imagesize::blob_size(&data).is_ok_and(|size| {
-                        check_pixels(size.width as u64, size.height as u64).is_ok()
-                    });
-                bounded
-                    .then(|| {
-                        (usvg::ImageHrefResolver::default_data_resolver())(mime, data, options)
-                    })
-                    .flatten()
-            }),
-            resolve_string: Box::new(|_, _| None),
-        },
-        ..usvg::Options::default()
-    };
-    let tree = usvg::Tree::from_data(text, &options).map_err(|error| unreadable(&error))?;
-    let size = tree.size();
-    let scale = (box_width as f32 / size.width()).min(box_height as f32 / size.height());
-    let width = (size.width() * scale).round().clamp(1.0, box_width as f32) as u32;
-    let height = (size.height() * scale)
-        .round()
-        .clamp(1.0, box_height as f32) as u32;
-    check_pixels(u64::from(width), u64::from(height))?;
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)
-        .ok_or_else(|| AssetError::Unreadable("SVG ขนาดไม่ถูกต้อง".into()))?;
-    let transform = resvg::tiny_skia::Transform::from_scale(
-        width as f32 / size.width(),
-        height as f32 / size.height(),
-    );
-    resvg::render(&tree, transform, &mut pixmap.as_mut());
-    // tiny-skia เก็บสีแบบ premultiplied แต่ RgbaImage เป็นสีตรง
-    let pixels = pixmap
-        .pixels()
-        .iter()
-        .flat_map(|pixel| {
-            let color = pixel.demultiply();
-            [color.red(), color.green(), color.blue(), color.alpha()]
-        })
-        .collect();
-    image::RgbaImage::from_raw(width, height, pixels)
-        .ok_or_else(|| AssetError::Unreadable("SVG ขนาดไม่ถูกต้อง".into()))
 }

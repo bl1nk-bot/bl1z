@@ -153,10 +153,8 @@ impl CellImages {
             .borrow_mut()
             .entry((source.to_owned(), max_height))
             .or_insert_with(|| {
-                let mut pixels = self
-                    .assets
-                    .resolve_image(source)?
-                    .decode_preview(self.max_width, max_height)?;
+                let found = self.assets.resolve_image(source)?;
+                let mut pixels = crate::decode_preview(&found, self.max_width, max_height)?;
                 // RenderImage ของ GPUI วาด pixel แบบ BGRA
                 base_view::asset::swap_red_blue(&mut pixels);
                 Ok(Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))

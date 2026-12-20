@@ -12,15 +12,15 @@ jiff = "1.1"
 imagesize = "0.15"
 # ถอดรหัสรูปแล้วย่อเหลือขนาดที่แสดง (ไม่เก็บรูปเต็มขนาดไว้ในหน่วยความจำ)
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
-# วาด SVG เองในกรอบที่แสดง และไม่ให้ SVG อ่านไฟล์อื่นจากดิสก์ (ชุด feature เดียวกับที่ GPUI ใช้ จึงคอมไพล์ร่วมกันชุดเดียว)
-resvg = { version = "0.49", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
 # เทียบว่าไฟล์ที่เปิดอยู่คือไฟล์เดียวกับ path จริงใต้ vault (กันการสลับไฟล์ระหว่างตรวจกับอ่าน)
 same-file = "1"
+
+[target.'cfg(unix)'.dependencies]
+# เปิดไฟล์รูปแบบ O_NONBLOCK ไม่ให้ค้างถ้าไฟล์ถูกสลับเป็น FIFO
+libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_yaml = "0.9"
 thiserror = "2"
 
 [dev-dependencies]
-# เข้ารหัส SVG ซ้อนใน data: ของเทสต์
-base64 = "0.22"
 tempfile = "3"
