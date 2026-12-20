@@ -1,0 +1,95 @@
+version: 2.1
+
+# ⚠️ นโยบายค่า CI ของ repo นี้ (ดู docs/CI.md)
+#   CircleCI = งานที่ต้องใช้ "เครื่อง Windows จริง" เท่านั้น (นาทีฟรีของเขา + image Windows)
+#   Buildkite = gate หนักฝั่ง Linux (agent ของเราเอง = ไม่กินนาทีใคร)
+#   GitHub Actions = CodeQL / dependency-review / release API เท่านั้น
+#
+# ที่นี่จึงมีงานเดียว: build `mylist.exe` แล้วแนบเข้า Release เดียวกับฝั่ง Linux
+# ไม่รันซ้ำงานที่ Buildkite ทำ (fmt/check/clippy/test) — นั่นคือ "CI ซ้ำหน้าที่" ที่ต้องเลี่ยง
+#
+# ต้องตั้ง env ใน CircleCI project settings:
+#   GH_TOKEN = fine-grained PAT (contents: write) สำหรับแนบไฟล์เข้า Release
+
+orbs:
+  win: circleci/windows@5.0
+
+jobs:
+  windows-exe:
+    executor:
+      name: win/default
+      size: medium
+    steps:
+      - checkout
+
+      - run:
+          name: ติดตั้ง Rust (stable)
+          shell: bash.exe
+          command: |
+            curl -sSf -o rustup-init.exe https://win.rustup.rs/x86_64
+            ./rustup-init.exe -y --profile minimal --default-toolchain stable
+            # gh CLI ใช้แนบไฟล์เข้า Release (มีใน choco; ไม่ต้องพึ่ง action ของ GitHub)
+            choco install gh -y --no-progress >/dev/null 2>&1 || true
+
+      - restore_cache:
+          keys:
+            - cargo-win-{{ checksum "Cargo.lock" }}
+            - cargo-win-
+
+      - run:
+          name: Build mylist.exe
+          shell: bash.exe
+          command: |
+            export PATH="$USERPROFILE/.cargo/bin:$PATH"
+            cargo build --release --locked -p mylist --features desktop
+
+      - save_cache:
+          key: cargo-win-{{ checksum "Cargo.lock" }}
+          paths:
+            - ~/.cargo/registry
+            - ~/.cargo/git
+            - target
+
+      - run:
+          name: Zip + sha256
+          shell: bash.exe
+          command: |
+            set -euo pipefail
+            mkdir -p dist
+            cp target/release/mylist.exe dist/
+            cd dist
+            7z a mylist-windows-amd64.zip mylist.exe >/dev/null
+            sha256sum mylist-windows-amd64.zip > mylist-windows-amd64.zip.sha256
+
+      - store_artifacts:
+          path: dist
+          destination: windows
+
+      - run:
+          name: แนบเข้า GitHub Release (tag app-v* เท่านั้น)
+          shell: bash.exe
+          command: |
+            set -euo pipefail
+            export PATH="/c/Program Files/GitHub CLI:$PATH"
+            : "${GH_TOKEN:?ต้องตั้ง GH_TOKEN ใน CircleCI project settings}" 
+            if [ -z "${CIRCLE_TAG:-}" ]; then
+              echo "ไม่ใช่ tag — ข้ามการแนบรีลีส"
+              exit 0
+            fi
+            VERSION="${CIRCLE_TAG#app-v}"
+            TAG="$CIRCLE_TAG"
+            gh release view "$TAG" >/dev/null 2>&1 || \
+              gh release create "$TAG" --title "mylist $VERSION" --generate-notes
+            gh release upload "$TAG" \
+              "dist/mylist-windows-amd64.zip" \
+              "dist/mylist-windows-amd64.zip.sha256" --clobber
+
+workflows:
+  windows-exe:
+    jobs:
+      - windows-exe:
+          filters:
+            tags:
+              only: /^app-v.*/
+            branches:
+              ignore: /.*/

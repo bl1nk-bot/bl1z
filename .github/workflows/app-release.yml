@@ -7,8 +7,8 @@ name: App Release
 #   - หรือกด Run workflow เอง (กำหนด version)
 #
 # ได้อะไรใน Releases:
-#   mylist-<version>-linux-amd64.tar (+ .sha256)   → docker load แล้วรันได้ทันที
-#   mylist-<version>-windows-amd64.zip (+ .sha256) → แตกได้ mylist.exe
+#   mylist-<version>-linux-amd64.tar (+ .sha256)   → docker load แล้วรันได้ทันที (workflow นี้)
+#   mylist-<version>-windows-amd64.zip (+ .sha256) → แตกได้ mylist.exe (CircleCI เป็นคน build/แนบ)
 #
 # หมายเหตุความปลอดภัย: ค่า version ส่งผ่าน env (ไม่ฝังใน run:) และตรวจรูปแบบก่อนใช้
 # เพราะ workflow_dispatch input เป็นค่าที่ผู้สั่งกรอกเอง
@@ -23,6 +23,12 @@ on:
 
 permissions:
   contents: write
+
+# งาน Windows ย้ายไป CircleCI (.circleci/config.yml) — เครื่อง Windows ของเขาฟรี
+# และไม่ต้องจ่ายนาที GitHub แพง ๆ; ที่นี่เหลือเฉพาะ Linux image ซึ่งต้องมี docker
+concurrency:
+  group: app-release-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   VERSION_INPUT: ${{ inputs.version }}
@@ -94,52 +100,3 @@ jobs:
             gh release create "$TAG" --target "$GITHUB_SHA" --title "mylist $VERSION" --generate-notes
           gh release upload "$TAG" "dist/mylist-$VERSION-linux-amd64.tar" \
             "dist/mylist-$VERSION-linux-amd64.tar.sha256" --clobber
-
-  windows-exe:
-    name: Windows exe
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Resolve version (validate)
-        id: v
-        shell: bash
-        run: |
-          set -euo pipefail
-          raw="${VERSION_INPUT:-}"
-          if [ -z "$raw" ]; then raw="${REF_NAME#app-v}"; fi
-          if ! printf '%s' "$raw" | grep -Eq '^[0-9A-Za-z._-]{1,40}$'; then
-            echo "version ไม่ถูกรูปแบบ: $raw" >&2
-            exit 1
-          fi
-          printf 'version=%s\n' "$raw" >> "$GITHUB_OUTPUT"
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Build exe
-        run: cargo build --release --locked -p mylist --features desktop
-
-      - name: Zip + sha256
-        shell: bash
-        env:
-          VERSION: ${{ steps.v.outputs.version }}
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          cp target/release/mylist.exe dist/
-          (cd dist && 7z a "mylist-$VERSION-windows-amd64.zip" mylist.exe >/dev/null)
-          (cd dist && sha256sum "mylist-$VERSION-windows-amd64.zip" > "mylist-$VERSION-windows-amd64.zip.sha256")
-
-      - name: อัปโหลดขึ้น Release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ steps.v.outputs.version }}
-        run: |
-          set -euo pipefail
-          TAG="app-v$VERSION"
-          gh release view "$TAG" >/dev/null 2>&1 || \
-            gh release create "$TAG" --target "$GITHUB_SHA" --title "mylist $VERSION" --generate-notes
-          gh release upload "$TAG" "dist/mylist-$VERSION-windows-amd64.zip" \
-            "dist/mylist-$VERSION-windows-amd64.zip.sha256" --clobber

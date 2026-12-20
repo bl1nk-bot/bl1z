@@ -3,13 +3,9 @@ name: CodeQL
 # แทนที่ "default setup" ในหน้า Settings เพราะ default setup กรองไฟล์ไม่ได้
 # แก้แค่เอกสารจึงไม่ต้องสแกน (paths-ignore); สแกนประจำสัปดาห์ยังรันครบ
 # shortcut: ห้ามตั้ง Analyze เป็น required check ใน branch protection (PR แก้แต่เอกสารจะค้าง pending); ถ้าจะตั้ง ให้เลิกใช้ paths-ignore
+# ไม่สแกนซ้ำตอน push ไป main: โค้ดที่เข้า main ผ่าน PR ที่สแกนแล้ว (หรือ merge queue)
+# และมีรอบประจำสัปดาห์เป็นตาข่ายกันหลุด → ประหยัด 3 job-รันต่อการ merge 1 ครั้ง
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - 'LICENSE*'
   pull_request:
     paths-ignore:
       - '**.md'
@@ -20,6 +16,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   analyze:
