@@ -65,7 +65,8 @@ fn columns_follow_order_and_use_display_names() {
     let base = BaseFile::parse(SAMPLE).unwrap();
     let columns = base.columns(&base.views[0]);
     let names: Vec<&str> = columns.iter().map(|(p, _)| p.as_str()).collect();
-    assert_eq!(names, ["file.name", "file.ext", "note.age", "formula.ppu"]);
+    // `note.age` เป็นคอลัมน์ `age` ซึ่งเป็นชื่อช่องของแถว
+    assert_eq!(names, ["file.name", "file.ext", "age", "formula.ppu"]);
     // displayName ใช้กับ property ที่ประกาศไว้เท่านั้น
     assert_eq!(columns[0].1, "file.name");
 }

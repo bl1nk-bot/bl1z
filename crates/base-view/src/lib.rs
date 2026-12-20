@@ -4,11 +4,13 @@
 //! คีย์นอกสเปกจะถูก reject (ADR-0003) — ไม่มี dialect ของ repo เอง
 
 pub mod asset;
+pub mod card;
 pub mod dataset;
 pub mod expr;
 pub mod filter;
 pub mod formula;
 mod functions;
+pub mod layout;
 pub mod obsidian;
 pub mod project;
 pub mod property_display;
@@ -20,7 +22,7 @@ pub use project::{apply_limit, apply_sort, group_rows, group_table, RowGroup};
 pub use dataset::{Format, Row, Table, Vault};
 pub use filter::{matches, FilterError};
 pub use property_display::{
-    display_property_value, display_value, DisplayContext, DisplayMode, DisplayValue,
+    display_property_value, display_text, display_value, DisplayContext, DisplayMode, DisplayValue,
 };
 pub use property_type::{infer_property_type, PropertyType};
 

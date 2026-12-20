@@ -9,19 +9,21 @@ default = []
 # Enables the native GPUI window. OFF by default so default / workspace builds do
 # not require GPUI's system libraries (xkbcommon, xkbcommon-x11, x11, wayland,
 # GL). Build/run the GUI with `--features desktop`.
-desktop = ["dep:base-view", "dep:gpui", "dep:gpui-platform", "dep:rust-embed", "dep:serde", "dep:serde_json"]
+desktop = ["dep:base-view", "dep:base-gpui-thumbnail", "dep:gpui", "dep:gpui-platform", "dep:image", "dep:rust-embed", "dep:serde", "dep:serde_json"]
 
 [dependencies]
 # GPUI Kit 1.0 (re-export gpui + component + assets); มี LineDecoration/GutterMarker
 gpui = { package = "gpui-kit", version = "1.0.0", optional = true }
 gpui-platform = { package = "gpui_platform", version = "=0.3.0", features = ["x11", "wayland"], optional = true }
 base-view = { path = "../../crates/base-view", optional = true }
+# ถอด/วาดรูปในช่องตารางด้วยตัวเดียวกับภาพย่อ (SVG วาดที่ crate นี้ ไม่ใช่ใน core crate)
+base-gpui-thumbnail = { path = "../../crates/base-gpui-thumbnail", optional = true }
+# ใช้แค่ image::Frame ห่อรูปย่อจาก base_view::asset::decode_preview ส่งให้ GPUI
+image = { version = "0.25", default-features = false, optional = true }
 mylist-core = { path = "../../crates/mylist-core" }
 rust-embed = { version = "8", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
 
 [dev-dependencies]
-# เขียนไฟล์รูปทดสอบใน vault ชั่วคราว
-image = { version = "0.25", default-features = false, features = ["png"] }
 tempfile = "3"

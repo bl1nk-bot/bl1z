@@ -457,3 +457,56 @@ fn unlimited_budget_does_not_panic() {
     let out = summary::compute(&table(), &view, &BTreeMap::new(), &BTreeMap::new(), &budget);
     assert_eq!(out["price"], Ok("20".to_string()));
 }
+
+/// `.base` ที่เขียนชื่อแบบ Obsidian `note.price` ใช้ได้เหมือนเขียน `price` ทั้งคอลัมน์ (order),
+/// การเรียง (sort) และสรุป (summaries): ช่องของแถวใช้ชื่อ property ตรง ๆ ไม่มี `note.` นำหน้า
+/// คอลัมน์จึงได้ค่า เรียงจากน้อยไปมากได้ d c b a และผลรวมของ price คือ 20
+#[test]
+fn note_prefixed_names_work_like_plain_names() {
+    let base = base_view::BaseFile::parse(
+        "views:\n  - type: table\n    name: T\n    order:\n      - note.price\n    sort:\n      - property: note.price\n        direction: ASC\n    summaries:\n      note.price: Sum\n",
+    )
+    .unwrap();
+    let view = &base.views[0];
+    assert_eq!(
+        base.columns(view),
+        vec![("price".to_string(), "price".to_string())]
+    );
+
+    let mut sorted = table();
+    base_view::apply_sort(&mut sorted, &view.sort);
+    let paths: Vec<&str> = sorted.rows.iter().map(|row| row.path.as_str()).collect();
+    assert_eq!(paths, ["d.md", "c.md", "b.md", "a.md"]);
+
+    let result = summary::compute(
+        &table(),
+        &view.summaries,
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        &budget(),
+    );
+    assert_eq!(result.get("price").cloned(), Some(Ok("20".to_string())));
+}
+
+/// `price` กับ `note.price` คือคอลัมน์เดียวกัน: `.base` ที่ใส่ summary ให้ทั้งสองชื่อ
+/// ได้ error ของคอลัมน์นั้นที่บอกว่าซ้ำ ไม่ใช่เงียบแล้วเหลืออันใดอันหนึ่ง
+#[test]
+fn summaries_for_the_same_column_under_two_names_are_reported() {
+    let view = BTreeMap::from([
+        ("price".to_string(), "Sum".to_string()),
+        ("note.price".to_string(), "Average".to_string()),
+    ]);
+    let result = summary::compute(
+        &table(),
+        &view,
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        &budget(),
+    );
+    assert_eq!(
+        result.get("price").cloned(),
+        Some(Err(summary::SummaryError::Duplicate {
+            column: "price".to_string()
+        }))
+    );
+}

@@ -35,6 +35,8 @@ pub enum SummaryError {
     Formula { name: String, message: String },
     #[error("summary ทั้งตารางใช้เวลาเกิน {limit_ms}ms คอลัมน์นี้จึงไม่ได้คำนวณ")]
     Timeout { name: String, limit_ms: u64 },
+    #[error("คอลัมน์ `{column}` มี summary มากกว่าหนึ่งอัน (เขียนทั้งชื่อเปล่าและชื่อที่มี `note.`)")]
+    Duplicate { column: String },
 }
 
 /// คำนวณ summary ของแต่ละคอลัมน์ใน `view_summaries` (คอลัมน์ → ชื่อ summary)
@@ -76,11 +78,28 @@ pub fn compute(
     let mut out = BTreeMap::new();
     // สูตรที่นิยามเองแปลครั้งเดียวต่อชื่อ แม้หลายคอลัมน์จะใช้สูตรเดียวกัน
     let mut compiled: BTreeMap<&str, Result<bl1z::ast::SpannedExpr, String>> = BTreeMap::new();
-    for (column, name) in view_summaries {
+    // `note.price` แบบ Obsidian คือคอลัมน์ `price`: คอลัมน์ที่ถูกเขียนสองชื่อแจ้งว่าซ้ำ ไม่เลือกเอง
+    let mut written_names: BTreeMap<&str, usize> = BTreeMap::new();
+    for written in view_summaries.keys() {
+        *written_names
+            .entry(crate::project::note_property(written))
+            .or_default() += 1;
+    }
+    for (written, name) in view_summaries {
+        let column = crate::project::note_property(written);
+        if written_names.get(column).is_some_and(|count| *count > 1) {
+            out.insert(
+                column.to_owned(),
+                Err(SummaryError::Duplicate {
+                    column: column.to_owned(),
+                }),
+            );
+            continue;
+        }
         // งบหมดแล้ว = ไม่ไล่แถวต่อ ทั้ง built-in และที่นิยามเอง (.base ใส่ summary ได้ไม่จำกัด)
         if budget.exceeded() {
             out.insert(
-                column.clone(),
+                column.to_owned(),
                 Err(SummaryError::Timeout {
                     name: name.clone(),
                     limit_ms: budget.limit_ms(),
@@ -130,7 +149,7 @@ pub fn compute(
             }
             None => builtin(name, &values).ok_or_else(|| SummaryError::Unknown(name.clone())),
         };
-        out.insert(column.clone(), result);
+        out.insert(column.to_owned(), result);
     }
     out
 }

@@ -87,6 +87,40 @@ fn valid_file_loads_markers() {
         .is_set(MarkerKind::Bookmark, 2));
 }
 
+// ดาวของไฟล์ต้องอยู่รอดหลังบันทึกและเปิดใหม่ และรายการไฟล์ที่ติดดาวเรียงตาม path
+#[test]
+fn starred_files_persist_and_are_listed() {
+    let dir = unique_dir("star");
+    let path = dir.join("markers.json");
+    let mut file = MarkerFile::open(&path);
+    let mut starred = Markers::default();
+    starred.set_starred(true);
+    file.save_markers("b.md", starred.clone())
+        .expect("save b.md");
+    file.save_markers("a.md", starred).expect("save a.md");
+    file.save_markers("c.md", Markers::default())
+        .expect("save c.md");
+
+    let reopened = MarkerFile::open(&path);
+    assert!(reopened.store().get("a.md").expect("a.md").is_starred());
+    assert_eq!(reopened.store().starred_paths(), vec!["a.md", "b.md"]);
+}
+
+// markers.json รุ่นเก่าที่ไม่มีช่อง starred ต้องเปิดได้ (ไม่ติดดาว)
+#[test]
+fn old_files_without_starred_field_still_load() {
+    let dir = unique_dir("old");
+    let path = dir.join("markers.json");
+    fs::write(
+        &path,
+        r#"{"files":{"a.md":{"bookmarks":[1],"breakpoints":[]}}}"#,
+    )
+    .unwrap();
+    let file = MarkerFile::open(&path);
+    assert!(file.load_error().is_none());
+    assert!(!file.store().get("a.md").unwrap().is_starred());
+}
+
 // แก้ไฟล์ที่เสียแล้ว การบันทึกครั้งต่อไปต้องสำเร็จโดยไม่ต้องเปิดแอปใหม่
 // และ markers ในไฟล์ที่แก้แล้วต้องยังอยู่ร่วมกับ marker ที่เพิ่งตั้ง
 #[test]
@@ -148,6 +182,36 @@ fn fixed_file_merges_markers_of_the_same_file() {
     assert!(saved.is_set(MarkerKind::Bookmark, 3));
     assert!(saved.is_set(MarkerKind::Bookmark, 9));
     assert!(saved.is_set(MarkerKind::Breakpoint, 5));
+}
+
+// ดาวของไฟล์ก็รวมแบบเดียวกัน: ดาวที่บันทึกไว้ในไฟล์และดาวที่เพิ่งติดตอนไฟล์เสียต้องอยู่ทั้งคู่
+#[test]
+fn fixed_file_keeps_saved_and_new_stars() {
+    let dir = unique_dir("stars");
+    let path = dir.join("markers.json");
+    fs::write(&path, b"{ broken").expect("write broken file");
+    let mut file = MarkerFile::open(&path);
+    // ไฟล์ยังเสีย: บันทึกไม่ได้ แต่ markers ที่ตั้งยังอยู่ในหน่วยความจำรอรวม
+    assert!(file.save_markers("a.md", Markers::default()).is_err());
+    let mut new_star = Markers::default();
+    new_star.set_starred(true);
+    assert!(file.save_markers("b.md", new_star.clone()).is_err());
+    assert!(file.save_markers("c.md", new_star).is_err());
+
+    fs::write(
+        &path,
+        r#"{"files":{"a.md":{"bookmarks":[],"breakpoints":[],"starred":true},"c.md":{"bookmarks":[],"breakpoints":[]}}}"#,
+    )
+    .expect("user fixes the file");
+    file.save().expect("save after the file was fixed");
+
+    let reopened = MarkerFile::open(&path);
+    for name in ["a.md", "b.md", "c.md"] {
+        assert!(
+            reopened.store().get(name).expect("entry kept").is_starred(),
+            "{name} lost its star"
+        );
+    }
 }
 
 // ตัวแก้ไขถือ markers ของไฟล์ที่เปิดอยู่เป็นสำเนาของตัวเอง: ไฟล์เสียตอนเปิด ผู้ใช้ตั้งบรรทัด 9

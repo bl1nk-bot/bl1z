@@ -20,9 +20,10 @@ pub fn apply_sort(table: &mut Table, sort: &[Sort]) {
                 .direction
                 .as_deref()
                 .is_some_and(|direction| direction.eq_ignore_ascii_case("desc"));
+            let property = note_property(&spec.property);
             let ordering = compare(
-                left.cells.get(&spec.property).map(String::as_str),
-                right.cells.get(&spec.property).map(String::as_str),
+                left.cells.get(property).map(String::as_str),
+                right.cells.get(property).map(String::as_str),
                 descending,
             );
             if ordering != Ordering::Equal {
@@ -62,6 +63,11 @@ pub fn apply_limit(table: &mut Table, limit: Option<usize>) {
 pub struct RowGroup {
     pub key: String,
     pub rows: Vec<Row>,
+}
+
+/// ชื่อ property ในช่องของแถวจากชื่อที่ `.base` เขียน: `note.status` (แบบ Obsidian) คือ `status`
+pub(crate) fn note_property(name: &str) -> &str {
+    name.strip_prefix("note.").unwrap_or(name)
 }
 
 /// จัดกลุ่มแถวตาม `groupBy`; มี `group_order` = คืนเฉพาะกลุ่มที่ระบุ เรียงตามลำดับนั้น
@@ -104,7 +110,7 @@ pub fn group_rows(
     for row in &table.rows {
         let key = row
             .cells
-            .get(&group_by.property)
+            .get(note_property(&group_by.property))
             .map(|value| value.trim().to_owned())
             .unwrap_or_default();
         match index.get(&key) {

@@ -2,7 +2,7 @@
 //! (path สัมพัทธ์ก่อน แล้วค่อยหาตามชื่อไฟล์ โดยตื้นสุดชนะ) ไม่หลุดออกนอก vault
 //! ทั้งทาง `..` และทาง symlink และไม่ส่งรูปที่ใหญ่เกินไปให้ถอดรหัส
 
-use base_view::asset::{AssetError, AssetIndex, MAX_IMAGE_PIXELS, MAX_SVG_BYTES};
+use base_view::asset::{AssetError, AssetIndex, Preview, MAX_IMAGE_PIXELS, MAX_SVG_BYTES};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -45,6 +45,21 @@ fn resolve(root: &Path, href: &str) -> Result<PathBuf, AssetError> {
     AssetIndex::new(root)
         .resolve_image(href)
         .map(|image| image.path().to_path_buf())
+}
+
+/// รูปของ `href` ผ่านทางเดียวที่แอปใช้: หาใน vault แล้วอ่านจากไฟล์ที่หาเจอ
+fn preview(root: &Path, href: &str, width: u32, height: u32) -> Result<Preview, AssetError> {
+    AssetIndex::new(root)
+        .resolve_image(href)?
+        .decode_preview(width, height)
+}
+
+/// รูป raster ที่ถอดและย่อแล้วของ `href`
+fn raster(root: &Path, href: &str, width: u32, height: u32) -> image::RgbaImage {
+    match preview(root, href, width, height) {
+        Ok(Preview::Raster(pixels)) => pixels,
+        other => panic!("{href}: ต้องได้รูป raster แต่ได้ {other:?}"),
+    }
 }
 
 #[test]
@@ -148,15 +163,77 @@ fn oversized_image_is_rejected_before_decoding() {
     );
 }
 
+// รูป 2000x1000 ที่แสดงสูง 24 จุด: ต้องได้รูปย่อสูง 24 กว้าง 48 (สัดส่วนเดิม)
+#[test]
+fn preview_is_decoded_at_the_display_height() {
+    let vault = Fixture::new();
+    image::RgbaImage::from_pixel(2000, 1000, image::Rgba([255, 0, 0, 255]))
+        .save(vault.root().join("big.png"))
+        .unwrap();
+    let preview = raster(&vault.root(), "big.png", 1000, 24);
+    assert_eq!(preview.dimensions(), (48, 24));
+    // RgbaImage ต้องเป็น RGBA จริง: แดงคือ [255, 0, 0, 255] (การสลับเป็น BGRA เป็นงานของฝั่ง GPUI)
+    assert_eq!(preview.get_pixel(0, 0).0, [255, 0, 0, 255]);
+}
+
+// รูปที่เล็กกว่าความสูงที่แสดงอยู่แล้วไม่ถูกขยาย
+#[test]
+fn small_preview_is_not_enlarged() {
+    let vault = Fixture::new();
+    image::RgbaImage::from_pixel(10, 5, image::Rgba([0, 0, 255, 255]))
+        .save(vault.root().join("small.png"))
+        .unwrap();
+    let preview = raster(&vault.root(), "small.png", 1000, 24);
+    assert_eq!(preview.dimensions(), (10, 5));
+}
+
+// รูปกว้างมากแต่เตี้ย (400x30) ในกรอบกว้าง 100 สูง 24: ต้องย่อให้พอดีทั้งกว้างและสูง
+// ตามสัดส่วนเดิม ได้ 100x8 ไม่ใช่ย่อแค่ความสูงจนเหลือกว้าง 320
+#[test]
+fn wide_preview_fits_the_shown_width() {
+    let vault = Fixture::new();
+    image::RgbaImage::from_pixel(400, 30, image::Rgba([0, 255, 0, 255]))
+        .save(vault.root().join("wide.png"))
+        .unwrap();
+    let preview = raster(&vault.root(), "wide.png", 100, 24);
+    assert_eq!(preview.dimensions(), (100, 8));
+}
+
 // ไฟล์ที่ไม่ใช่รูปจริงต้องได้ error บอกเหตุ ไม่ใช่ panic
 #[test]
-fn broken_image_is_an_error() {
+fn broken_preview_is_an_error() {
     let vault = Fixture::new();
     vault.write("broken.png", b"not an image");
     assert!(matches!(
         resolve(&vault.root(), "broken.png"),
         Err(AssetError::Unreadable(_))
     ));
+    // cover.png ของ fixture มีแค่หัวไฟล์ PNG: ผ่านตอนหา (อ่านขนาดได้) แต่ถอดรหัสไม่ได้
+    let found = AssetIndex::new(vault.root())
+        .resolve_image("cover.png")
+        .unwrap();
+    assert!(matches!(
+        found.decode_preview(1000, 24),
+        Err(AssetError::Unreadable(_))
+    ));
+}
+
+// decode_preview ตรวจขนาดจากหัวไฟล์เองก่อนถอดรหัส: ไฟล์ที่ผ่านตอนหา แล้วถูกเขียนทับ
+// เป็นหัวไฟล์ที่ประกาศ 20000x20000 ได้ TooLarge (ไม่ใช่ถอดรหัสจนหน่วยความจำหมด)
+#[test]
+fn preview_rejects_oversized_image_before_decoding() {
+    let vault = Fixture::new();
+    let found = AssetIndex::new(vault.root())
+        .resolve_image("cover.png")
+        .unwrap();
+    vault.write("attachments/cover.png", &png(20_000, 20_000));
+    assert_eq!(
+        found.decode_preview(1000, 24),
+        Err(AssetError::TooLarge {
+            width: 20_000,
+            height: 20_000
+        })
+    );
 }
 
 // SVG ที่อ้างไฟล์ภายนอกด้วย href (path เต็มหรือ path สัมพัทธ์) ใช้ไม่ได้ เพราะตัววาด SVG
@@ -222,24 +299,59 @@ fn table_images_are_resolved_before_drawing() {
     assert!(index.resolve_image("hidden.png").is_err());
 }
 
-// ชนิดรูปดูจากเนื้อไฟล์ ไม่ใช่นามสกุล: PNG ที่ตั้งชื่อ .svg และ SVG ที่ตั้งชื่อ .png ต่างก็เป็นรูปที่ใช้ได้
-// ส่วนข้อความที่ตั้งชื่อ .svg ไม่ใช่รูป
+// ชนิดรูปดูจากเนื้อไฟล์ ไม่ใช่นามสกุล: PNG ที่ตั้งชื่อ .svg ถอดเป็น PNG (ย่อตามกรอบ)
+// และ SVG ที่ตั้งชื่อ .png ได้ข้อความ SVG ไปให้ฝั่ง GUI วาด (การวาดทดสอบที่ base-gpui-thumbnail)
 #[test]
 fn image_kind_comes_from_the_bytes_not_the_name() {
     let vault = Fixture::new();
     let root = vault.root();
-    vault.write("cover.svg", &png(40, 20));
-    vault.write(
-        "icon.png",
-        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>"#,
+    image::RgbaImage::from_pixel(40, 20, image::Rgba([0, 0, 255, 255]))
+        .save_with_format(root.join("cover.svg"), image::ImageFormat::Png)
+        .unwrap();
+    assert_eq!(raster(&root, "cover.svg", 100, 10).dimensions(), (20, 10));
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>"#;
+    vault.write("icon.png", svg);
+    assert_eq!(
+        preview(&root, "icon.png", 100, 20),
+        Ok(Preview::Svg(svg.to_vec()))
     );
-    vault.write("note.svg", b"just text");
-    assert_eq!(resolve(&root, "cover.svg"), Ok(root.join("cover.svg")));
-    assert_eq!(resolve(&root, "icon.png"), Ok(root.join("icon.png")));
-    assert!(matches!(
-        resolve(&root, "note.svg"),
-        Err(AssetError::Unreadable(_))
-    ));
+}
+
+// ไฟล์เดิมที่ไม่เปลี่ยนได้รุ่นเดิม (ใช้รูปย่อใน cache ต่อได้) ส่วนไฟล์ที่ถูกเขียนทับได้รุ่นใหม่
+// (key ของ cache รูปย่อต่างจากเดิม จึงไม่แสดงรูปเก่าค้าง)
+#[test]
+fn replaced_file_gets_a_new_version() {
+    let vault = Fixture::new();
+    let root = vault.root();
+    let first = AssetIndex::new(&root).resolve_image("cover.png").unwrap();
+    let again = AssetIndex::new(&root).resolve_image("cover.png").unwrap();
+    assert_eq!(first, again);
+    // ขนาดไฟล์ต่างจากเดิมหนึ่ง byte: รุ่นต้องเปลี่ยนแม้เวลาแก้ไขของระบบไฟล์จะหยาบ
+    let mut bytes = png(2, 2);
+    bytes.push(0);
+    vault.write("attachments/cover.png", &bytes);
+    let replaced = AssetIndex::new(&root).resolve_image("cover.png").unwrap();
+    assert_ne!(first, replaced);
+}
+
+// ไฟล์ที่หาเจอใน vault แล้วถูกสลับเป็น symlink ชี้รูปนอก vault ก่อนถอดรหัส:
+// ตอนถอดรหัสต้องปฏิเสธ ไม่อ่านรูปข้างนอก (ตรวจที่ไฟล์ที่เปิดจริง ไม่ใช่ผลตรวจครั้งก่อน)
+#[cfg(unix)]
+#[test]
+fn file_swapped_for_a_link_outside_is_not_decoded() {
+    let vault = Fixture::new();
+    let root = vault.root();
+    let outside = vault.0.path().join("real-outside.png");
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([0, 255, 0, 255]))
+        .save(&outside)
+        .unwrap();
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([255, 0, 0, 255]))
+        .save(root.join("swap.png"))
+        .unwrap();
+    let found = AssetIndex::new(&root).resolve_image("swap.png").unwrap();
+    fs::remove_file(root.join("swap.png")).unwrap();
+    std::os::unix::fs::symlink(&outside, root.join("swap.png")).unwrap();
+    assert_eq!(found.decode_preview(100, 24), Err(AssetError::OutsideVault));
 }
 
 // ลิงก์ <a href="https://..."> ใน SVG เป็นแค่ลิงก์ ตัววาดไม่โหลดอะไร จึงต้องไม่ทำให้ SVG ถูกปฏิเสธ
@@ -319,6 +431,31 @@ fn fifo_is_rejected_without_hanging() {
         .recv_timeout(std::time::Duration::from_secs(5))
         .expect("การหารูปค้างที่ FIFO");
     assert_eq!(result, Err(AssetError::NotFound));
+}
+
+// ไฟล์ถูกเขียนทับด้วยเนื้อหาใหม่ขนาดเท่าเดิม แล้วตั้งเวลาแก้ไขกลับเป็นค่าเดิม (เช่น cp -p, rsync -t):
+// ยังต้องได้รุ่นใหม่ จึงไม่แสดงรูปย่อเก่าค้าง
+#[cfg(unix)]
+#[test]
+fn same_size_rewrite_with_old_mtime_gets_a_new_version() {
+    let vault = Fixture::new();
+    let root = vault.root();
+    let path = root.join("attachments/cover.png");
+    let modified = fs::metadata(&path).unwrap().modified().unwrap();
+    let first = AssetIndex::new(&root).resolve_image("cover.png").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let mut bytes = fs::read(&path).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    fs::write(&path, &bytes).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    let rewritten = AssetIndex::new(&root).resolve_image("cover.png").unwrap();
+    assert_ne!(first, rewritten);
 }
 
 // ไฟล์ข้อความที่แค่พูดถึงแท็ก svg ไม่ใช่รูป: ต้องปฏิเสธตั้งแต่ตอนหา
@@ -481,6 +618,25 @@ fn empty_image_href_is_not_an_external_reference() {
     assert_eq!(resolve(&root, "empty.svg"), Ok(root.join("empty.svg")));
 }
 
+// รูปชนิดที่ตัวถอดรหัสของแอปไม่รองรับ (TIFF): บอกตั้งแต่ตอนหาว่าไม่ใช่รูปที่รองรับ
+// ผลไม่ขึ้นกับว่าโปรแกรมที่ใช้ base-view เปิดตัวถอดรหัสชนิดอื่นไว้หรือไม่
+#[test]
+fn unsupported_raster_format_is_rejected_when_resolving() {
+    let vault = Fixture::new();
+    let root = vault.root();
+    // หัว TIFF little-endian ที่ IFD แรกบอกขนาด 2x2
+    let mut tiff = b"II*\0\x08\0\0\0".to_vec();
+    tiff.extend_from_slice(&[2, 0]);
+    tiff.extend_from_slice(&[0x00, 0x01, 3, 0, 1, 0, 0, 0, 2, 0, 0, 0]);
+    tiff.extend_from_slice(&[0x01, 0x01, 3, 0, 1, 0, 0, 0, 2, 0, 0, 0]);
+    tiff.extend_from_slice(&[0, 0, 0, 0]);
+    vault.write("scan.tif", &tiff);
+    assert_eq!(
+        resolve(&root, "scan.tif"),
+        Err(AssetError::Unreadable("ไม่ใช่รูปที่รองรับ".into()))
+    );
+}
+
 // ไฟล์เดียวกันที่ถูกอ้างหลายชื่อ (symlink ใน vault ชี้ไฟล์เดียว) ถูกตรวจเนื้อไฟล์ครั้งเดียวต่อการโหลด:
 // หลังตรวจทางชื่อแรกแล้วเปลี่ยนเนื้อไฟล์เป็นของเสีย ชื่อที่สองยังได้ผลเดิม เพราะไม่อ่านไฟล์ซ้ำ
 // (กัน vault ที่ทำ symlink หลายร้อยชื่อให้อ่าน SVG ก้อนใหญ่ไฟล์เดียวซ้ำทุกชื่อ)
@@ -528,4 +684,73 @@ fn vault_path_with_unpaired_surrogate_still_resolves() {
     fs::create_dir_all(&root).unwrap();
     fs::write(root.join("cover.png"), png(2, 2)).unwrap();
     assert_eq!(resolve(&root, "cover.png"), Ok(root.join("cover.png")));
+}
+
+// SVG ที่ใช้ตัวกรองซึ่งเวลาวาดโตตามค่าที่ไฟล์ตั้งเอง (feMorphology, feConvolveMatrix, feTurbulence)
+// ถูกปฏิเสธตั้งแต่ตอนหา: รูปเดียววาดได้นานเป็นนาทีและกันช่องถอดรูปไว้ทั้งหมด
+// ส่วนตัวกรองทั่วไปอย่าง blur (เงาของไอคอน) ยังใช้ได้
+#[test]
+fn svg_with_slow_filters_is_rejected() {
+    let vault = Fixture::new();
+    for primitive in [
+        r#"<feMorphology radius="2"/>"#,
+        r#"<feConvolveMatrix order="3" kernelMatrix="1 1 1 1 1 1 1 1 1"/>"#,
+        r#"<feTurbulence baseFrequency="0.1" numOctaves="4"/>"#,
+    ] {
+        vault.write(
+            "slow.svg",
+            format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><filter id="f">{primitive}</filter><rect width="10" height="10" fill="red" filter="url(#f)"/></svg>"#
+            )
+            .as_bytes(),
+        );
+        assert!(
+            matches!(
+                resolve(&vault.root(), "slow.svg"),
+                Err(AssetError::Unreadable(_))
+            ),
+            "{primitive}"
+        );
+    }
+    vault.write(
+        "shadow.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><filter id="f"><feGaussianBlur stdDeviation="1"/></filter><rect width="10" height="10" fill="red" filter="url(#f)"/></svg>"#,
+    );
+    assert!(resolve(&vault.root(), "shadow.svg").is_ok());
+}
+
+// ช่องในตารางที่เขียน `[[/cover.png]]` แต่ที่ราก vault ไม่มีไฟล์นี้ (มีแค่ attachments/cover.png):
+// ใช้ไม่ได้ เหมือนที่การ์ดแสดง เพราะลิงก์ที่ขึ้นต้นด้วย `/` หาจากราก vault อย่างเดียว
+// ส่วน `[[cover.png]]` ชื่อเปล่ายังหาเจอทั้ง vault
+#[test]
+fn rooted_cell_value_resolves_from_the_root_only() {
+    let vault = Fixture::new();
+    let index = AssetIndex::new(vault.root());
+    assert_eq!(
+        index.resolve_shown_image("[[/cover.png]]", "cover.png"),
+        Err(AssetError::NotFound)
+    );
+    assert!(index
+        .resolve_shown_image("[[cover.png]]", "cover.png")
+        .is_ok());
+}
+
+// ผลที่จำไว้ของการหาจากราก vault (`[[/top.png]]` ที่มีไฟล์จริง) ไม่ปนกับ `resolve_image("/top.png")`
+// ซึ่งเป็น path เต็มของเครื่องและต้องถูกปฏิเสธว่าอยู่นอก vault ไม่ว่าจะหาอันไหนก่อน
+#[test]
+fn rooted_and_absolute_lookups_do_not_share_cached_results() {
+    let vault = Fixture::new();
+    vault.write("top.png", &png(2, 2));
+    let index = AssetIndex::new(vault.root());
+    assert!(index.resolve_shown_image("[[/top.png]]", "top.png").is_ok());
+    assert_eq!(
+        index.resolve_image("/top.png"),
+        Err(AssetError::OutsideVault)
+    );
+    let index = AssetIndex::new(vault.root());
+    assert_eq!(
+        index.resolve_image("/top.png"),
+        Err(AssetError::OutsideVault)
+    );
+    assert!(index.resolve_shown_image("[[/top.png]]", "top.png").is_ok());
 }

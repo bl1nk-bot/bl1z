@@ -12,6 +12,34 @@ use std::path::{Path, PathBuf};
 /// ตัวคั่นของ list ที่ loader เก็บเป็นข้อความในช่องเดียว (ต้องตรงกับตอน split/join ทุกที่)
 pub(crate) const LIST_SEPARATOR: &str = ", ";
 
+/// จำนวนส่วนที่คั่นด้วย [`LIST_SEPARATOR`] ที่ยอมให้รวมกลับเป็นชื่อเดียว (ชื่อไฟล์ที่มี ", ")
+const MAX_JOINED_PARTS: usize = 4;
+
+/// ชื่อที่ `find` รู้จักในรายการ `parts` (ข้อความเดิมที่ตัดด้วย [`LIST_SEPARATOR`]) ตามลำดับ
+///
+/// ชื่อไฟล์เองมี ", " ได้ (`my, cover.png`) จึงลองรวมส่วนที่ติดกัน (ยาวสุดก่อน ไม่เกิน
+/// [`MAX_JOINED_PARTS`] ส่วน) เป็นชื่อเดียวก่อนลองทีละส่วน ส่วนที่ใช้ไปแล้วไม่นับซ้ำ
+/// เรียก `find` เท่าที่ผู้ใช้ดึงผลไปใช้
+pub(crate) fn joined_matches<'a, T: 'a>(
+    parts: &'a [&'a str],
+    mut find: impl FnMut(&str) -> Option<T> + 'a,
+) -> impl Iterator<Item = T> + 'a {
+    let mut start = 0;
+    std::iter::from_fn(move || {
+        while start < parts.len() {
+            let last = parts.len().min(start + MAX_JOINED_PARTS);
+            for end in (start..last).rev() {
+                if let Some(found) = find(parts[start..=end].join(LIST_SEPARATOR).trim()) {
+                    start = end + 1;
+                    return Some(found);
+                }
+            }
+            start += 1;
+        }
+        None
+    })
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum DatasetError {
     #[error("I/O error: {0}")]
@@ -240,7 +268,11 @@ fn resolve_order(order: &[String], discovered: &[String]) -> Vec<String> {
     if order.is_empty() {
         return discovered.to_vec();
     }
-    order.to_vec()
+    // `note.status` แบบ Obsidian คือคอลัมน์ `status`
+    order
+        .iter()
+        .map(|name| crate::project::note_property(name).to_owned())
+        .collect()
 }
 
 /// Markdown: YAML frontmatter เป็น property, เติม `file.*` ให้ด้วย
@@ -279,7 +311,7 @@ fn load_frontmatter(path: &Path, label: &str) -> Result<(Vec<String>, Vec<Row>)>
 }
 
 fn parse_frontmatter(yaml: &str) -> Result<BTreeMap<String, Value>> {
-    let parsed: Value = serde_yaml::from_str(yaml)?;
+    let parsed = bounded_yaml(yaml)?;
     let Value::Mapping(mapping) = parsed else {
         return Ok(BTreeMap::new());
     };
@@ -290,6 +322,160 @@ fn parse_frontmatter(yaml: &str) -> Result<BTreeMap<String, Value>> {
         }
     }
     Ok(out)
+}
+
+/// อ่าน YAML โดยจำกัดจำนวนค่าที่สร้างได้ไม่เกินความยาวข้อความ (บวกเผื่อเล็กน้อย)
+///
+/// YAML ที่ไม่มี alias สร้างค่าได้ไม่เกินจำนวนตัวอักษร แต่ alias (`*a`) เล่นค่าที่ตั้งชื่อไว้ซ้ำได้
+/// ข้อความไม่กี่ KB จึงขยายเป็นค่านับล้านจนหน่วยความจำหมด (YAML bomb) การนับทุกค่าที่สร้าง
+/// รวมที่มาจาก alias ทำให้หยุดทันทีที่เกิน ส่วน alias ที่ใช้ซ้ำนิดหน่อยยังอ่านได้ตามปกติ
+fn bounded_yaml(yaml: &str) -> std::result::Result<Value, serde_yaml::Error> {
+    use serde::de::DeserializeSeed;
+    let budget = std::cell::Cell::new(
+        yaml.len()
+            .saturating_mul(YAML_MAX_GROWTH)
+            .saturating_add(YAML_ALIAS_ALLOWANCE),
+    );
+    Budgeted(&budget).deserialize(serde_yaml::Deserializer::from_str(yaml))
+}
+
+/// จำนวนค่าที่ alias ขยายเพิ่มได้เกินความยาวข้อความ
+const YAML_ALIAS_ALLOWANCE: usize = 10_000;
+
+/// ค่าที่อ่านได้ยาวรวมกันได้กี่เท่าของข้อความ frontmatter
+/// พอให้ใช้ alias ซ้ำข้อความยาวได้ไม่กี่ครั้ง แต่กัน alias ข้อความยาวซ้ำเป็นพันครั้ง
+const YAML_MAX_GROWTH: usize = 4;
+
+/// ตัวอ่านค่า YAML ที่หักงบตามขนาดของค่าที่สร้าง (ข้อความหักตามความยาว ค่าอื่นหักหนึ่งหน่วย)
+/// หมดงบแล้วหยุดพร้อมเหตุผล
+#[derive(Clone, Copy)]
+struct Budgeted<'a>(&'a std::cell::Cell<usize>);
+
+impl Budgeted<'_> {
+    fn spend<E: serde::de::Error>(self) -> std::result::Result<(), E> {
+        self.spend_units(1)
+    }
+
+    fn spend_units<E: serde::de::Error>(self, units: usize) -> std::result::Result<(), E> {
+        let units = units.max(1);
+        let left = self.0.get();
+        if left < units {
+            self.0.set(0);
+            return Err(E::custom(
+                "frontmatter ขยายเกินขนาดที่ยอม (alias ซ้อนกันมากเกินไป)",
+            ));
+        }
+        self.0.set(left - units);
+        Ok(())
+    }
+}
+
+impl<'de> serde::de::DeserializeSeed<'de> for Budgeted<'_> {
+    type Value = Value;
+
+    fn deserialize<D: serde::Deserializer<'de>>(
+        self,
+        deserializer: D,
+    ) -> std::result::Result<Value, D::Error> {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl<'de> serde::de::Visitor<'de> for Budgeted<'_> {
+    type Value = Value;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str("ค่า YAML")
+    }
+
+    fn visit_bool<E: serde::de::Error>(self, value: bool) -> std::result::Result<Value, E> {
+        self.spend()?;
+        Ok(Value::Bool(value))
+    }
+
+    fn visit_i64<E: serde::de::Error>(self, value: i64) -> std::result::Result<Value, E> {
+        self.spend()?;
+        Ok(Value::Number(value.into()))
+    }
+
+    fn visit_u64<E: serde::de::Error>(self, value: u64) -> std::result::Result<Value, E> {
+        self.spend()?;
+        Ok(Value::Number(value.into()))
+    }
+
+    fn visit_f64<E: serde::de::Error>(self, value: f64) -> std::result::Result<Value, E> {
+        self.spend()?;
+        Ok(Value::Number(value.into()))
+    }
+
+    fn visit_str<E: serde::de::Error>(self, value: &str) -> std::result::Result<Value, E> {
+        self.spend_units(value.len())?;
+        Ok(Value::String(value.to_owned()))
+    }
+
+    fn visit_string<E: serde::de::Error>(self, value: String) -> std::result::Result<Value, E> {
+        self.spend_units(value.len())?;
+        Ok(Value::String(value))
+    }
+
+    fn visit_unit<E: serde::de::Error>(self) -> std::result::Result<Value, E> {
+        self.spend()?;
+        Ok(Value::Null)
+    }
+
+    fn visit_none<E: serde::de::Error>(self) -> std::result::Result<Value, E> {
+        self.visit_unit()
+    }
+
+    fn visit_some<D: serde::Deserializer<'de>>(
+        self,
+        deserializer: D,
+    ) -> std::result::Result<Value, D::Error> {
+        serde::de::DeserializeSeed::deserialize(self, deserializer)
+    }
+
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(
+        self,
+        mut items: A,
+    ) -> std::result::Result<Value, A::Error> {
+        self.spend()?;
+        let mut out = Vec::new();
+        while let Some(item) = items.next_element_seed(self)? {
+            out.push(item);
+        }
+        Ok(Value::Sequence(out))
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(
+        self,
+        mut entries: A,
+    ) -> std::result::Result<Value, A::Error> {
+        self.spend()?;
+        let mut out = serde_yaml::Mapping::new();
+        while let Some(key) = entries.next_key_seed(self)? {
+            let value = entries.next_value_seed(self)?;
+            // คีย์ซ้ำเป็น YAML ที่ผิด (serde_yaml::from_str ก็ปฏิเสธ) ไม่เงียบเก็บค่าหลังสุด
+            if out.insert(key, value).is_some() {
+                return Err(serde::de::Error::custom("frontmatter มีคีย์ซ้ำ"));
+            }
+        }
+        Ok(Value::Mapping(out))
+    }
+
+    fn visit_enum<A: serde::de::EnumAccess<'de>>(
+        self,
+        data: A,
+    ) -> std::result::Result<Value, A::Error> {
+        use serde::de::VariantAccess;
+        // ค่าที่มี tag (`!name value`)
+        self.spend()?;
+        let (tag, contents): (String, _) = data.variant()?;
+        let value = contents.newtype_variant_seed(self)?;
+        Ok(Value::Tagged(Box::new(serde_yaml::value::TaggedValue {
+            tag: serde_yaml::value::Tag::new(tag),
+            value,
+        })))
+    }
 }
 
 /// Split a Markdown document into its YAML frontmatter (between the first two
@@ -540,6 +726,19 @@ pub(crate) fn join_values(values: &[String]) -> String {
     values.join(LIST_SEPARATOR)
 }
 
+/// ค่า property `key` จาก frontmatter และลิงก์ในเนื้อหาของโน้ต (embed ก่อน แล้วค่อยลิงก์ธรรมดา)
+///
+/// ใช้อ่านโน้ตที่ property ของแถวอื่นลิงก์มา โดยไม่โหลดเป็นตาราง; frontmatter ที่อ่านไม่ได้ = ไม่มีค่า
+pub(crate) fn note_property_and_links(source: &str, key: &str) -> (Option<String>, Vec<String>) {
+    let (yaml, body) = split_frontmatter(source);
+    let property = yaml
+        .and_then(|yaml| parse_frontmatter(yaml).ok())
+        .and_then(|frontmatter| frontmatter.get(key).map(value_to_string))
+        .filter(|value| !value.trim().is_empty());
+    let (links, embeds) = extract_links(body);
+    (property, embeds.into_iter().chain(links).collect())
+}
+
 fn extract_links(source: &str) -> (Vec<String>, Vec<String>) {
     let mut links = Vec::new();
     let mut embeds = Vec::new();
@@ -767,7 +966,8 @@ fn enrich_inlinks(root: &Path, table: &mut Table) -> Result<()> {
 }
 
 /// Vault-relative path of a row, independent of how the row path was supplied.
-fn row_key(root: &Path, row_path: &str) -> String {
+/// เป็นรูปเดียวกับค่าใน `file.inlinks` (ใช้ร่วมกับกราฟของ map view)
+pub(crate) fn row_key(root: &Path, row_path: &str) -> String {
     let file_part = row_path.split('#').next().unwrap_or(row_path);
     let path = Path::new(file_part);
     if let Ok(relative) = path.strip_prefix(root) {

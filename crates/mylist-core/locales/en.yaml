@@ -27,3 +27,51 @@ toolbar:
 status:
   ready: Ready
   no_matches: No matches
+nav:
+  search: Search
+  agent: Agent
+  dashboard: Dashboard
+  starred: Starred
+  marks: Marks
+agent:
+  none: No agent connected.
+starred:
+  empty: No starred notes yet. Press Star on a note to add it here.
+  star: Star
+  needs_file: Open a note before starring it.
+view:
+  hidden: notes not shown
+  loading: Loading view…
+  linked_from: From
+editor:
+  placeholder: Start typing…
+  untitled: Untitled
+search:
+  placeholder: Search documents…
+find:
+  placeholder: Find…
+  replace: Replace…
+theme:
+  restart: Restart to load new themes
+notice:
+  restart_failed: Couldn't restart Mylist. See the log for details.
+  markers_save_failed: Couldn't save bookmarks. See the log for details.
+  settings_save_failed: Couldn't save settings. See the log for details.
+  open_failed: "Couldn't open {file}. See the log for details."
+table:
+  empty: No table yet. Set workspace.table to a .base, .csv or .tsv file.
+  not_configured: Set workspace.root and workspace.table in settings to show a table.
+  outside_root: workspace.table must be a path inside workspace.root.
+  root_missing: Couldn't find the workspace folder. See the log for details.
+  file_missing: Couldn't find the table file. See the log for details.
+  read_failed: Couldn't read the table file. See the log for details.
+  base_invalid: This .base file isn't valid. See the log for details.
+  no_views: This .base file has no views.
+  view_unsupported: "View type {kind} isn't supported."
+  vault_failed: Couldn't read the vault. See the log for details.
+  dataset_failed: Couldn't load notes for this view. See the log for details.
+  formula_failed: A formula in this .base file isn't valid. See the log for details.
+  filter_failed: A filter couldn't be applied, so no rows are shown. See the log for details.
+  cell_errors: "{count} formula cells couldn't be computed. See the log for details."
+  summary_failed: Some summaries couldn't be computed. See the log for details.
+  kanban_failed: Couldn't build the board columns. See the log for details.

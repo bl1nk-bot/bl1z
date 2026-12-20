@@ -1,8 +1,8 @@
 //! Execution probe ของเส้นทาง GPUI แบบ offscreen: render plan คงที่หนึ่งอัน
 //! แล้ว exit 1 ถ้าภาพว่างหรือเป็นสีเดียว (รวมภาพดำล้วน)
 use base_gpui_thumbnail::{
-    is_renderer_unavailable, render_thumbnail, RenderColumn, RenderPlan, RenderRow, ThumbnailSize,
-    BACKGROUND,
+    is_renderer_unavailable, painted_pixels, render_thumbnail, RenderColumn, RenderPlan, RenderRow,
+    ThumbnailPalette, ThumbnailSize,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -19,6 +19,9 @@ fn main() {
         }],
         cell_errors: Vec::new(),
         total_rows: 1,
+        asset_root: std::path::PathBuf::new(),
+        layout: base_gpui_thumbnail::PlanLayout::Table,
+        palette: ThumbnailPalette::default(),
     };
 
     let image = match render_thumbnail(&plan, ThumbnailSize::new(320, 180)) {
@@ -33,13 +36,7 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let background = [
-        (BACKGROUND >> 16) as u8,
-        ((BACKGROUND >> 8) & 0xff) as u8,
-        (BACKGROUND & 0xff) as u8,
-        0xff,
-    ];
-    let drawn = image.pixels().filter(|pixel| pixel.0 != background).count();
+    let drawn = painted_pixels(&image, &plan.palette);
     let colors: BTreeSet<[u8; 4]> = image.pixels().map(|pixel| pixel.0).collect();
     println!(
         "rendered {}x{}, {drawn} painted pixels, {} colors",

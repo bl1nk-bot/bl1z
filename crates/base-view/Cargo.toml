@@ -12,8 +12,8 @@ jiff = "1.1"
 imagesize = "0.15"
 # อ่าน SVG เป็น XML เพื่อตรวจราก svg และ href ที่อ้างไฟล์อื่น (ตัวอ่าน ไม่ใช่ตัววาด)
 roxmltree = "0.21"
-# ดูชนิดรูปจากหัวไฟล์ (ไม่ถอดรหัสภาพ)
-image = { version = "0.25", default-features = false }
+# ถอดรหัสรูปแล้วย่อเหลือขนาดที่แสดง (รูปเต็มขนาดอยู่ในหน่วยความจำแค่ระหว่างย่อ ส่วนที่เก็บไว้คือรูปย่อ)
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 serde = { version = "1", features = ["derive"] }
 serde_yaml = "0.9"
 thiserror = "2"
@@ -27,6 +27,4 @@ rustix = { version = "1", features = ["fs"] }
 filepath = "0.2"
 
 [dev-dependencies]
-# เขียนไฟล์รูปทดสอบ
-image = { version = "0.25", default-features = false, features = ["png"] }
 tempfile = "3"
