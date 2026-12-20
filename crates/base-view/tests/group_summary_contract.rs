@@ -487,3 +487,26 @@ fn note_prefixed_names_work_like_plain_names() {
     );
     assert_eq!(result.get("price").cloned(), Some(Ok("20".to_string())));
 }
+
+/// `price` กับ `note.price` คือคอลัมน์เดียวกัน: `.base` ที่ใส่ summary ให้ทั้งสองชื่อ
+/// ได้ error ของคอลัมน์นั้นที่บอกว่าซ้ำ ไม่ใช่เงียบแล้วเหลืออันใดอันหนึ่ง
+#[test]
+fn summaries_for_the_same_column_under_two_names_are_reported() {
+    let view = BTreeMap::from([
+        ("price".to_string(), "Sum".to_string()),
+        ("note.price".to_string(), "Average".to_string()),
+    ]);
+    let result = summary::compute(
+        &table(),
+        &view,
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        &budget(),
+    );
+    assert_eq!(
+        result.get("price").cloned(),
+        Some(Err(summary::SummaryError::Duplicate {
+            column: "price".to_string()
+        }))
+    );
+}
