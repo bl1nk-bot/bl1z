@@ -270,31 +270,98 @@ fn evaluation_order<'a>(
         layer = next;
     }
     if order.len() < deps.len() {
-        // รายงานเฉพาะสูตรที่อยู่บนวง (สูตรที่แค่พึ่งวงไม่นับ)
+        // รายงานเฉพาะสูตรที่อยู่บนวง (สูตรที่แค่พึ่งวงหรืออยู่ระหว่างวงไม่นับ)
         let done: BTreeSet<&str> = order.iter().copied().collect();
-        let on_cycle = deps
+        let unresolved: Vec<&str> = deps
             .keys()
-            .filter(|name| !done.contains(*name) && reaches(&deps, name, name))
-            .map(|name| (*name).to_owned())
+            .copied()
+            .filter(|name| !done.contains(name))
+            .collect();
+        let on_cycle = cycle_members(&deps, &unresolved)
+            .into_iter()
+            .map(str::to_owned)
             .collect();
         return Err(FormulaError::Cycle(on_cycle));
     }
     Ok(order)
 }
 
-/// `from` อ้างถึง `target` ได้ผ่านการพึ่งพาหนึ่งขั้นขึ้นไปหรือไม่
-fn reaches(deps: &BTreeMap<&str, BTreeSet<&str>>, from: &str, target: &str) -> bool {
-    let mut seen: BTreeSet<&str> = BTreeSet::new();
-    let mut stack: Vec<&str> = deps.get(from).into_iter().flatten().copied().collect();
-    while let Some(name) = stack.pop() {
-        if name == target {
-            return true;
+/// สูตรใน `nodes` ที่อยู่บนวงจริง: อยู่ในกลุ่มที่อ้างกันเป็นวง (strongly connected component)
+/// ที่มีมากกว่าหนึ่งสูตร หรืออ้างตัวเอง หาด้วย Tarjan แบบวนลูป (ไม่ recursive) รอบเดียว
+/// ใช้เวลา O((จำนวนสูตร + จำนวนการอ้าง) log จำนวนสูตร) แทนการไล่ DFS ใหม่จากทุกสูตร
+fn cycle_members<'a>(
+    deps: &BTreeMap<&'a str, BTreeSet<&'a str>>,
+    nodes: &[&'a str],
+) -> BTreeSet<&'a str> {
+    const UNSEEN: usize = usize::MAX;
+    let position: BTreeMap<&str, usize> = nodes
+        .iter()
+        .enumerate()
+        .map(|(at, name)| (*name, at))
+        .collect();
+    let edges: Vec<Vec<usize>> = nodes
+        .iter()
+        .map(|name| {
+            deps.get(name)
+                .into_iter()
+                .flatten()
+                .filter_map(|used| position.get(used).copied())
+                .collect()
+        })
+        .collect();
+    let mut index = vec![UNSEEN; nodes.len()];
+    let mut low = vec![0; nodes.len()];
+    let mut on_stack = vec![false; nodes.len()];
+    let mut stack = Vec::new();
+    let mut next = 0;
+    let mut members = BTreeSet::new();
+    for root in 0..nodes.len() {
+        if index[root] != UNSEEN {
+            continue;
         }
-        if seen.insert(name) {
-            stack.extend(deps.get(name).into_iter().flatten().copied());
+        // (สูตร, การอ้างถัดไปที่ต้องเดิน) แทน call stack ของ DFS
+        let mut work = vec![(root, 0)];
+        index[root] = next;
+        low[root] = next;
+        next += 1;
+        stack.push(root);
+        on_stack[root] = true;
+        while let Some(&(node, edge)) = work.last() {
+            if let Some(&used) = edges[node].get(edge) {
+                work.last_mut().expect("work is not empty").1 += 1;
+                if index[used] == UNSEEN {
+                    index[used] = next;
+                    low[used] = next;
+                    next += 1;
+                    stack.push(used);
+                    on_stack[used] = true;
+                    work.push((used, 0));
+                } else if on_stack[used] {
+                    low[node] = low[node].min(index[used]);
+                }
+                continue;
+            }
+            work.pop();
+            if let Some(&(parent, _)) = work.last() {
+                low[parent] = low[parent].min(low[node]);
+            }
+            if low[node] == index[node] {
+                let mut component = Vec::new();
+                loop {
+                    let member = stack.pop().expect("component root is on the stack");
+                    on_stack[member] = false;
+                    component.push(member);
+                    if member == node {
+                        break;
+                    }
+                }
+                if component.len() > 1 || edges[node].contains(&node) {
+                    members.extend(component.into_iter().map(|at| nodes[at]));
+                }
+            }
         }
     }
-    false
+    members
 }
 
 /// ค่าจาก bl1z → ข้อความในช่องตาราง (list คั่น ", " แบบเดียวกับ loader)
