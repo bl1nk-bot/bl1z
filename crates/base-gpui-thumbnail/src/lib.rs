@@ -33,8 +33,6 @@ pub struct RenderPlan {
     pub cell_errors: Vec<base_view::formula::CellError>,
     /// จำนวนแถวหลัง filter/limit ก่อนตัดด้วย cap (มากกว่า `rows.len()` = มีแถวที่ไม่ได้วาด)
     pub total_rows: usize,
-    /// โฟลเดอร์ vault สำหรับหาไฟล์รูปที่อ้างใน property
-    pub asset_root: PathBuf,
 }
 
 /// จำนวนแถวสูงสุดที่ภาพย่อวาด: ภาพย่อเล็ก จึงไม่ต้องสร้าง element ตามขนาด vault
@@ -170,7 +168,6 @@ pub fn resolve_view(
         rows,
         cell_errors,
         total_rows,
-        asset_root: vault.root().to_path_buf(),
     })
 }
 
@@ -216,9 +213,6 @@ fn resolve_columns(base: &BaseFile, view: &View, table: &Table) -> Vec<RenderCol
         .map(|(key, label)| RenderColumn { key, label })
         .collect()
 }
-
-mod preview;
-pub use preview::decode_preview;
 
 #[cfg(feature = "gpui-render")]
 mod gpui_renderer;
@@ -402,7 +396,6 @@ mod tests {
             }],
             cell_errors: Vec::new(),
             total_rows: 1,
-            asset_root: PathBuf::new(),
         }
     }
 
@@ -497,14 +490,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn plan_carries_vault_root_for_images() {
-        let (root, files) = vault_with_rows(1);
-        let plan = resolve_view(&table_base(), "T", &Vault::new(&root), &files).unwrap();
-        assert_eq!(plan.asset_root, root);
-        fs::remove_dir_all(root).unwrap();
-    }
-
     // แถวเต็ม cap ที่ 320x180 ต้องไม่ดัน "+N more" หลุดขอบภาพ: แถวว่าง (ไม่มีตัวอักษร)
     // จึงมีพิกเซลสว่างในแถบล่างได้จากข้อความ footer เท่านั้น
     #[cfg(feature = "gpui-render")]
@@ -532,10 +517,11 @@ mod tests {
         );
     }
 
-    // รูปใน property ต้องถูกวาดเป็นรูป ไม่ใช่ข้อความ path: รูปสีแดงล้วนต้องมีพิกเซลแดงในภาพ
+    // ตารางไม่วาดรูปในช่อง: ช่องที่อ้างรูปสีแดงล้วนแสดงชื่อไฟล์เป็นข้อความ
+    // ภาพย่อจึงต้องไม่มีจุดสีแดงจากรูปเลย (รูปแสดงในวิว cards ไม่ใช่ในตาราง)
     #[cfg(feature = "gpui-render")]
     #[test]
-    fn gpui_render_draws_property_images() {
+    fn gpui_render_shows_image_cells_as_text() {
         let root = unique_temp_dir();
         fs::create_dir_all(&root).unwrap();
         image::RgbaImage::from_pixel(32, 32, image::Rgba([255, 0, 0, 255]))
@@ -547,7 +533,6 @@ mod tests {
             label: "Cover".into(),
         }];
         plan.rows[0].cells = BTreeMap::from([("cover".to_owned(), "[[red.png]]".to_owned())]);
-        plan.asset_root = root.clone();
         let rendered = render_or_skip(&plan);
         // ลบโฟลเดอร์ก่อนตรวจผล: ทั้งกรณีข้าม (host ไม่มี renderer) และกรณี assert ล้ม
         fs::remove_dir_all(root).unwrap();
@@ -558,7 +543,7 @@ mod tests {
             .pixels()
             .filter(|p| p.0[0] > 200 && p.0[1] < 60 && p.0[2] < 60)
             .count();
-        assert!(red > 50, "expected red image pixels, got {red}");
+        assert_eq!(red, 0, "image drawn in a table cell");
     }
 
     fn unique_temp_dir() -> PathBuf {

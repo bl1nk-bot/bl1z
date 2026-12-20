@@ -324,7 +324,7 @@ fn is_url(value: &str) -> bool {
         || lower.starts_with("obsidian://")
 }
 
-/// นามสกุลที่แสดงเป็นรูปได้จริง: ตรงกับตัวถอดรหัสที่ base-view เปิดไว้ (png, jpeg, gif, webp, bmp)
+/// นามสกุลที่แสดงเป็นรูปได้จริง: ตรงกับตัวถอดรหัสที่ตัววาดรูปเปิดไว้ (png, jpeg, gif, webp, bmp)
 /// และ SVG ที่ GPUI วาดเอง (.avif ไม่มีตัวถอดแบบ pure Rust จึงแสดงเป็นลิงก์)
 fn is_image_path(value: &str) -> bool {
     let path = value.split(['?', '#']).next().unwrap_or(value);

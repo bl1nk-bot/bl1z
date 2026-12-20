@@ -2,21 +2,19 @@
 //!
 //! ลำดับแบบ Obsidian: path สัมพัทธ์จาก vault ก่อน แล้วค่อยหาตามชื่อไฟล์ทั้ง vault
 //! (ไฟล์ที่ตื้นสุดชนะ ไม่ดูโฟลเดอร์ซ่อนและ symlink) path ที่ออกนอก vault ทั้งทาง `..`,
-//! path เต็ม และ symlink ไม่ถูกใช้ และรูปที่ใหญ่เกิน [`MAX_IMAGE_PIXELS`] ไม่ถูกส่งไปถอดรหัส
+//! path เต็ม และ symlink ไม่ถูกใช้ และรูปที่ใหญ่เกิน [`MAX_IMAGE_PIXELS`] ไม่ถูกยอมรับ
 //!
-//! ทุกครั้งที่อ่านไฟล์ (ตอนหาและตอนถอดรหัส) เปิดไฟล์ก่อนแล้วตรวจว่าไฟล์ที่เปิดอยู่จริงคือไฟล์ใต้ vault
-//! จึงสลับไฟล์ระหว่างตรวจกับอ่านไม่ได้ ชนิดรูปดูจากเนื้อไฟล์ไม่ใช่นามสกุล
-//! SVG ถูกตรวจและอ่านที่นี่ แต่วาดเป็น pixel ฝั่ง GUI (core crate ไม่มี renderer)
+//! ตอนหาเปิดไฟล์ก่อนแล้วตรวจว่าไฟล์ที่เปิดอยู่จริงคือไฟล์ใต้ vault จึงสลับไฟล์ระหว่างตรวจกับอ่านไม่ได้
+//! ชนิดรูปดูจากเนื้อไฟล์ไม่ใช่นามสกุล; SVG ถูกตรวจด้วยตัวอ่าน XML (core crate ไม่มี renderer)
 
 use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Read, Seek};
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use std::time::SystemTime;
 
-/// เพดานจำนวน pixel ของรูปที่ยอมให้ถอดรหัส (4096x4096 ≈ 64 MB เมื่อเป็น RGBA)
+/// เพดานจำนวน pixel ของรูปที่ยอมรับ (4096x4096 ≈ 64 MB เมื่อเป็น RGBA)
 pub const MAX_IMAGE_PIXELS: u64 = 4096 * 4096;
 
 /// เหตุที่ใช้รูปไม่ได้ ให้ผู้เรียกแสดงแทนรูป
@@ -34,37 +32,10 @@ pub enum AssetError {
     ExternalReference,
 }
 
-/// รูปที่หาเจอใน vault: path พร้อมรุ่นของไฟล์ ณ ตอนหา
-///
-/// ใช้เป็น key ของ cache รูปย่อได้ตรง ๆ: ไฟล์ที่ถูกเขียนทับได้รุ่นใหม่ (ขนาดหรือเวลาแก้ไขเปลี่ยน)
-/// เมื่อหาใหม่ จึงไม่แสดงรูปย่อเก่าค้าง
+/// รูปที่หาเจอใน vault และผ่านการตรวจ (อยู่ใต้ vault, ชนิดและขนาดใช้ได้)
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct VaultImage {
-    root: PathBuf,
     path: PathBuf,
-    version: FileVersion,
-}
-
-/// รูปที่อ่านแล้วพร้อมแสดง
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Preview {
-    /// รูป raster ที่ถอดและย่อพอดีกรอบแล้ว (RGBA)
-    Raster(image::RgbaImage),
-    /// ข้อความ SVG ที่ตรวจแล้ว: element แรกเป็น svg, ไม่อ้างไฟล์ภายนอก และยาวไม่เกินเพดาน
-    /// ผู้วาดต้องไม่อ่าน href ที่เป็น path/URL และต้องวาดในกรอบที่แสดง
-    Svg(Vec<u8>),
-}
-
-/// รุ่นของไฟล์จาก metadata ของไฟล์ที่เปิดอยู่
-///
-/// เวลาแก้ไข (mtime) ตั้งย้อนได้ (`cp -p`, `rsync -t`) บน unix จึงใส่ inode และเวลาเปลี่ยนสถานะ
-/// (ctime) ที่ระบบตั้งเองทุกครั้งที่เขียนและผู้ใช้ตั้งเองไม่ได้ เขียนทับด้วยขนาดเท่าเดิมก็ได้รุ่นใหม่
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct FileVersion {
-    len: u64,
-    modified: Option<SystemTime>,
-    /// (inode, ctime วินาที, ctime นาโนวินาที) บน unix
-    changed: Option<(u64, i64, i64)>,
 }
 
 /// ตัวหารูปของ vault หนึ่ง เก็บผลไว้ใช้ซ้ำ (สร้างครั้งเดียวต่อการโหลดตาราง/ภาพย่อ)
@@ -126,13 +97,8 @@ impl AssetIndex {
         }
         let result = self.locate(href).and_then(|path| {
             let file = open_inside(&self.root, &path)?;
-            let version = file_version(&file)?;
             check_image(&mut BufReader::new(file))?;
-            Ok(VaultImage {
-                root: self.root.clone(),
-                path,
-                version,
-            })
+            Ok(VaultImage { path })
         });
         self.cache().insert(href.to_owned(), result.clone());
         result
@@ -223,69 +189,6 @@ impl VaultImage {
     pub fn path(&self) -> &Path {
         &self.path
     }
-
-    /// อ่านรูปเพื่อแสดงในกรอบ `max_width` x `max_height` ของช่องตารางหรือการ์ด
-    ///
-    /// เปิดไฟล์ใหม่และตรวจว่าไฟล์ที่เปิดอยู่จริงยังอยู่ใต้ vault (ไฟล์อาจถูกสลับหลังหา)
-    /// ชนิดรูปดูจากเนื้อไฟล์ รูป raster ตรวจขนาดเทียบ [`MAX_IMAGE_PIXELS`] ก่อนถอดรหัส
-    /// แล้วถอดแค่เฟรมแรก (GIF เคลื่อนไหวเหลือภาพเดียว) ย่อตามสัดส่วนเดิมโดยไม่ขยายรูปที่เล็กกว่ากรอบ
-    /// SVG คืนเป็นข้อความที่ตรวจแล้ว ให้ฝั่ง GUI วาดในกรอบเดียวกัน (core crate ไม่วาด)
-    ///
-    /// # Arguments
-    ///
-    /// * `max_width` - ความกว้างสูงสุดเป็น pixel จริงของจอ
-    /// * `max_height` - ความสูงสูงสุดเป็น pixel จริงของจอ
-    ///
-    /// # Returns
-    ///
-    /// [`Preview`] ของรูป, [`AssetError::OutsideVault`] เมื่อไฟล์ที่เปิดอยู่นอก vault,
-    /// [`AssetError::TooLarge`] เมื่อรูปใหญ่เกินเพดาน หรือ [`AssetError::Unreadable`] เมื่อเปิดหรือถอดรหัสไม่ได้
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// let dir = tempfile::tempdir().unwrap();
-    /// image::RgbaImage::new(40, 20).save(dir.path().join("a.png")).unwrap();
-    /// let found = base_view::asset::AssetIndex::new(dir.path()).resolve_image("a.png").unwrap();
-    /// let base_view::asset::Preview::Raster(preview) = found.decode_preview(100, 10).unwrap() else {
-    ///     panic!("PNG ต้องได้รูป raster");
-    /// };
-    /// assert_eq!(preview.dimensions(), (20, 10));
-    /// ```
-    pub fn decode_preview(&self, max_width: u32, max_height: u32) -> Result<Preview, AssetError> {
-        let (box_width, box_height) = (max_width.max(1), max_height.max(1));
-        let mut reader = BufReader::new(open_inside(&self.root, &self.path)?);
-        match check_image(&mut reader)? {
-            ImageContent::Svg(text) => Ok(Preview::Svg(text)),
-            ImageContent::Raster(format) => {
-                reader.rewind().map_err(|error| unreadable(&error))?;
-                decode_raster(reader, format, box_width, box_height).map(Preview::Raster)
-            }
-        }
-    }
-}
-
-/// สลับช่องสีแดงกับน้ำเงินของทุก pixel (RGBA ↔ BGRA) สำหรับตัววาดที่รับ pixel แบบ BGRA
-///
-/// # Arguments
-///
-/// * `image` - รูปที่จะสลับช่องสีในที่
-///
-/// # Returns
-///
-/// ไม่มี; `image` ถูกแก้ในที่
-///
-/// # Examples
-///
-/// ```
-/// let mut red = image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 0, 255]));
-/// base_view::asset::swap_red_blue(&mut red);
-/// assert_eq!(red.get_pixel(0, 0).0, [0, 0, 255, 255]);
-/// ```
-pub fn swap_red_blue(image: &mut image::RgbaImage) {
-    for pixel in image.pixels_mut() {
-        pixel.0.swap(0, 2);
-    }
 }
 
 fn unreadable(error: &dyn std::fmt::Display) -> AssetError {
@@ -328,22 +231,6 @@ fn open_inside(root: &Path, path: &Path) -> Result<File, AssetError> {
     Ok(file)
 }
 
-fn file_version(file: &File) -> Result<FileVersion, AssetError> {
-    let metadata = file.metadata().map_err(|error| unreadable(&error))?;
-    #[cfg(unix)]
-    let changed = {
-        use std::os::unix::fs::MetadataExt;
-        Some((metadata.ino(), metadata.ctime(), metadata.ctime_nsec()))
-    };
-    #[cfg(not(unix))]
-    let changed = None;
-    Ok(FileVersion {
-        len: metadata.len(),
-        modified: metadata.modified().ok(),
-        changed,
-    })
-}
-
 /// ชื่อไฟล์ → path ที่ตื้นสุด (เดินทีละชั้น เรียงชื่อในชั้นเพื่อผลคงที่)
 /// ข้ามโฟลเดอร์/ไฟล์ที่ขึ้นต้นด้วย `.` และ symlink ทั้งหมด กันวนซ้ำและกันหลุดนอก vault
 fn index_names(root: &Path) -> HashMap<OsString, PathBuf> {
@@ -372,22 +259,13 @@ fn index_names(root: &Path) -> HashMap<OsString, PathBuf> {
     names
 }
 
-/// ชนิดรูปที่ดูจากเนื้อไฟล์
-enum ImageContent {
-    /// ข้อความ SVG ทั้งไฟล์
-    Svg(Vec<u8>),
-    /// รูป raster ที่ตัวถอดรหัสรู้จัก (ขนาดผ่านเพดานแล้ว)
-    Raster(image::ImageFormat),
-}
-
 /// ดูชนิดรูปจากเนื้อไฟล์แล้วตรวจตามชนิด: raster อ่านขนาดจากหัวไฟล์ไม่ให้เกิน [`MAX_IMAGE_PIXELS`]
 /// SVG ต้องไม่อ้างไฟล์ภายนอก และข้อความยาวไม่เกินขนาดรูป RGBA ที่ใหญ่สุดที่ยอม (กันอ่านไฟล์มหึมาเข้าหน่วยความจำ)
-fn check_image(reader: &mut BufReader<File>) -> Result<ImageContent, AssetError> {
+fn check_image(reader: &mut BufReader<File>) -> Result<(), AssetError> {
     let head = reader.fill_buf().map_err(|error| unreadable(&error))?;
-    if let Ok(format) = image::guess_format(head) {
+    if image::guess_format(head).is_ok() {
         let size = imagesize::reader_size(&mut *reader).map_err(|error| unreadable(&error))?;
-        check_pixels(size.width as u64, size.height as u64)?;
-        return Ok(ImageContent::Raster(format));
+        return check_pixels(size.width as u64, size.height as u64);
     }
     let limit = MAX_IMAGE_PIXELS * 4;
     let mut text = Vec::new();
@@ -400,8 +278,7 @@ fn check_image(reader: &mut BufReader<File>) -> Result<ImageContent, AssetError>
     }
     let text =
         String::from_utf8(text).map_err(|_| AssetError::Unreadable("ไม่ใช่รูปที่รองรับ".into()))?;
-    check_svg(&text)?;
-    Ok(ImageContent::Svg(text.into_bytes()))
+    check_svg(&text)
 }
 
 /// ตรวจว่ารูปขนาด `width` x `height` ไม่เกิน [`MAX_IMAGE_PIXELS`]
@@ -460,46 +337,4 @@ fn check_svg(text: &str) -> Result<(), AssetError> {
         return Err(AssetError::ExternalReference);
     }
     Ok(())
-}
-
-/// ถอดเฟรมแรกของรูป raster แล้วย่อให้พอดีกรอบ (ไม่ขยายรูปที่เล็กกว่ากรอบ)
-///
-/// ถอดรหัสเต็มขนาดก่อนแล้วจึงย่อ (ตัวถอดรหัสย่อระหว่างถอดไม่ได้): รูปเต็มอยู่ในหน่วยความจำ
-/// แค่ระหว่างย่อ ส่วนที่คืนไปคือรูปเล็ก รูปกว้างมากจึงไม่ค้างแถว pixel ยาวเท่ารูปจริง
-fn decode_raster(
-    reader: BufReader<File>,
-    format: image::ImageFormat,
-    box_width: u32,
-    box_height: u32,
-) -> Result<image::RgbaImage, AssetError> {
-    use image::ImageDecoder;
-    let mut decoder = image::ImageReader::with_format(reader, format)
-        .into_decoder()
-        .map_err(|error| unreadable(&error))?;
-    // ตัวถอดรหัสอาจเห็นขนาดต่างจากที่ imagesize อ่าน (หัวไฟล์หลอก): ตรวจอีกครั้งก่อนถอด
-    let (width, height) = decoder.dimensions();
-    check_pixels(u64::from(width), u64::from(height))?;
-    // หมุนตาม EXIF เหมือนที่ GPUI ทำกับรูปเต็ม
-    let orientation = decoder.orientation().map_err(|error| unreadable(&error))?;
-    let mut decoded =
-        image::DynamicImage::from_decoder(decoder).map_err(|error| unreadable(&error))?;
-    decoded.apply_orientation(orientation);
-    let (width, height) = (u64::from(decoded.width()), u64::from(decoded.height()));
-    let (box_width, box_height) = (u64::from(box_width), u64::from(box_height));
-    if width <= box_width && height <= box_height {
-        return Ok(decoded.into_rgba8());
-    }
-    // ด้านที่ชนกรอบก่อนกำหนดอัตราย่อ อีกด้านตามสัดส่วนเดิม ปัดขึ้นอย่างน้อย 1 pixel
-    let (shown_width, shown_height) = if width * box_height > box_width * height {
-        (box_width, (height * box_width).div_ceil(width).max(1))
-    } else {
-        ((width * box_height).div_ceil(height).max(1), box_height)
-    };
-    Ok(decoded
-        .resize_exact(
-            shown_width as u32,
-            shown_height as u32,
-            image::imageops::FilterType::Triangle,
-        )
-        .into_rgba8())
 }

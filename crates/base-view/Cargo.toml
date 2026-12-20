@@ -12,8 +12,8 @@ jiff = "1.1"
 imagesize = "0.15"
 # อ่าน SVG เป็น XML เพื่อตรวจราก svg และ href ที่อ้างไฟล์อื่น (ตัวอ่าน ไม่ใช่ตัววาด)
 roxmltree = "0.21"
-# ถอดรหัสรูปแล้วย่อเหลือขนาดที่แสดง (ไม่เก็บรูปเต็มขนาดไว้ในหน่วยความจำ)
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+# ดูชนิดรูปจากหัวไฟล์ (ไม่ถอดรหัสภาพ)
+image = { version = "0.25", default-features = false }
 # เทียบว่าไฟล์ที่เปิดอยู่คือไฟล์เดียวกับ path จริงใต้ vault (กันการสลับไฟล์ระหว่างตรวจกับอ่าน)
 same-file = "1"
 
@@ -25,4 +25,6 @@ serde_yaml = "0.9"
 thiserror = "2"
 
 [dev-dependencies]
+# เขียนไฟล์รูปทดสอบ
+image = { version = "0.25", default-features = false, features = ["png"] }
 tempfile = "3"
