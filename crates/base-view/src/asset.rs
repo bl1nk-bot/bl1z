@@ -200,16 +200,18 @@ impl AssetIndex {
     /// เปิดและตรวจเนื้อไฟล์ `path` ครั้งเดียวต่อไฟล์จริง (path หลังตาม symlink) แล้วจำผลไว้
     fn check_file(&self, path: &Path) -> Result<(), AssetError> {
         let real = fs::canonicalize(path).map_err(|_| AssetError::NotFound)?;
-        let mut checked = self
-            .checked
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        if let Some(found) = checked.get(&real) {
+        let lock = || {
+            self.checked
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner())
+        };
+        if let Some(found) = lock().get(&real) {
             return found.clone();
         }
+        // ตรวจโดยไม่ถือ lock: การอ่านและตรวจ SVG ใช้เวลา การหารูปอื่นจาก thread อื่นไม่ต้องรอ
         let result =
             open_inside(&self.root, path).and_then(|file| check_image(&mut BufReader::new(file)));
-        checked.insert(real, result.clone());
+        lock().insert(real, result.clone());
         result
     }
 

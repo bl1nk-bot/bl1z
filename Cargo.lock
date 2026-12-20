@@ -793,7 +793,6 @@ dependencies = [
  "image",
  "imagesize",
  "jiff 1.1.1",
- "libc",
  "roxmltree",
  "rustix",
  "serde",
