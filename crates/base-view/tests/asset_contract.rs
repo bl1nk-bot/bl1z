@@ -479,3 +479,119 @@ fn only_documents_rooted_at_svg_are_svg() {
         Ok(root.join("declared.svg"))
     );
 }
+
+/// สร้างไฟล์ `name` (ชื่อที่ไม่มีที่อื่นใน vault) แล้วสลับไปมาระหว่างสองแบบ (`first` แล้ว `second`) จนกว่า `stop` จะเป็น true
+/// แต่ละแบบสร้างที่ชื่อชั่วคราวก่อนแล้ว rename ทับ จึงสลับแบบ atomic เหมือนโปรแกรมที่เขียนไฟล์จริง
+#[cfg(unix)]
+fn keep_swapping(
+    root: PathBuf,
+    name: &'static str,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    first: impl Fn(&Path) + Send + 'static,
+    second: impl Fn(&Path) + Send + 'static,
+) -> std::thread::JoinHandle<()> {
+    // แบบแรกมีอยู่ก่อนเริ่มหา: ไม่มีช่วงที่ไฟล์ยังไม่ถูกสร้าง
+    let staged = root.join("staged.tmp");
+    first(&staged);
+    fs::rename(&staged, root.join(name)).unwrap();
+    std::thread::spawn(move || {
+        while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+            for make in [&first as &dyn Fn(&Path), &second] {
+                let _ = fs::remove_file(&staged);
+                make(&staged);
+                fs::rename(&staged, root.join(name)).unwrap();
+            }
+        }
+    })
+}
+
+/// เรียก `check` ซ้ำในอีก thread ไม่เกิน 3 วินาที คืน false ถ้าการหาครั้งไหนค้างเกิน 5 วินาที
+#[cfg(unix)]
+fn repeat_for_a_while(check: impl Fn() + Send + 'static) -> bool {
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let start = std::time::Instant::now();
+        while start.elapsed() < std::time::Duration::from_secs(3) {
+            check();
+            let _ = send.send(());
+        }
+    });
+    loop {
+        match receive.recv_timeout(std::time::Duration::from_secs(5)) {
+            Ok(()) => continue,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return true,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => return false,
+        }
+    }
+}
+
+// รูปที่ถูกสลับไปมาระหว่างไฟล์ธรรมดากับ FIFO ระหว่างที่หา: การหาทุกครั้งต้องจบ ไม่ค้างรอคนเขียน pipe
+// (ทุกขั้นหลังเปิดไฟล์ต้องดูจากไฟล์ที่เปิดอยู่ ไม่เปิด path ซ้ำแบบที่ค้างได้)
+#[cfg(unix)]
+#[test]
+fn image_swapped_with_fifo_never_hangs() {
+    let vault = Fixture::new();
+    let root = vault.root();
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let swapper = keep_swapping(
+        root.clone(),
+        "swapped.png",
+        stop.clone(),
+        |path| fs::write(path, png(2, 2)).unwrap(),
+        |path| {
+            let path = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
+            assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+        },
+    );
+    let finished = repeat_for_a_while(move || {
+        let _ = AssetIndex::new(&root).resolve_image("swapped.png");
+    });
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    assert!(finished, "การหารูปค้างที่ไฟล์ที่ถูกสลับเป็น FIFO");
+    swapper.join().unwrap();
+}
+
+// รูปที่ถูกสลับไปมาระหว่าง symlink ที่ชี้ไปรูปนอก vault กับไฟล์ข้อความใน vault ระหว่างที่หา:
+// การหาต้องไม่สำเร็จเลยสักครั้ง เพราะรูปเดียวที่อ่านได้คือรูปนอก vault
+// (ตรวจว่าอยู่ใน vault จากไฟล์ที่เปิดอยู่จริง ไม่ใช่จาก path ที่อาจถูกสลับระหว่างตรวจ)
+#[cfg(unix)]
+#[test]
+fn image_swapped_with_outside_symlink_never_resolves() {
+    let vault = Fixture::new();
+    let root = vault.root();
+    let outside = vault.0.path().join("outside.png");
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let swapper = keep_swapping(
+        root.clone(),
+        "swapped.png",
+        stop.clone(),
+        move |path| std::os::unix::fs::symlink(&outside, path).unwrap(),
+        |path| fs::write(path, b"not an image").unwrap(),
+    );
+    let leaked = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let seen = leaked.clone();
+    let finished = repeat_for_a_while(move || {
+        if AssetIndex::new(&root).resolve_image("swapped.png").is_ok() {
+            seen.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    });
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    swapper.join().unwrap();
+    assert!(finished, "การหารูปค้าง");
+    assert!(
+        !leaked.load(std::sync::atomic::Ordering::Relaxed),
+        "ได้รูปนอก vault มาจากไฟล์ที่ถูกสลับ"
+    );
+}
+
+// `<image href="">` (href ว่าง) ไม่โหลดไฟล์ใด จึงไม่นับเป็นการอ้างไฟล์ภายนอก SVG นั้นยังใช้ได้
+#[test]
+fn empty_image_href_is_not_an_external_reference() {
+    let vault = Fixture::new();
+    let root = vault.root();
+    vault.write(
+        "empty.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg"><image href=""/><feImage href="  "/></svg>"#,
+    );
+    assert_eq!(resolve(&root, "empty.svg"), Ok(root.join("empty.svg")));
+}
