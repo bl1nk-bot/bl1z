@@ -1,36 +1,52 @@
-# Buildkite = gate หนักฝั่ง Linux (agent ของเราเอง → ไม่กินนาที GitHub/CircleCI)
+# Buildkite = บ้านของ "test pipeline" ของโปรเจ็คนี้
 #
-# นโยบายค่า CI ทั้ง repo อยู่ใน docs/CI.md — สรุป:
-#   ที่นี่ทำ: fmt / check / test / clippy / GPUI render probe (งานที่กิน CPU หนัก)
-#   ที่นี่ไม่ทำ: publish crate, แนบรีลีส, Windows build (มีเจ้าอื่นรับไปแล้ว)
+# จุดแข็งที่เราใช้จริง (แบบเดียวกับ GH Actions ไม่ได้):
+#   - pipeline as code + group/depends_on → เห็นลำดับงานชัด
+#   - emoji ใน label → กวาดตาแล้วรู้ว่าขั้นไหนคืออะไร ไม่ต้องอ่านชื่อยาว
+#   - `buildkite-agent annotate` → สรุป "สาเหตุที่พัง" บนหัวหน้า build (ไม่ต้องไล่ log)
+#   - artifact_paths → เก็บ log/ภาพ probe ไว้ดูย้อนหลัง
+#   - concurrency_group → push รัว ๆ ไม่ต่อคิว build ซ้อน
 #
-# ทุก step เรียก scripts/verify.sh เพื่อไม่ให้เกณฑ์ตรวจแตกเป็นสองชุด
+# gate ของ GitHub/CircleCI ไม่รัน fmt/test/clippy ซ้ำ (ดู docs/CI.md)
 steps:
-  - label: ":rust: verify (fmt/check/test/clippy)"
-    command: ./scripts/verify.sh --no-render
-    timeout_in_minutes: 45
-    concurrency: 1
-    concurrency_group: bl1z-verify
-    agents:
-      queue: "${BUILDKITE_AGENT_QUEUE:-default}"
-    retry:
-      automatic:
-        # agent หลุด/เน็ตสะดุด ไม่ใช่โค้ดพัง — ลองใหม่ครั้งเดียว
-        - exit_status: -1
-          limit: 1
-        - exit_status: 255
-          limit: 1
+  - group: ":rust: Gate (Linux)"
+    key: gate
+    steps:
+      - label: ":test_tube: verify · fmt / check / test / clippy"
+        key: verify
+        command: .buildkite/verify.sh
+        timeout_in_minutes: 45
+        concurrency: 1
+        concurrency_group: bl1z-verify
+        artifact_paths:
+          - "verify.log"
+        agents:
+          queue: "${BUILDKITE_AGENT_QUEUE:-default}"
+        retry:
+          automatic:
+            # agent หลุด/เน็ตสะดุด ไม่ใช่โค้ดพัง — ลองใหม่ครั้งเดียว
+            - exit_status: -1
+              limit: 1
+            - exit_status: 255
+              limit: 1
 
-  - wait
-
-  - label: ":frame_with_selector_rulers: gpui render probe"
-    # exit 2 = agent ไม่มี graphics adapter (ข้ามได้); ภาพว่างหรือ error อื่น = fail
-    command: |-
-      set +e
-      cargo run -p base-gpui-thumbnail --features gpui-render --example render_probe
-      code=$$?
-      if [ "$$code" -eq 2 ]; then echo "headless renderer unavailable on this agent; skipping"; exit 0; fi
-      exit "$$code"
-    timeout_in_minutes: 30
-    concurrency: 1
-    concurrency_group: bl1z-render-probe
+      - label: ":frame_with_selector_rulers: gpui render probe"
+        key: probe
+        depends_on: verify
+        # exit 2 = agent ไม่มี graphics adapter (ข้ามได้); ภาพว่างหรือ error อื่น = fail
+        command: |-
+          set +e
+          cargo run -p base-gpui-thumbnail --features gpui-render --example render_probe
+          code=$$?
+          if [ "$$code" -eq 2 ]; then
+            echo "headless renderer unavailable on this agent; skipping"
+            buildkite-agent annotate --style warning --context probe \
+              "### :warning: ข้าม render probe — agent นี้ไม่มี graphics adapter" || true
+            exit 0
+          fi
+          exit "$$code"
+        timeout_in_minutes: 30
+        concurrency: 1
+        concurrency_group: bl1z-render-probe
+        artifact_paths:
+          - "**/base-gpui-thumbnail-probe.png"

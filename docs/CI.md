@@ -46,6 +46,17 @@
 **Codecov ไม่มีต้นทุนนาทีเพิ่ม** เพราะไม่ได้สร้าง job ใหม่: เป็น step ต่อท้าย job
 `linux-coverage` ที่สร้าง `lcov.info` อยู่แล้ว (ถ้าไม่มี `CODECOV_TOKEN` จะข้ามและเก็บ artifact แทน)
 
+## Buildkite conventions (ที่ใช้อยู่)
+
+- **emoji ใน label** บอกชนิดงานด้วยภาพ ไม่ต้องอ่านชื่อยาว:
+  `:rust:` toolchain/compile · `:test_tube:` test · `:frame_with_selector_rulers:` render/ภาพ · `:warning:` ข้ามเพราะ environment · `:x:` fail
+- **annotation แทนการอ่าน log**: `.buildkite/verify.sh` เก็บ log ลง `verify.log` แล้ว `buildkite-agent annotate`
+  สรุปเฉพาะบรรทัดที่บอกสาเหตุ (`error[`, `test result: FAILED`, `panicked at`, `-->`) ขึ้นหัวหน้า build
+  → คนเปิด build เห็นสาเหตุทันที ไม่ต้องเลื่อนหา
+- **artifact**: `verify.log` และ `base-gpui-thumbnail-probe.png` ถูกเก็บไว้ดูย้อนหลัง
+- **group + depends_on**: `Gate (Linux)` มี `verify` → `probe` ตามลำดับ
+- **retry** เฉพาะ `exit_status -1/255` (agent หลุด/เน็ต) เท่านั้น — ไม่ retry โค้ดพัง (จะกลบปัญหา)
+
 ## กฎที่บังคับในไฟล์จริง
 
 1. ทุก workflow มี `concurrency` (Buildkite ใช้ `concurrency_group`) → push รัวไม่จ่ายซ้ำ

@@ -1,0 +1,10 @@
+# ตั้งค่าหน้า "New issue"
+# ไม่มี template ซ้ำ (เดิมมีทั้ง .yml และ markdown/ ที่ GitHub ไม่ได้อ่าน = ของตาย)
+blank_issues_enabled: false
+contact_links:
+  - name: "📖 วิธีรัน/ตรวจในเครื่อง (ก่อนแจ้งปัญหา)"
+    url: https://github.com/bl1nk-bot/bl1z/blob/main/CONTRIBUTING.md
+    about: "gate ในเครื่อง: ./scripts/verify.sh --no-render · pinning: python3 tools/check_pinning.py"
+  - name: "🧭 นโยบาย CI (ใครรันอะไร)"
+    url: https://github.com/bl1nk-bot/bl1z/blob/main/docs/CI.md
+    about: "ตารางเจ้าภาพ Buildkite / CircleCI / GitHub Actions และวิธีประหยัดนาที"
