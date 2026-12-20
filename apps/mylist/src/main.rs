@@ -19,6 +19,7 @@ mod keymap;
 #[cfg(feature = "desktop")]
 mod metrics;
 #[cfg(feature = "desktop")]
+#[cfg(feature = "desktop")]
 mod settings;
 #[cfg(feature = "desktop")]
 mod table;

@@ -18,6 +18,7 @@ fn main() {
             cells: BTreeMap::from([("title".to_owned(), "Embedded Base".to_owned())]),
         }],
         cell_errors: Vec::new(),
+        total_rows: 1,
     };
 
     let image = match render_thumbnail(&plan, ThumbnailSize::new(320, 180)) {
@@ -46,7 +47,20 @@ fn main() {
         image.height(),
         colors.len()
     );
-    image.save("target/base-gpui-thumbnail-probe.png").unwrap();
+    // บันทึกในโฟลเดอร์ build จริง (CARGO_TARGET_DIR ถ้าตั้งไว้) ไม่ใช่ `target/` ตายตัว
+    let out_dir = std::path::PathBuf::from(
+        std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| "target".into()),
+    );
+    let out_path = out_dir.join("base-gpui-thumbnail-probe.png");
+    if let Err(error) = std::fs::create_dir_all(&out_dir).and_then(|()| {
+        image
+            .save(&out_path)
+            .map_err(|error| std::io::Error::other(error.to_string()))
+    }) {
+        eprintln!("save probe image {} failed: {error}", out_path.display());
+        std::process::exit(1);
+    }
+    println!("saved {}", out_path.display());
     if drawn < 50 || colors.len() < 2 {
         eprintln!("render produced a blank image");
         std::process::exit(1);

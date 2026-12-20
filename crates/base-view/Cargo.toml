@@ -9,9 +9,24 @@ bl1z = { path = "../bl1z" }
 csv = "1"
 chrono = "0.4"
 jiff = "1.1"
+imagesize = "0.15"
+# อ่าน SVG เป็น XML เพื่อตรวจราก svg และ href ที่อ้างไฟล์อื่น (ตัวอ่าน ไม่ใช่ตัววาด)
+roxmltree = "0.21"
+# ดูชนิดรูปจากหัวไฟล์ (ไม่ถอดรหัสภาพ)
+image = { version = "0.25", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_yaml = "0.9"
 thiserror = "2"
 
+[target.'cfg(unix)'.dependencies]
+# เปิดไฟล์รูปทีละชั้นจากโฟลเดอร์ vault ด้วย openat + O_NOFOLLOW และเปิดแบบ O_NONBLOCK (API ที่ไม่ต้องใช้ unsafe)
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+# path จริงของไฟล์ที่เปิดอยู่ (จากระบบ ไม่ใช่การ resolve path ซ้ำ) ใช้ตรวจว่าไฟล์อยู่ใต้ vault
+filepath = "0.2"
+
 [dev-dependencies]
+# เขียนไฟล์รูปทดสอบ
+image = { version = "0.25", default-features = false, features = ["png"] }
 tempfile = "3"

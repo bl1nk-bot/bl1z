@@ -1,4 +1,4 @@
-use crate::{RenderColumn, RenderPlan, RenderRow};
+use crate::{RenderColumn, RenderPlan, RenderRow, ThumbnailSize, MAX_THUMBNAIL_SIDE};
 use anyhow::Result;
 use base_view::{display_property_value, DisplayContext, DisplayValue};
 use gpui::{div, prelude::*, px, rgb, size, App, AppContext, HeadlessAppContext, Render, Window};
@@ -51,42 +51,14 @@ pub fn is_renderer_unavailable(error: &anyhow::Error) -> bool {
 /// สีพื้นหลังของภาพ; probe และ test ใช้ตรวจว่าภาพว่างหรือไม่
 pub const BACKGROUND: u32 = 0x20242b;
 
-/// Fixed pixel dimensions for a thumbnail or cover image.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ThumbnailSize {
-    pub width: u32,
-    pub height: u32,
-}
-
-impl ThumbnailSize {
-    pub const fn new(width: u32, height: u32) -> Self {
-        Self { width, height }
-    }
-}
-
 /// Render a resolved Base plan through the repository-owned GPUI platform source.
 ///
 /// This is an offscreen image path: it does not create a user-facing window or
 /// replace an iframe. If the host has no usable graphics adapter, the platform
 /// error is returned to the caller instead of silently returning a fake image.
 pub fn render_thumbnail(plan: &RenderPlan, dimensions: ThumbnailSize) -> Result<RgbaImage> {
-    let text_system = Arc::new(CosmicTextSystem::new("sans-serif"));
-    let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(()), || {
-        current_headless_renderer()
-    });
-    let view_plan = plan.clone();
-    let window = cx.open_window(
-        size(px(dimensions.width as f32), px(dimensions.height as f32)),
-        move |_window, app: &mut App| app.new(|_| ThumbnailView { plan: view_plan }),
-    )?;
-    cx.run_until_parked();
-    // `Window::render_to_image` แปลง frame ที่วาดล่าสุด จึงต้องวาด frame ก่อน capture
-    let image = cx.update_window(window.into(), |_, window, cx| {
-        window.draw(cx).clear(cx);
-        window.render_to_image()
-    })??;
-    cx.run_until_parked();
-    // headless platform วาดตาม scale factor คงที่ (2x บน CI) จึงย่อกลับเป็นขนาดที่ขอ
+    let image = capture_frame(plan, dimensions)?;
+    // frame ที่วาด 2 เท่า (ดู render_scale) ย่อกลับเป็นขนาดที่ขอ
     if (image.width(), image.height()) == (dimensions.width, dimensions.height) {
         return Ok(image);
     }
@@ -96,6 +68,41 @@ pub fn render_thumbnail(plan: &RenderPlan, dimensions: ThumbnailSize) -> Result<
         dimensions.height,
         image::imageops::FilterType::Lanczos3,
     ))
+}
+
+/// scale ที่ใช้วาด: 2 เท่าให้ตัวอักษรคมเมื่อ frame 2 เท่ายังไม่เกิน [`MAX_THUMBNAIL_SIDE`]
+/// ไม่อย่างนั้นวาด 1 เท่า เพื่อให้ frame จริงไม่เกินเพดานเดียวกับขนาดที่ขอ
+fn render_scale(dimensions: ThumbnailSize) -> f32 {
+    if dimensions.width.max(dimensions.height) * 2 <= MAX_THUMBNAIL_SIDE {
+        2.0
+    } else {
+        1.0
+    }
+}
+
+/// วาด plan หนึ่ง frame แล้วคืนภาพตามขนาด pixel จริงที่ renderer วาด (ก่อนย่อ)
+fn capture_frame(plan: &RenderPlan, dimensions: ThumbnailSize) -> Result<RgbaImage> {
+    // ขนาดผิดต้องคืน error ที่อ่านได้ก่อนสร้าง context/หน้าต่างของ GPUI
+    dimensions.validate()?;
+    let text_system = Arc::new(CosmicTextSystem::new("sans-serif"));
+    let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(()), || {
+        current_headless_renderer()
+    });
+    let scale = render_scale(dimensions);
+    let view_plan = plan.clone();
+    let window = cx.open_window(
+        size(px(dimensions.width as f32), px(dimensions.height as f32)),
+        move |_window, app: &mut App| app.new(|_| ThumbnailView { plan: view_plan }),
+    )?;
+    cx.simulate_window_scale_factor_change(window.into(), scale);
+    cx.run_until_parked();
+    // `Window::render_to_image` แปลง frame ที่วาดล่าสุด จึงต้องวาด frame ก่อน capture
+    let image = cx.update_window(window.into(), |_, window, cx| {
+        window.draw(cx).clear(cx);
+        window.render_to_image()
+    })??;
+    cx.run_until_parked();
+    Ok(image)
 }
 
 struct ThumbnailView {
@@ -117,6 +124,14 @@ impl Render for ThumbnailView {
             .rows
             .iter()
             .map(|row| render_row(row, &self.plan.columns));
+        // แถวที่ไม่ได้วาดเพราะ cap ต้องบอกจำนวน ไม่ให้ภาพดูเหมือนข้อมูลมีแค่นั้น
+        let hidden = self.plan.total_rows.saturating_sub(self.plan.rows.len());
+        let more = (hidden > 0).then(|| {
+            div()
+                .text_xs()
+                .text_color(rgb(0x8b93a1))
+                .child(format!("+{hidden} more"))
+        });
         div()
             .flex()
             .flex_col()
@@ -126,7 +141,18 @@ impl Render for ThumbnailView {
             .bg(rgb(BACKGROUND))
             .child(title)
             .child(column_header)
-            .children(rows)
+            // แถวกินที่ที่เหลือและถูกตัดเมื่อล้น เพื่อให้ "+N more" ยังอยู่ในภาพเสมอ
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .overflow_hidden()
+                    .children(rows),
+            )
+            .children(more)
     }
 }
 
@@ -153,6 +179,7 @@ fn render_row(row: &RenderRow, columns: &[RenderColumn]) -> impl IntoElement {
     let cells = columns.iter().map(|column| {
         let value = row.cells.get(&column.key).cloned().unwrap_or_default();
         let display = display_property_value(&column.key, &value, DisplayContext::preview());
+        // ตารางไม่วาดรูป: ช่องที่อ้างรูปแสดงชื่อไฟล์ (รูปแสดงในวิว cards)
         let (text, underlined) = match display {
             DisplayValue::Text(text) | DisplayValue::Source(text) => (text, false),
             DisplayValue::UnderlinedUrl { label, .. } => (label, true),
@@ -194,4 +221,39 @@ pub(crate) fn non_background_pixels(image: &RgbaImage) -> usize {
         0xff,
     ];
     image.pixels().filter(|pixel| pixel.0 != background).count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plan() -> RenderPlan {
+        RenderPlan {
+            view_name: "Frame".into(),
+            columns: Vec::new(),
+            rows: Vec::new(),
+            cell_errors: Vec::new(),
+            total_rows: 0,
+        }
+    }
+
+    // ภาพย่อกว้าง 3000 จุด: frame ที่ renderer วาดจริงต้องไม่กว้างเกิน MAX_THUMBNAIL_SIDE
+    // (ไม่ใช่วาด 2 เท่าเป็น 6000 แล้วค่อยย่อ ซึ่งคำขอ 4096x4096 จะกลายเป็น 8192x8192)
+    #[test]
+    fn rendered_frame_never_exceeds_the_side_limit() {
+        let frame = match capture_frame(&plan(), ThumbnailSize::new(3000, 10)) {
+            Ok(frame) => frame,
+            Err(error) if crate::is_renderer_unavailable(&error) => {
+                eprintln!("skipping: headless renderer unavailable: {error:#}");
+                return;
+            }
+            Err(error) => panic!("capture failed: {error:#}"),
+        };
+        assert!(
+            frame.width() <= MAX_THUMBNAIL_SIDE && frame.height() <= MAX_THUMBNAIL_SIDE,
+            "{}x{}",
+            frame.width(),
+            frame.height()
+        );
+    }
 }

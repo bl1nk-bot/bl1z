@@ -3,8 +3,12 @@
 //! ทุกสีมาจากธีม: `tokens.table_head`, `tokens.table`, `table_row_border`,
 //! `foreground`, `muted_foreground` — ไม่มีสี hardcode
 
+use base_view::asset::AssetIndex;
 use base_view::dataset::Row;
-use base_view::{infer_property_type, PropertyType, RowGroup, Table};
+use base_view::{
+    display_property_value, infer_property_type, DisplayContext, DisplayValue, PropertyType,
+    RowGroup, Table,
+};
 use gpui::component::ActiveTheme;
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, App, SharedString};
@@ -21,6 +25,7 @@ const CELL_PX: f32 = 10.0;
 /// `summaries` = แถวสรุปท้ายตาราง
 pub fn render(
     table: &Table,
+    assets: Option<&AssetIndex>,
     groups: Option<&[RowGroup]>,
     summaries: &BTreeMap<String, String>,
     labels: &[(String, String)],
@@ -79,16 +84,17 @@ pub fn render(
                 let value = row.cells.get(column).cloned().unwrap_or_default();
                 let empty = value.is_empty();
                 let numeric = base_view::property_type::is_numeric_text(&value);
+                let content: AnyElement = if empty {
+                    SharedString::from("—").into_any_element()
+                } else {
+                    cell_content(column, &value, assets)
+                };
                 let mut el = cell()
                     .bg(row_bg)
                     .hover(move |style| style.bg(row_hover))
                     .text_color(if empty { muted } else { fg })
                     .border_color(line)
-                    .child(SharedString::from(if empty {
-                        "—".to_owned()
-                    } else {
-                        value
-                    }));
+                    .child(content);
                 if numeric {
                     el = el.justify_end();
                 }
@@ -202,6 +208,51 @@ pub fn render(
         .into_any_element()
 }
 
+/// สิ่งที่ช่องหนึ่งแสดง ตัดสินจากค่าและไฟล์ใน vault (แยกจากการสร้าง element เพื่อทดสอบได้)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CellContent {
+    /// รูปที่ใช้ไม่ได้: แสดง path และเหตุผลให้เห็น ไม่ซ่อน
+    Warning(String),
+    /// ลิงก์ขีดเส้นใต้ (หลายลิงก์คั่นด้วย " · ")
+    Link(String),
+    Text(String),
+}
+
+/// ค่าในช่องตามนโยบายแสดงผลของ base-view: ลิงก์ขีดเส้นใต้
+///
+/// ตารางไม่วาดรูป (รูปแสดงในวิว cards) จึงตรวจแค่ที่ตอนหารูปตรวจได้โดยไม่ถอดรหัส:
+/// รูปที่หาเจอใน vault แสดงเป็นลิงก์ชื่อไฟล์ ส่วนที่หาไม่เจอ อยู่นอก vault ใหญ่เกิน
+/// อ่านหัวไฟล์ไม่ได้ หรือ SVG ที่อ้างไฟล์ภายนอก แสดงเหตุผล ไม่ซ่อน
+/// (ข้อมูลภาพที่เสียกลางไฟล์รู้ได้ตอนถอดรหัสเท่านั้น ซึ่งตารางไม่ทำ)
+pub(crate) fn cell_display(column: &str, value: &str, assets: Option<&AssetIndex>) -> CellContent {
+    match display_property_value(column, value, DisplayContext::preview()) {
+        DisplayValue::Image { source } => {
+            let resolved = assets
+                .map(|assets| assets.resolve_image(&source))
+                .unwrap_or(Err(base_view::asset::AssetError::NotFound));
+            match resolved {
+                Ok(_) => CellContent::Link(source),
+                Err(error) => CellContent::Warning(format!("⚠ {source}: {error}")),
+            }
+        }
+        DisplayValue::UnderlinedUrl { label, .. } => CellContent::Link(label),
+        DisplayValue::UnderlinedUrls { urls } => CellContent::Link(urls.join(" · ")),
+        DisplayValue::Text(text) | DisplayValue::Source(text) => CellContent::Text(text),
+    }
+}
+
+fn cell_content(column: &str, value: &str, assets: Option<&AssetIndex>) -> AnyElement {
+    match cell_display(column, value, assets) {
+        CellContent::Warning(text) | CellContent::Text(text) => {
+            SharedString::from(text).into_any_element()
+        }
+        CellContent::Link(label) => div()
+            .underline()
+            .child(SharedString::from(label))
+            .into_any_element(),
+    }
+}
+
 /// ไอคอนประจำชนิด property
 fn icon_for(kind: PropertyType) -> crate::icons::AppIcon {
     use crate::icons::AppIcon;
@@ -229,4 +280,40 @@ fn cell() -> gpui::Div {
         .border_r_1()
         .text_size(px(crate::metrics::FONT_CONTENT))
         .overflow_hidden()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // ตารางไม่วาดรูป: ช่องที่อ้างรูปที่มีใน vault ได้ชื่อไฟล์เป็นลิงก์, รูปที่ไม่มีหรือใช้ไม่ได้ได้ข้อความเตือน
+    // พร้อมเหตุผล, ลิงก์ note ได้ลิงก์, ลิงก์หลายตัวได้ลิงก์คั่น " · ", ข้อความธรรมดาได้ข้อความ
+    #[test]
+    fn cells_show_image_links_and_warnings_by_value() {
+        let vault = tempfile::tempdir().unwrap();
+        image::RgbaImage::new(2, 2)
+            .save(vault.path().join("cover.png"))
+            .unwrap();
+        let assets = AssetIndex::new(vault.path());
+        assert_eq!(
+            cell_display("cover", "[[cover.png]]", Some(&assets)),
+            CellContent::Link("cover.png".into())
+        );
+        assert_eq!(
+            cell_display("cover", "[[gone.png]]", Some(&assets)),
+            CellContent::Warning("⚠ gone.png: ไม่พบไฟล์ใน vault".into())
+        );
+        assert_eq!(
+            cell_display("related", "[[notes/a]]", Some(&assets)),
+            CellContent::Link("notes/a".into())
+        );
+        assert_eq!(
+            cell_display("file.outlinks", "notes/a, notes/b", Some(&assets)),
+            CellContent::Link("notes/a · notes/b".into())
+        );
+        assert_eq!(
+            cell_display("title", "Plain", Some(&assets)),
+            CellContent::Text("Plain".into())
+        );
+    }
 }

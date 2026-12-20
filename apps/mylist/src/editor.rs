@@ -46,6 +46,8 @@ pub struct EditorView {
     search_results: Vec<SearchRow>,
     table_open: bool,
     table: Option<base_view::Table>,
+    /// ตัวหารูปของ vault ที่ตารางอ้าง (เก็บผลไว้ใช้ซ้ำทุก frame)
+    table_assets: Option<base_view::asset::AssetIndex>,
     /// กลุ่มตาม `groupBy` ของ view: `None` = ไม่มี groupBy (แสดงทุกแถวตรง ๆ);
     /// `Some` = แสดงตามกลุ่ม โดย `Some` ที่ว่างคือ groupOrder ซ่อนทุกกลุ่ม (ไม่มีแถว)
     table_groups: Option<Vec<base_view::RowGroup>>,
@@ -53,6 +55,8 @@ pub struct EditorView {
     table_summaries: std::collections::BTreeMap<String, String>,
     table_labels: Vec<(String, String)>,
     table_note: Option<String>,
+    /// รอบการโหลดตารางเบื้องหลัง (ทิ้งผลของรอบเก่า)
+    table_loads: TableLoads,
     /// error ล่าสุดที่ต้องเห็นบนหน้าจอ (ไม่ใช่ log เงียบ)
     error: ScreenError,
     table_focus: FocusHandle,
@@ -113,10 +117,12 @@ impl EditorView {
             search_results: Vec::new(),
             table_open: false,
             table: None,
+            table_assets: None,
             table_groups: None,
             table_summaries: Default::default(),
             table_labels: Vec::new(),
             table_note: None,
+            table_loads: TableLoads::default(),
             error,
             table_focus: cx.focus_handle(),
             markers: Markers::default(),
@@ -267,164 +273,39 @@ impl EditorView {
         cx.notify();
     }
 
-    /// โหลดตารางจาก settings: `.base` (view แรก) หรือ `.csv`/`.tsv`
+    /// เปิดตาราง: อ่านไฟล์ตาราง คำนวณ และหารูปบน thread เบื้องหลัง แล้ววางผลเมื่อเสร็จ
     ///
-    /// เก็บเหตุผลที่โหลดไม่ได้ไว้ใน `table_note` — ไม่แสดงตารางว่างเงียบ ๆ
-    fn load_table(&mut self) {
-        self.table = None;
-        self.table_groups = None;
-        self.table_summaries.clear();
-        self.table_labels.clear();
-        self.table_note = None;
-
-        let (Some(root), Some(relative)) = (
-            self.settings.workspace.root.clone(),
-            self.settings.workspace.table.clone(),
-        ) else {
-            self.table_note = Some("ตั้ง workspace.root และ workspace.table ก่อน".to_owned());
-            return;
-        };
-        let relative_path = PathBuf::from(&relative);
-        if relative_path.is_absolute()
-            || relative_path
-                .components()
-                .any(|component| component == std::path::Component::ParentDir)
-        {
-            self.table_note = Some("workspace.table ต้องเป็น path สัมพัทธ์ภายใน root".to_owned());
-            return;
-        }
-
-        let root = match std::fs::canonicalize(root) {
-            Ok(root) => root,
-            Err(error) => {
-                self.table_note = Some(format!("หา workspace ไม่ได้: {error}"));
-                return;
-            }
-        };
-        let path = match std::fs::canonicalize(root.join(&relative_path)) {
-            Ok(path) if path.starts_with(&root) => path,
-            Ok(_) => {
-                self.table_note = Some("workspace.table อยู่นอก workspace root".to_owned());
-                return;
-            }
-            Err(error) => {
-                self.table_note = Some(format!("หาไฟล์ตารางไม่ได้: {error}"));
-                return;
-            }
-        };
-        let is_base = path
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("base"));
-
-        if !is_base {
-            match base_view::dataset::load_single(&path) {
-                Ok(table) => self.table = Some(table),
-                Err(error) => self.table_note = Some(format!("อ่านตารางไม่ได้: {error}")),
-            }
-            return;
-        }
-
-        let source = match std::fs::read_to_string(&path) {
-            Ok(source) => source,
-            Err(error) => {
-                self.table_note = Some(format!("อ่าน .base ไม่ได้: {error}"));
-                return;
-            }
-        };
-        let base = match base_view::BaseFile::parse(&source) {
-            Ok(base) => base,
-            Err(error) => {
-                self.table_note = Some(format!(".base ไม่ถูกต้อง: {error}"));
-                return;
-            }
-        };
-        let Some(view) = base.views.first() else {
-            self.table_note = Some(".base ไม่มี view".to_owned());
-            return;
-        };
-        if view.kind != "table" {
-            self.table_note = Some(format!(
-                "view `{}` เป็นชนิด {} — ยังรองรับเฉพาะ table",
-                view.name, view.kind
-            ));
-            return;
-        }
-
-        let labels = base.columns(view);
-        let files = match base_view::dataset::collect_markdown(&root) {
-            Ok(files) => files,
-            Err(error) => {
-                self.table_note = Some(format!("อ่าน vault ไม่ได้: {error}"));
-                return;
-            }
-        };
-        let mut table = match base_view::dataset::load(&root, &files, &view.order) {
-            Ok(table) => table,
-            Err(error) => {
-                self.table_note = Some(format!("โหลด dataset ไม่ได้: {error}"));
-                return;
-            }
-        };
-
-        // สูตรก่อน filter เพราะ filter อ้าง `formula.*` ได้
-        let mut notes = Vec::new();
-        // สูตรและ summary ของรอบนี้ใช้งบเวลาก้อนเดียวกัน
-        let budget = base_view::formula::TableBudget::new(base_view::formula::TABLE_EVAL_LIMIT);
-        let typed =
-            match base_view::formula::apply(&mut table, &base.formulas, &view.order, &budget) {
-                Ok(report) => {
-                    if let Some(first) = report.cell_errors.first() {
-                        notes.push(format!(
-                            "สูตรคำนวณไม่ได้ {} ช่อง (เช่น `{}` ที่ {}: {})",
-                            report.cell_errors.len(),
-                            first.formula,
-                            first.path,
-                            first.message
-                        ));
-                    }
-                    report.values
+    /// ระหว่างโหลดแสดงข้อความว่ากำลังโหลด หน้าจอไม่ค้างแม้ vault ใหญ่
+    /// ผลของรอบที่ถูกแทนด้วยรอบใหม่แล้วถูกทิ้ง ([`TableLoads`])
+    fn load_table(&mut self, cx: &mut Context<Self>) {
+        self.apply_table(LoadedTable::note(Some("กำลังโหลดตาราง…".to_owned())));
+        let load = self.table_loads.start();
+        let root = self.settings.workspace.root.clone().map(PathBuf::from);
+        let relative = self.settings.workspace.table.clone();
+        let task = cx
+            .background_executor()
+            .spawn(async move { load_table_data(root, relative) });
+        cx.spawn(async move |this, cx| {
+            let loaded = task.await;
+            // หน้าต่างถูกปิดไปแล้ว = ไม่มีที่ให้วาง ทิ้งผลได้
+            let _ = this.update(cx, |this, cx| {
+                if this.table_loads.finish(load) {
+                    this.apply_table(loaded);
+                    cx.notify();
                 }
-                Err(error) => {
-                    self.table_note = Some(error.to_string());
-                    return;
-                }
-            };
+            });
+        })
+        .detach();
+    }
 
-        for filters in [base.filters.as_ref(), view.filters.as_ref()]
-            .into_iter()
-            .flatten()
-        {
-            if let Err(error) = base_view::filter::apply(&mut table, filters) {
-                // filter ใช้ไม่ได้ = ไม่แสดงข้อมูล (การแสดงทั้งชุดทำให้ผู้ใช้เข้าใจผิด)
-                self.table_note = Some(format!("filter ใช้ไม่ได้: {error}"));
-                return;
-            }
-        }
-        base_view::apply_sort(&mut table, &view.sort);
-        base_view::apply_limit(&mut table, view.limit);
-
-        // groupOrder ซ่อนบางกลุ่มได้: ตัดตารางเหลือแถวที่เห็นก่อน summary จะนับ
-        // None = ไม่มี groupBy (แสดงแถวตรง ๆ); Some(ว่าง) = กลุ่มถูกซ่อนหมด ไม่แสดงแถวเลย
-        self.table_groups = view.group_by.as_ref().map(|group_by| {
-            base_view::group_table(&mut table, group_by, view.group_order.as_deref())
-        });
-        for (column, summary) in
-            base_view::summary::compute(&table, &view.summaries, &base.summaries, &typed, &budget)
-        {
-            match summary {
-                Ok(text) => {
-                    self.table_summaries.insert(column, text);
-                }
-                Err(error) => notes.push(error.to_string()),
-            }
-        }
-
-        if !notes.is_empty() {
-            self.table_note = Some(notes.join(" · "));
-        }
-        self.table = Some(table);
-        self.table_labels = labels;
+    /// วางผลโหลดตารางลงสถานะที่หน้าจออ่าน
+    fn apply_table(&mut self, loaded: LoadedTable) {
+        self.table = loaded.table;
+        self.table_assets = loaded.assets;
+        self.table_groups = loaded.groups;
+        self.table_summaries = loaded.summaries;
+        self.table_labels = loaded.labels;
+        self.table_note = loaded.note;
     }
 
     /// เปิด/ปิด find bar (Ctrl+F)
@@ -539,7 +420,9 @@ impl EditorView {
             .unwrap_or_default();
         self.current_path = Some(key);
         self.table_open = false;
+        self.table_loads.cancel();
         self.table = None;
+        self.table_assets = None;
         self.table_groups = None;
         self.table_summaries.clear();
         self.table_labels.clear();
@@ -547,6 +430,220 @@ impl EditorView {
         self.search_open = false;
         self.search_results.clear();
         cx.notify();
+    }
+}
+
+/// ผลโหลดตารางหนึ่งรอบ สร้างบน thread เบื้องหลังแล้วส่งกลับมาวางที่หน้าจอ
+#[derive(Default)]
+struct LoadedTable {
+    table: Option<base_view::Table>,
+    /// ตัวหารูปที่หารูปของทุกช่องไว้แล้ว การวาดแต่ละ frame จึงอ่านจาก cache อย่างเดียว
+    assets: Option<base_view::asset::AssetIndex>,
+    groups: Option<Vec<base_view::RowGroup>>,
+    summaries: std::collections::BTreeMap<String, String>,
+    labels: Vec<(String, String)>,
+    note: Option<String>,
+}
+
+impl LoadedTable {
+    /// ไม่มีตาราง มีแต่ข้อความบอกเหตุ (หรือบอกว่ากำลังโหลด)
+    fn note(note: Option<String>) -> Self {
+        Self {
+            note,
+            ..Self::default()
+        }
+    }
+
+    /// ตารางพร้อมตัวหารูปของ vault `root` ที่หารูปของทุกช่องไว้แล้ว
+    fn table(table: base_view::Table, root: PathBuf) -> Self {
+        let assets = base_view::asset::AssetIndex::new(root);
+        // หารูปตอนโหลด ไม่ใช่ตอนวาด: frame แรกของ vault ใหญ่จะไม่ค้าง
+        assets.resolve_table_images(&table);
+        Self {
+            table: Some(table),
+            assets: Some(assets),
+            ..Self::default()
+        }
+    }
+}
+
+/// โหลดตารางจาก settings: `.base` (view แรก) หรือ `.csv`/`.tsv` ทั้งหมดในฟังก์ชันเดียว
+/// ที่ไม่แตะสถานะของหน้าจอ จึงรันบน thread เบื้องหลังได้
+///
+/// เหตุที่โหลดไม่ได้อยู่ใน `note` ของผล — ไม่แสดงตารางว่างเงียบ ๆ
+fn load_table_data(root: Option<PathBuf>, relative: Option<String>) -> LoadedTable {
+    let (Some(root), Some(relative)) = (root, relative) else {
+        return LoadedTable::note(Some("ตั้ง workspace.root และ workspace.table ก่อน".to_owned()));
+    };
+    let relative_path = PathBuf::from(&relative);
+    if relative_path.is_absolute()
+        || relative_path
+            .components()
+            .any(|component| component == std::path::Component::ParentDir)
+    {
+        return LoadedTable::note(Some(
+            "workspace.table ต้องเป็น path สัมพัทธ์ภายใน root".to_owned(),
+        ));
+    }
+
+    let root = match std::fs::canonicalize(root) {
+        Ok(root) => root,
+        Err(error) => {
+            return LoadedTable::note(Some(format!("หา workspace ไม่ได้: {error}")));
+        }
+    };
+    let path = match std::fs::canonicalize(root.join(&relative_path)) {
+        Ok(path) if path.starts_with(&root) => path,
+        Ok(_) => {
+            return LoadedTable::note(Some("workspace.table อยู่นอก workspace root".to_owned()));
+        }
+        Err(error) => {
+            return LoadedTable::note(Some(format!("หาไฟล์ตารางไม่ได้: {error}")));
+        }
+    };
+    let is_base = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("base"));
+
+    if !is_base {
+        return match base_view::dataset::load_single(&path) {
+            Ok(table) => LoadedTable::table(table, root),
+            Err(error) => LoadedTable::note(Some(format!("อ่านตารางไม่ได้: {error}"))),
+        };
+    }
+
+    let source = match std::fs::read_to_string(&path) {
+        Ok(source) => source,
+        Err(error) => {
+            return LoadedTable::note(Some(format!("อ่าน .base ไม่ได้: {error}")));
+        }
+    };
+    let base = match base_view::BaseFile::parse(&source) {
+        Ok(base) => base,
+        Err(error) => {
+            return LoadedTable::note(Some(format!(".base ไม่ถูกต้อง: {error}")));
+        }
+    };
+    let Some(view) = base.views.first() else {
+        return LoadedTable::note(Some(".base ไม่มี view".to_owned()));
+    };
+    if view.kind != "table" {
+        return LoadedTable::note(Some(format!(
+            "view `{}` เป็นชนิด {} — ยังรองรับเฉพาะ table",
+            view.name, view.kind
+        )));
+    }
+
+    let labels = base.columns(view);
+    let files = match base_view::dataset::collect_markdown(&root) {
+        Ok(files) => files,
+        Err(error) => {
+            return LoadedTable::note(Some(format!("อ่าน vault ไม่ได้: {error}")));
+        }
+    };
+    let mut table = match base_view::dataset::load(&root, &files, &view.order) {
+        Ok(table) => table,
+        Err(error) => {
+            return LoadedTable::note(Some(format!("โหลด dataset ไม่ได้: {error}")));
+        }
+    };
+
+    // สูตรก่อน filter เพราะ filter อ้าง `formula.*` ได้
+    let mut notes = Vec::new();
+    // สูตรและ summary ของรอบนี้ใช้งบเวลาก้อนเดียวกัน
+    let budget = base_view::formula::TableBudget::new(base_view::formula::TABLE_EVAL_LIMIT);
+    let typed = match base_view::formula::apply(&mut table, &base.formulas, &view.order, &budget) {
+        Ok(report) => {
+            if let Some(first) = report.cell_errors.first() {
+                notes.push(format!(
+                    "สูตรคำนวณไม่ได้ {} ช่อง (เช่น `{}` ที่ {}: {})",
+                    report.cell_errors.len(),
+                    first.formula,
+                    first.path,
+                    first.message
+                ));
+            }
+            report.values
+        }
+        Err(error) => {
+            return LoadedTable::note(Some(error.to_string()));
+        }
+    };
+
+    for filters in [base.filters.as_ref(), view.filters.as_ref()]
+        .into_iter()
+        .flatten()
+    {
+        if let Err(error) = base_view::filter::apply(&mut table, filters) {
+            // filter ใช้ไม่ได้ = ไม่แสดงข้อมูล (การแสดงทั้งชุดทำให้ผู้ใช้เข้าใจผิด)
+            return LoadedTable::note(Some(format!("filter ใช้ไม่ได้: {error}")));
+        }
+    }
+    base_view::apply_sort(&mut table, &view.sort);
+    base_view::apply_limit(&mut table, view.limit);
+
+    // groupOrder ซ่อนบางกลุ่มได้: ตัดตารางเหลือแถวที่เห็นก่อน summary จะนับ
+    // None = ไม่มี groupBy (แสดงแถวตรง ๆ); Some(ว่าง) = กลุ่มถูกซ่อนหมด ไม่แสดงแถวเลย
+    let groups = view
+        .group_by
+        .as_ref()
+        .map(|group_by| base_view::group_table(&mut table, group_by, view.group_order.as_deref()));
+    let mut summaries = std::collections::BTreeMap::new();
+    for (column, summary) in
+        base_view::summary::compute(&table, &view.summaries, &base.summaries, &typed, &budget)
+    {
+        match summary {
+            Ok(text) => {
+                summaries.insert(column, text);
+            }
+            Err(error) => notes.push(error.to_string()),
+        }
+    }
+
+    LoadedTable {
+        groups,
+        summaries,
+        labels,
+        note: (!notes.is_empty()).then(|| notes.join(" · ")),
+        ..LoadedTable::table(table, root)
+    }
+}
+
+/// นับรอบการโหลดตาราง: ผลของรอบที่มีรอบใหม่เริ่มแล้ว หรือที่ตารางถูกปิดไปแล้ว ถูกทิ้ง
+#[derive(Debug, Default)]
+struct TableLoads {
+    latest: u64,
+    /// รอบล่าสุดยังไม่เสร็จ
+    loading: bool,
+}
+
+impl TableLoads {
+    /// เริ่มรอบใหม่ คืนเลขรอบไว้เทียบตอนผลกลับมา
+    fn start(&mut self) -> u64 {
+        self.latest += 1;
+        self.loading = true;
+        self.latest
+    }
+
+    /// ผลของรอบ `load` กลับมา: คืน `true` ถ้าเป็นรอบล่าสุดที่ควรวาง (และจบสถานะกำลังโหลด)
+    fn finish(&mut self, load: u64) -> bool {
+        let current = load == self.latest && self.loading;
+        if current {
+            self.loading = false;
+        }
+        current
+    }
+
+    /// รอบล่าสุดยังโหลดอยู่หรือไม่
+    fn is_loading(&self) -> bool {
+        self.loading
+    }
+
+    /// ตารางถูกปิด: ทิ้งผลของรอบที่ยังโหลดอยู่
+    fn cancel(&mut self) {
+        self.latest += 1;
+        self.loading = false;
     }
 }
 
@@ -777,11 +874,14 @@ impl Render for EditorView {
             let table_body = match &self.table {
                 Some(table) => crate::table::render(
                     table,
+                    self.table_assets.as_ref(),
                     self.table_groups.as_deref(),
                     &self.table_summaries,
                     &self.table_labels,
                     cx,
                 ),
+                // ระหว่างโหลดมีแค่ข้อความ "กำลังโหลด" ไม่บอกให้ไปแก้ settings ที่อาจถูกอยู่แล้ว
+                None if self.table_loads.is_loading() => div().into_any_element(),
                 None => div()
                     .text_color(muted_fg)
                     .text_size(px(crate::metrics::FONT_UI))
@@ -991,12 +1091,15 @@ impl Render for EditorView {
             .flex_row()
             .on_action(cx.listener(|this, _: &ToggleTable, window, cx| {
                 this.table_open = !this.table_open;
+                if !this.table_open {
+                    this.table_loads.cancel();
+                }
                 if this.table_open {
                     this.find_open = false;
                     this.editor.update(cx, |state, cx| state.close_search(cx));
                     this.open = false;
                     this.suggest.clear();
-                    this.load_table();
+                    this.load_table(cx);
                     let table_focus = this.table_focus.clone();
                     window.defer(cx, move |window, cx| {
                         table_focus.focus(window, cx);
@@ -1221,7 +1324,67 @@ impl ScreenError {
 
 #[cfg(test)]
 mod tests {
-    use super::{replace_all_allowed, ScreenError};
+    use super::{load_table_data, replace_all_allowed, ScreenError, TableLoads};
+
+    // โหลดตารางทั้งก้อน (อ่านไฟล์ตาราง + หารูปของทุกช่อง) จบได้บน thread อื่นที่ไม่ใช่
+    // เธรดหน้าจอ: ได้แถวครบ และรูปถูกหาไว้ใน cache แล้ว (ลบไฟล์รูปทิ้งก็ยังได้ path เดิม)
+    #[test]
+    fn table_loads_off_the_ui_thread() {
+        let vault = tempfile::tempdir().unwrap();
+        std::fs::write(
+            vault.path().join("table.csv"),
+            "name,cover\nA,[[cover.png]]\n",
+        )
+        .unwrap();
+        image::RgbaImage::new(2, 2)
+            .save(vault.path().join("cover.png"))
+            .unwrap();
+        let root = vault.path().to_path_buf();
+        let loaded =
+            std::thread::spawn(move || load_table_data(Some(root), Some("table.csv".into())))
+                .join()
+                .unwrap();
+        assert_eq!(loaded.note, None);
+        assert_eq!(loaded.table.as_ref().map(|table| table.rows.len()), Some(1));
+        std::fs::remove_file(vault.path().join("cover.png")).unwrap();
+        assert!(loaded.assets.unwrap().resolve_image("cover.png").is_ok());
+    }
+
+    // เปิดตารางสองครั้งติดกัน: ผลของรอบแรกที่เสร็จทีหลังต้องถูกทิ้ง ไม่ทับผลของรอบล่าสุด
+    #[test]
+    fn older_table_load_is_dropped() {
+        let mut loads = TableLoads::default();
+        let first = loads.start();
+        let second = loads.start();
+        assert!(!loads.finish(first));
+        assert!(loads.finish(second));
+    }
+
+    // ระหว่างโหลดยังไม่มีตาราง: สถานะต้องบอกว่ากำลังโหลด (หน้าจอจึงไม่ขึ้นคำแนะนำให้ไปแก้ settings)
+    // พอผลรอบล่าสุดกลับมาแล้วไม่ใช่กำลังโหลดอีก
+    #[test]
+    fn loading_lasts_until_the_latest_result() {
+        let mut loads = TableLoads::default();
+        assert!(!loads.is_loading());
+        let first = loads.start();
+        let second = loads.start();
+        assert!(loads.is_loading());
+        assert!(!loads.finish(first));
+        assert!(loads.is_loading());
+        assert!(loads.finish(second));
+        assert!(!loads.is_loading());
+    }
+
+    // ปิดตารางระหว่างโหลด (สลับกลับไปเอกสาร หรือเปิดเอกสารจากผลค้นหา):
+    // ผลที่กลับมาทีหลังต้องถูกทิ้ง ไม่เติมข้อมูลตารางและตัวหารูปกลับเข้าไปค้างไว้
+    #[test]
+    fn closing_the_table_drops_the_running_load() {
+        let mut loads = TableLoads::default();
+        let running = loads.start();
+        loads.cancel();
+        assert!(!loads.is_loading());
+        assert!(!loads.finish(running));
+    }
 
     // markers.json เสียตอนเปิด แล้วผู้ใช้ซ่อมจนบันทึกได้: แถบ error ของ markers ต้องหาย
     #[test]

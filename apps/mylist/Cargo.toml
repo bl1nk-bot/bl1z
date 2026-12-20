@@ -20,3 +20,8 @@ mylist-core = { path = "../../crates/mylist-core" }
 rust-embed = { version = "8", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
+
+[dev-dependencies]
+# เขียนไฟล์รูปทดสอบใน vault ชั่วคราว
+image = { version = "0.25", default-features = false, features = ["png"] }
+tempfile = "3"
