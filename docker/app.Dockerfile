@@ -39,8 +39,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libasound2 libssl3 ca-certificates \
     # ให้รัน/ถ่ายภาพได้ในเครื่องที่ไม่มีจอและไม่มี GPU จริง
     mesa-vulkan-drivers xvfb x11-apps netpbm \
-    fonts-dejavu-core tini \
+    # ฟอนต์: ไม่มีฟอนต์ = editor ใช้ไม่ได้จริง (ไทยเป็นกล่อง, emoji เป็นสี่เหลี่ยม)
+    fontconfig fonts-inter fonts-noto-core fonts-noto-mono \
+    fonts-noto-color-emoji fonts-thai-tlwg \
+    tini \
     && rm -rf /var/lib/apt/lists/*
+
+# ปักว่าชื่อ generic family หมายถึงฟอนต์ชุดไหน (เหมือนกันทุกเครื่องที่รัน image นี้)
+COPY docker/fonts.conf /etc/fonts/conf.d/99-mylist.conf
+RUN fc-cache -f
 
 COPY --from=build /src/target/release/mylist /usr/local/bin/mylist
 COPY docker/app-entry.sh /usr/local/bin/mylist-entry

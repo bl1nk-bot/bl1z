@@ -52,6 +52,24 @@ jobs:
           VERSION: ${{ steps.v.outputs.version }}
         run: docker/pack.sh "$VERSION"
 
+      - name: ยืนยันว่าฟอนต์ที่แอปต้องใช้มีจริงใน image
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          set -euo pipefail
+          for family in "Inter" "Noto Sans Thai" "Noto Color Emoji" "Noto Sans Mono"; do
+            if ! docker run --rm --entrypoint fc-list "mylist:$VERSION" | grep -qiF "$family"; then
+              echo "ขาดฟอนต์: $family" >&2
+              exit 1
+            fi
+          done
+          matched="$(docker run --rm --entrypoint fc-match "mylist:$VERSION" sans-serif)"
+          echo "sans-serif → $matched"
+          printf '%s' "$matched" | grep -qi "Inter" || {
+            echo "sans-serif ไม่ได้ชี้ไปที่ Inter (fontconfig ไม่ถูกปัก)" >&2
+            exit 1
+          }
+
       - name: ยืนยันว่า image รันได้จริง (headless screenshot)
         env:
           VERSION: ${{ steps.v.outputs.version }}

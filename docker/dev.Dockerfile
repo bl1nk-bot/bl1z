@@ -21,7 +21,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxcb-render0-dev libxcb-shm0-dev libxcb-sync-dev \
     libwayland-dev libgl1-mesa-dev libegl1-mesa-dev libvulkan-dev \
     libasound2-dev libssl-dev \
+    # ฟอนต์ชุดเดียวกับ image แอป: เทสต์ถ่ายภาพ/วัดข้อความต้องได้ผลเหมือน production
+    fontconfig fonts-inter fonts-noto-core fonts-noto-mono \
+    fonts-noto-color-emoji fonts-thai-tlwg \
     && rm -rf /var/lib/apt/lists/*
+
+COPY fonts.conf /etc/fonts/conf.d/99-mylist.conf
+RUN fc-cache -f
 
 WORKDIR /work
 
