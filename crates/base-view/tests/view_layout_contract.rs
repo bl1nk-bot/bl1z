@@ -207,3 +207,19 @@ fn map_graph_keeps_links_when_vault_is_opened_through_a_symlink() {
     assert_eq!(expected.len(), 1);
     assert_eq!(layout::map_graph(&through_link, &link, 10).edges, expected);
 }
+
+/// โน้ตที่ชื่อมี ", " (`a, b.md`) ลิงก์ไปโน้ตอื่น: เส้นมาจากโน้ตนั้นทั้งชื่อ
+/// ไม่แตกเป็น `a` กับ `b.md` จนเส้นหาย หรือไปลากจากโน้ต `b.md` ที่ไม่ได้ลิงก์
+#[test]
+fn map_graph_keeps_source_names_with_commas() {
+    let root = std::path::Path::new("/vault");
+    let table = Table {
+        columns: vec![],
+        rows: vec![
+            row("/vault/a, b.md", &[]),
+            row("/vault/b.md", &[]),
+            row("/vault/target.md", &[("file.inlinks", "a, b.md")]),
+        ],
+    };
+    assert_eq!(layout::map_graph(&table, root, 10).edges, vec![(0, 2)]);
+}

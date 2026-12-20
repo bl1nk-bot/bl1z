@@ -12,6 +12,34 @@ use std::path::{Path, PathBuf};
 /// ตัวคั่นของ list ที่ loader เก็บเป็นข้อความในช่องเดียว (ต้องตรงกับตอน split/join ทุกที่)
 pub(crate) const LIST_SEPARATOR: &str = ", ";
 
+/// จำนวนส่วนที่คั่นด้วย [`LIST_SEPARATOR`] ที่ยอมให้รวมกลับเป็นชื่อเดียว (ชื่อไฟล์ที่มี ", ")
+const MAX_JOINED_PARTS: usize = 4;
+
+/// ชื่อที่ `find` รู้จักในรายการ `parts` (ข้อความเดิมที่ตัดด้วย [`LIST_SEPARATOR`]) ตามลำดับ
+///
+/// ชื่อไฟล์เองมี ", " ได้ (`my, cover.png`) จึงลองรวมส่วนที่ติดกัน (ยาวสุดก่อน ไม่เกิน
+/// [`MAX_JOINED_PARTS`] ส่วน) เป็นชื่อเดียวก่อนลองทีละส่วน ส่วนที่ใช้ไปแล้วไม่นับซ้ำ
+/// เรียก `find` เท่าที่ผู้ใช้ดึงผลไปใช้
+pub(crate) fn joined_matches<'a, T: 'a>(
+    parts: &'a [&'a str],
+    mut find: impl FnMut(&str) -> Option<T> + 'a,
+) -> impl Iterator<Item = T> + 'a {
+    let mut start = 0;
+    std::iter::from_fn(move || {
+        while start < parts.len() {
+            let last = parts.len().min(start + MAX_JOINED_PARTS);
+            for end in (start..last).rev() {
+                if let Some(found) = find(parts[start..=end].join(LIST_SEPARATOR).trim()) {
+                    start = end + 1;
+                    return Some(found);
+                }
+            }
+            start += 1;
+        }
+        None
+    })
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum DatasetError {
     #[error("I/O error: {0}")]
@@ -407,7 +435,10 @@ impl<'de> serde::de::Visitor<'de> for Budgeted<'_> {
         let mut out = serde_yaml::Mapping::new();
         while let Some(key) = entries.next_key_seed(self)? {
             let value = entries.next_value_seed(self)?;
-            out.insert(key, value);
+            // คีย์ซ้ำเป็น YAML ที่ผิด (serde_yaml::from_str ก็ปฏิเสธ) ไม่เงียบเก็บค่าหลังสุด
+            if out.insert(key, value).is_some() {
+                return Err(serde::de::Error::custom("frontmatter มีคีย์ซ้ำ"));
+            }
         }
         Ok(Value::Mapping(out))
     }

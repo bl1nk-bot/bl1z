@@ -17,3 +17,6 @@ pub const SPACE_XS: f32 = 4.0;
 pub const SPACE_SM: f32 = 8.0;
 pub const SPACE_MD: f32 = 12.0;
 pub const SPACE_LG: f32 = 16.0;
+
+/// ความสูงสูงสุดของแผงข้าง (ดาว, เอเจนต์) เกินจากนี้เลื่อนดูในแผง ไม่ดันตัวแก้ไขตกจอ
+pub const SIDE_PANEL_MAX_HEIGHT: f32 = 240.0;

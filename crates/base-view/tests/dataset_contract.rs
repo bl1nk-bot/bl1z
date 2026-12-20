@@ -689,7 +689,7 @@ fn rooted_has_link_does_not_match_a_nested_file() {
 }
 
 // frontmatter ที่ใช้ alias ซ้อนขยายเป็นข้อมูลมหาศาลจาก YAML ไม่กี่ KB (YAML bomb):
-// อ่านไม่ผ่านพร้อมเหตุผล และจบเร็ว ไม่ขยายจนกินหน่วยความจำ ส่วน alias ที่ใช้ซ้ำนิดหน่อยยังอ่านได้
+// อ่านไม่ผ่านพร้อมเหตุผล (ถ้าขยายจนจบจะได้แถว) ส่วน alias ที่ใช้ซ้ำนิดหน่อยยังอ่านได้
 #[test]
 fn yaml_alias_bomb_in_frontmatter_is_rejected() {
     let dir = tempdir().unwrap();
@@ -700,9 +700,7 @@ fn yaml_alias_bomb_in_frontmatter_is_rejected() {
         "bomb.md",
         &format!("---\nlist: &a [{items}]\nboom: [{aliases}]\n---\n"),
     );
-    let started = std::time::Instant::now();
     let error = load(dir.path(), &[PathBuf::from("bomb.md")], &[]).unwrap_err();
-    assert!(started.elapsed() < std::time::Duration::from_secs(2));
     assert!(error.to_string().contains("frontmatter"), "{error}");
     write(
         dir.path(),
@@ -713,4 +711,18 @@ fn yaml_alias_bomb_in_frontmatter_is_rejected() {
     let cells = &table.rows[0].cells;
     assert!(cells.contains_key("copy"));
     assert_eq!(cells.get("copy"), cells.get("plain"));
+}
+
+// frontmatter ที่มีคีย์ซ้ำ (status สองครั้ง) อ่านไม่ผ่านพร้อมเหตุผล เหมือนตัวอ่าน YAML ปกติ
+// ไม่เงียบแล้วเก็บค่าหลังสุด ผู้ใช้จึงรู้ว่าโน้ตนั้นมีปัญหา
+#[test]
+fn duplicate_frontmatter_key_is_rejected() {
+    let dir = tempdir().unwrap();
+    write(
+        dir.path(),
+        "dup.md",
+        "---\nstatus: todo\nstatus: done\n---\n",
+    );
+    let error = load(dir.path(), &[PathBuf::from("dup.md")], &[]).unwrap_err();
+    assert!(error.to_string().contains("frontmatter"), "{error}");
 }

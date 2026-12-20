@@ -330,3 +330,29 @@ fn second_name_of_a_linked_note_keeps_its_own_name_and_folder() {
         )
     );
 }
+
+// path ที่ขึ้นต้นด้วย / คือจากราก vault: โน้ตในโฟลเดอร์ notes ที่มี notes/attachments/pic.png ด้วย
+// ต้องได้รูปที่ราก (attachments/pic.png) ทั้ง cover ของตัวเอง, รูปในเนื้อหา, และโน้ตที่ cover ลิงก์ไป
+// ([[/book]] ได้ book.md ที่ราก ไม่ใช่ notes/book.md)
+#[test]
+fn rooted_paths_skip_the_note_folder() {
+    let vault = Fixture::new();
+    vault.image("../notes/attachments/pic.png");
+    vault.write(
+        "notes/cover.md",
+        "---\ncover: \"[[/attachments/pic.png]]\"\n---\n",
+    );
+    vault.write("notes/body.md", "![[/attachments/pic.png]]\n");
+    vault.write("book.md", "---\ncover: \"[[dune.png]]\"\n---\n");
+    vault.write("notes/book.md", "---\ncover: \"[[cover.png]]\"\n---\n");
+    vault.write("notes/linked.md", "---\ncover: \"[[/book]]\"\n---\n");
+    let at_root = |name: &str| vault.root().join("attachments").join(name);
+    for (note, expected) in [
+        ("notes/cover.md", at_root("pic.png")),
+        ("notes/body.md", at_root("pic.png")),
+        ("notes/linked.md", at_root("dune.png")),
+    ] {
+        let (path, _) = shown(cover_of(&vault.root(), &vault.row(note)));
+        assert_eq!(path, expected, "{note}");
+    }
+}

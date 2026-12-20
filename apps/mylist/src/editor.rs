@@ -1020,6 +1020,7 @@ impl Render for EditorView {
             };
             main_col = main_col.child(
                 div()
+                    .id("side-panel")
                     .mx(px(metrics::SPACE_MD))
                     .mb(px(metrics::SPACE_SM))
                     .p(px(metrics::SPACE_SM))
@@ -1030,7 +1031,10 @@ impl Render for EditorView {
                     .rounded(px(metrics::RADIUS_MD))
                     .flex()
                     .flex_col()
+                    .flex_none()
                     .gap(px(4.))
+                    .max_h(px(metrics::SIDE_PANEL_MAX_HEIGHT))
+                    .overflow_y_scroll()
                     .children(panel_rows),
             );
         }

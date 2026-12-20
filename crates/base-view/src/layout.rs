@@ -4,6 +4,7 @@
 //! cards ใช้ `image:` (property ที่เป็นรูปหน้าการ์ด), kanban ใช้ `groupBy:`
 //! map คือกราฟลิงก์ระหว่างโน้ตในวิว (issue 96) จัดตำแหน่งแบบวงกลมที่คงที่
 
+use crate::dataset::{joined_matches, LIST_SEPARATOR};
 use crate::obsidian::View;
 use crate::project::{group_rows, note_property, RowGroup};
 use crate::Table;
@@ -290,11 +291,11 @@ pub fn map_graph(table: &Table, root: &Path, max_nodes: usize) -> MapGraph {
         let Some(sources) = row.cells.get("file.inlinks") else {
             continue;
         };
-        for source in sources.split(',').map(str::trim) {
-            if let Some(&from) = index.get(source) {
-                edges.push((from, target));
-            }
-        }
+        // ชื่อโน้ตเองมี ", " ได้ จึงจับคู่กับชื่อโน้ตในวิวแบบรวมส่วน ไม่ตัดทุก ","
+        let parts: Vec<&str> = sources.split(LIST_SEPARATOR).collect();
+        edges.extend(
+            joined_matches(&parts, |name| index.get(name).copied()).map(|from| (from, target)),
+        );
     }
     edges.sort_unstable();
     edges.dedup();
