@@ -685,3 +685,36 @@ fn vault_path_with_unpaired_surrogate_still_resolves() {
     fs::write(root.join("cover.png"), png(2, 2)).unwrap();
     assert_eq!(resolve(&root, "cover.png"), Ok(root.join("cover.png")));
 }
+
+// SVG ที่ใช้ตัวกรองซึ่งเวลาวาดโตตามค่าที่ไฟล์ตั้งเอง (feMorphology, feConvolveMatrix, feTurbulence)
+// ถูกปฏิเสธตั้งแต่ตอนหา: รูปเดียววาดได้นานเป็นนาทีและกันช่องถอดรูปไว้ทั้งหมด
+// ส่วนตัวกรองทั่วไปอย่าง blur (เงาของไอคอน) ยังใช้ได้
+#[test]
+fn svg_with_slow_filters_is_rejected() {
+    let vault = Fixture::new();
+    for primitive in [
+        r#"<feMorphology radius="2"/>"#,
+        r#"<feConvolveMatrix order="3" kernelMatrix="1 1 1 1 1 1 1 1 1"/>"#,
+        r#"<feTurbulence baseFrequency="0.1" numOctaves="4"/>"#,
+    ] {
+        vault.write(
+            "slow.svg",
+            format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><filter id="f">{primitive}</filter><rect width="10" height="10" fill="red" filter="url(#f)"/></svg>"#
+            )
+            .as_bytes(),
+        );
+        assert!(
+            matches!(
+                resolve(&vault.root(), "slow.svg"),
+                Err(AssetError::Unreadable(_))
+            ),
+            "{primitive}"
+        );
+    }
+    vault.write(
+        "shadow.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><filter id="f"><feGaussianBlur stdDeviation="1"/></filter><rect width="10" height="10" fill="red" filter="url(#f)"/></svg>"#,
+    );
+    assert!(resolve(&vault.root(), "shadow.svg").is_ok());
+}

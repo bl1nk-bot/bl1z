@@ -5,7 +5,7 @@
 //! map คือกราฟลิงก์ระหว่างโน้ตในวิว (issue 96) จัดตำแหน่งแบบวงกลมที่คงที่
 
 use crate::obsidian::View;
-use crate::project::{group_rows, RowGroup};
+use crate::project::{group_rows, note_property, RowGroup};
 use crate::Table;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -141,7 +141,7 @@ pub fn group_title(key: &str, count: usize) -> String {
 /// ```
 pub fn view_option(view: &View, key: &str) -> Option<String> {
     let value = view.extra.get(key)?.as_str()?.trim();
-    let value = value.strip_prefix("note.").unwrap_or(value);
+    let value = note_property(value);
     (!value.is_empty()).then(|| value.to_owned())
 }
 
@@ -242,6 +242,10 @@ pub struct MapGraph {
 /// assert_eq!(graph.edges, vec![(0, 1)]);
 /// ```
 pub fn map_graph(table: &Table, root: &Path, max_nodes: usize) -> MapGraph {
+    // ตัวโหลดตารางคิด file.inlinks จาก path จริงของ vault: ชื่อจุดต้องคิดจาก path จริงเดียวกัน
+    // (vault ที่เปิดผ่าน symlink หรือ path สัมพัทธ์ไม่อย่างนั้นได้แค่ชื่อไฟล์ และเส้นลิงก์หาย)
+    let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let root = root.as_path();
     let shown = table.rows.len().min(max_nodes);
     let rows = &table.rows[..shown];
     let keys: Vec<String> = rows

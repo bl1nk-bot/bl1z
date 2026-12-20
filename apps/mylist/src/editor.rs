@@ -969,7 +969,10 @@ impl Render for EditorView {
                     .child(SharedString::from(self.i18n.t("agent.none").to_owned()))
                     .into_any_element()],
                 SidePanel::Starred => {
-                    let paths = self.marker_file.store().starred_paths();
+                    let paths = starred_files(
+                        self.marker_file.store(),
+                        self.settings.workspace.root.as_deref().map(Path::new),
+                    );
                     if paths.is_empty() {
                         vec![div()
                             .text_size(px(crate::metrics::FONT_UI))
@@ -980,12 +983,11 @@ impl Render for EditorView {
                         paths
                             .into_iter()
                             .enumerate()
-                            .map(|(index, key)| {
-                                let path = PathBuf::from(key);
+                            .map(|(index, path)| {
                                 let name = path
                                     .file_name()
                                     .map(|name| name.to_string_lossy().into_owned())
-                                    .unwrap_or_else(|| key.to_owned());
+                                    .unwrap_or_else(|| path.to_string_lossy().into_owned());
                                 div()
                                     .id(SharedString::from(format!("starred-{index}")))
                                     .flex()
@@ -1352,6 +1354,22 @@ struct LoadedView {
     view_index: usize,
 }
 
+/// โน้ตที่ติดดาวซึ่งไฟล์ยังอยู่ใน workspace `root` เรียงตาม path
+///
+/// โน้ตที่ถูกลบหรือย้ายนอกแอปไม่แสดง (กดแล้วเปิดไม่ได้) แต่ดาวใน markers ยังอยู่ ไฟล์กลับมาก็แสดงอีก
+/// ยังไม่ตั้ง workspace = ไม่มีที่ให้เปิด จึงว่าง
+fn starred_files(store: &mylist_core::MarkerStore, root: Option<&Path>) -> Vec<PathBuf> {
+    let Some(root) = root else {
+        return Vec::new();
+    };
+    store
+        .starred_paths()
+        .into_iter()
+        .map(PathBuf::from)
+        .filter(|path| root.join(path).is_file())
+        .collect()
+}
+
 /// ความกว้างพื้นที่การ์ดที่ส่งให้การโหลดวิวครั้งถัดไป: ค่าที่หน้าจอวัดได้ในวิว `view` ที่โหลดอยู่
 /// หรือ `last` ที่จำไว้เมื่อยังไม่มีวิว
 fn carried_cards_width(view: Option<&ViewModel>, last: f32) -> f32 {
@@ -1628,7 +1646,8 @@ fn logged(i18n: &I18n, key: &str, args: &[(&str, &str)], detail: &dyn std::fmt::
 #[cfg(test)]
 mod tests {
     use super::{
-        carried_cards_width, load_view_data, replace_all_allowed, TableLoads, ViewRequest,
+        carried_cards_width, load_view_data, replace_all_allowed, starred_files, TableLoads,
+        ViewRequest,
     };
     use base_view::card::{CardCover, CardImage, CardImageOrigin};
     use mylist_core::I18n;
@@ -1661,6 +1680,25 @@ mod tests {
         assert_eq!(model.table.rows.len(), 1);
         std::fs::remove_file(vault.path().join("cover.png")).unwrap();
         assert!(model.assets.unwrap().resolve_image("cover.png").is_ok());
+    }
+
+    // แผงติดดาวแสดงเฉพาะโน้ตที่ไฟล์ยังอยู่ใน workspace: โน้ตที่ถูกลบหรือย้ายนอกแอป
+    // ไม่ค้างเป็นแถวที่กดแล้วเปิดไม่ได้ ส่วนดาวในไฟล์ markers ยังอยู่ ถ้าไฟล์กลับมาก็แสดงอีก
+    #[test]
+    fn starred_panel_lists_only_files_that_still_exist() {
+        let vault = tempfile::tempdir().unwrap();
+        std::fs::write(vault.path().join("kept.md"), "").unwrap();
+        let mut store = mylist_core::MarkerStore::default();
+        for name in ["kept.md", "gone.md"] {
+            let mut markers = mylist_core::Markers::default();
+            markers.set_starred(true);
+            store.set(name, markers);
+        }
+        assert_eq!(
+            starred_files(&store, Some(vault.path())),
+            vec![std::path::PathBuf::from("kept.md")]
+        );
+        assert!(starred_files(&store, None).is_empty());
     }
 
     // วิว list, kanban และ map แสดงแค่ชื่อแถว ไม่แสดงช่องรูป จึงไม่หารูปของช่องตอนโหลด:

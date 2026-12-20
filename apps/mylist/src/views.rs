@@ -206,7 +206,7 @@ fn render_card(
                         .text_color(muted)
                         .child(SharedString::from(label_of(model, column).to_owned())),
                 )
-                .child(cell_content(column, value.clone(), model.assets.as_ref())),
+                .child(cell_content(column, value, model.assets.as_ref())),
             // ค่าว่างยังกินบรรทัด: การ์ดทุกใบสูงเท่ากัน
             None => line,
         }

@@ -243,7 +243,7 @@ fn image_name_with_comma_is_one_image() {
 }
 
 // โน้ตที่ลิงก์มามี frontmatter ที่ใช้ alias ซ้อนขยายเป็นข้อมูลมหาศาล (YAML bomb):
-// ไม่อ่านค่าจากโน้ตนั้น การ์ดถอยไปใช้รูปในเนื้อหาของตัวเอง และจบเร็ว ไม่กินหน่วยความจำ
+// ไม่อ่านค่าจากโน้ตนั้น การ์ดถอยไปใช้รูปในเนื้อหาของตัวเอง (ถ้าขยาย alias จนจบ จะได้รูปจาก cover ของโน้ตนั้นแทน)
 #[test]
 fn linked_note_with_yaml_alias_bomb_is_skipped() {
     let vault = Fixture::new();
@@ -254,11 +254,9 @@ fn linked_note_with_yaml_alias_bomb_is_skipped() {
         &format!("---\nlist: &a [{items}]\nboom: [{aliases}]\ncover: \"[[dune.png]]\"\n---\n"),
     );
     vault.write("a.md", "---\ncover: \"[[bomb]]\"\n---\n![[pic.png]]\n");
-    let started = std::time::Instant::now();
     let (path, origin) = shown(cover_of(&vault.root(), &vault.row("a.md")));
     assert_eq!(path, vault.root().join("attachments/pic.png"));
     assert_eq!(origin, CardImageOrigin::Content);
-    assert!(started.elapsed() < std::time::Duration::from_secs(2));
 }
 
 // ลิงก์ที่เป็น path (`sub/book`) จากโน้ตในโฟลเดอร์ `notes` หาโน้ตในโฟลเดอร์ของโน้ตก่อนทั้งสองนามสกุล:

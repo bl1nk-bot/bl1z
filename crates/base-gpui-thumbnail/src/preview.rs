@@ -124,7 +124,9 @@ static SYSTEM_FONTS: LazyLock<Arc<resvg::usvg::fontdb::Database>> = LazyLock::ne
 ///
 /// href ที่เป็น path/URL ไม่ถูกอ่านเลย รูป raster ที่ฝังแบบ `data:` (ทุกชั้น) ต้องไม่เกิน [`MAX_IMAGE_PIXELS`]
 /// ส่วน SVG ที่ฝังแบบ `data:` เป็นภาพเวกเตอร์ วาดลงในกรอบเดียวกับรูปนอก จึงไม่มีขนาด pixel ของตัวเอง
-/// (รูป raster ที่อยู่ใน SVG ชั้นในผ่านตัวตรวจเดียวกันนี้)
+/// แต่ต้องผ่าน [`check_embedded_svg`] เหมือนไฟล์ SVG (รูป raster ที่อยู่ใน SVG ชั้นในผ่านตัวตรวจเดียวกันนี้)
+///
+/// [`check_embedded_svg`]: base_view::asset::check_embedded_svg
 ///
 /// [`MAX_IMAGE_PIXELS`]: base_view::asset::MAX_IMAGE_PIXELS
 fn render_svg(text: &[u8], box_width: u32, box_height: u32) -> Result<RgbaImage, AssetError> {
@@ -133,11 +135,15 @@ fn render_svg(text: &[u8], box_width: u32, box_height: u32) -> Result<RgbaImage,
         fontdb: SYSTEM_FONTS.clone(),
         image_href_resolver: usvg::ImageHrefResolver {
             resolve_data: Box::new(|mime, data, options| {
-                let bounded = mime == "image/svg+xml"
-                    || imagesize::blob_size(&data).is_ok_and(|size| {
+                let bounded = if mime == "image/svg+xml" {
+                    // SVG ชั้นในผ่านกฎเดียวกับไฟล์ SVG (ตัวสแกนชั้นนอกอ่าน base64 ข้างในไม่ออก)
+                    base_view::asset::check_embedded_svg(&data).is_ok()
+                } else {
+                    imagesize::blob_size(&data).is_ok_and(|size| {
                         base_view::asset::check_pixels(size.width as u64, size.height as u64)
                             .is_ok()
-                    });
+                    })
+                };
                 bounded
                     .then(|| {
                         (usvg::ImageHrefResolver::default_data_resolver())(mime, data, options)

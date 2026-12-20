@@ -161,3 +161,49 @@ fn kanban_keeps_first_columns_and_counts_hidden_rows() {
     let (all, none) = layout::first_columns(groups, 10);
     assert_eq!((all.len(), none), (5, 0));
 }
+
+/// groupBy ที่เขียนแบบ Obsidian `note.status` จัดกลุ่มตามค่า `status` ของโน้ต
+/// เหมือนเขียน `status` (ช่องของแถวใช้ชื่อ property ตรง ๆ ไม่มี `note.` นำหน้า)
+#[test]
+fn kanban_groups_by_note_prefixed_property() {
+    let base = BaseFile::parse(
+        "views:\n  - type: kanban\n    name: K\n    groupBy:\n      property: note.status\n",
+    )
+    .unwrap();
+    let table = Table {
+        columns: vec!["status".into()],
+        rows: vec![
+            row("a.md", &[("status", "todo")]),
+            row("b.md", &[("status", "done")]),
+        ],
+    };
+    let columns = layout::kanban_columns(&table, &base.views[0]).unwrap();
+    assert_eq!(
+        columns.iter().map(|c| c.key.as_str()).collect::<Vec<_>>(),
+        ["done", "todo"]
+    );
+}
+
+/// vault ที่เปิดผ่าน path ที่ไม่ใช่ path จริง (symlink ไปโฟลเดอร์ vault): map ยังมีเส้นลิงก์ครบ
+/// เหมือนเปิดผ่าน path จริง (ชื่อจุดของแต่ละโน้ตต้องคิดจาก vault เดียวกัน ไม่หลุดเหลือแค่ชื่อไฟล์)
+#[cfg(unix)]
+#[test]
+fn map_graph_keeps_links_when_vault_is_opened_through_a_symlink() {
+    let base = tempfile::tempdir().unwrap();
+    let real = base.path().join("real");
+    std::fs::create_dir_all(real.join("sub")).unwrap();
+    std::fs::create_dir_all(real.join("other")).unwrap();
+    std::fs::write(real.join("sub/a.md"), "# a\n").unwrap();
+    std::fs::write(real.join("other/b.md"), "[[sub/a]]\n").unwrap();
+    let link = base.path().join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let files = [
+        std::path::PathBuf::from("sub/a.md"),
+        std::path::PathBuf::from("other/b.md"),
+    ];
+    let through_real = base_view::Vault::new(&real).load(&files, &[]).unwrap();
+    let through_link = base_view::Vault::new(&link).load(&files, &[]).unwrap();
+    let expected = layout::map_graph(&through_real, &real, 10).edges;
+    assert_eq!(expected.len(), 1);
+    assert_eq!(layout::map_graph(&through_link, &link, 10).edges, expected);
+}

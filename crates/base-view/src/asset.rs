@@ -685,7 +685,40 @@ pub fn check_pixels(width: u64, height: u64) -> Result<(), AssetError> {
     Ok(())
 }
 
-/// ตรวจข้อความ SVG ด้วยตัวอ่าน XML: element รากต้องเป็น `svg` และต้องไม่อ้างไฟล์อื่น
+/// ตัวกรอง SVG ที่เวลาวาดโตตามค่าที่ไฟล์ตั้งเอง (รัศมีคูณการขยาย, ขนาด kernel, จำนวน octave)
+/// รูปเดียววาดได้นานเป็นนาทีและกันช่องถอดรูปไว้ จึงไม่รับ SVG ที่ใช้ตัวกรองเหล่านี้
+const SLOW_SVG_FILTERS: [&str; 3] = ["feMorphology", "feConvolveMatrix", "feTurbulence"];
+
+/// ตรวจ SVG ที่ฝังอยู่ใน SVG อื่น (`data:image/svg+xml`) ด้วยกฎเดียวกับไฟล์ SVG
+///
+/// ตัวสแกนไฟล์ชั้นนอกอ่านข้อมูล base64 ข้างในไม่ออก ตัววาดจึงต้องเรียกตัวนี้กับ SVG ชั้นในก่อนวาด
+///
+/// # Arguments
+///
+/// * `bytes` - เนื้อ SVG ชั้นในหลังถอด `data:` แล้ว
+///
+/// # Returns
+///
+/// `Ok(())` หรือ [`AssetError::Unreadable`] / [`AssetError::ExternalReference`] ตามกฎเดียวกับไฟล์ SVG
+///
+/// # Examples
+///
+/// ```
+/// use base_view::asset::check_embedded_svg;
+/// assert!(check_embedded_svg(br#"<svg xmlns="http://www.w3.org/2000/svg"/>"#).is_ok());
+/// assert!(check_embedded_svg(br#"<svg xmlns="http://www.w3.org/2000/svg"><filter><feMorphology/></filter></svg>"#).is_err());
+/// ```
+pub fn check_embedded_svg(bytes: &[u8]) -> Result<(), AssetError> {
+    if bytes.len() as u64 > MAX_SVG_BYTES {
+        return Err(AssetError::Unreadable("SVG ยาวเกินไป".into()));
+    }
+    let text =
+        std::str::from_utf8(bytes).map_err(|_| AssetError::Unreadable("ไม่ใช่รูปที่รองรับ".into()))?;
+    check_svg(text)
+}
+
+/// ตรวจข้อความ SVG ด้วยตัวอ่าน XML: element รากต้องเป็น `svg` ต้องไม่อ้างไฟล์อื่น
+/// และต้องไม่ใช้ตัวกรองใน [`SLOW_SVG_FILTERS`]
 ///
 /// อ่านเป็น XML จริง ข้อความที่แค่พูดถึงแท็ก svg จึงไม่นับเป็นรูป แท็กในคอมเมนต์/CDATA ไม่นับ
 /// ค่า attribute ที่มี `>` หรือเขียนด้วย entity อ่านได้ถูกต้อง
@@ -714,6 +747,15 @@ fn check_svg(text: &str) -> Result<(), AssetError> {
     });
     if external {
         return Err(AssetError::ExternalReference);
+    }
+    if let Some(slow) = document
+        .descendants()
+        .find(|node| SLOW_SVG_FILTERS.contains(&node.tag_name().name()))
+    {
+        return Err(AssetError::Unreadable(format!(
+            "SVG ใช้ตัวกรอง {} ที่วาดช้าเกินไป",
+            slow.tag_name().name()
+        )));
     }
     Ok(())
 }
