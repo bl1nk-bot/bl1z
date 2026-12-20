@@ -22,6 +22,7 @@ gpui-wgpu = { package = "gpui_renderer_wgpu", version = "=0.3.0", features = ["t
 
 [dev-dependencies]
 serde_yaml = "0.9"
+tempfile = "3"
 
 [[example]]
 name = "render_probe"
