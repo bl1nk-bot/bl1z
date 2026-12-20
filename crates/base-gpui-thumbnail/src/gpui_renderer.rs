@@ -486,7 +486,11 @@ fn render_column_header(colors: ThumbnailPalette, columns: &[RenderColumn]) -> i
         .children(cells)
 }
 
-fn render_row(colors: ThumbnailPalette, row: &RenderRow, columns: &[RenderColumn]) -> impl IntoElement {
+fn render_row(
+    colors: ThumbnailPalette,
+    row: &RenderRow,
+    columns: &[RenderColumn],
+) -> impl IntoElement {
     let cells = columns.iter().map(|column| {
         let value = row.cells.get(&column.key).cloned().unwrap_or_default();
         // `truncate()` ตั้งแค่ overflow/nowrap/ellipsis; flex child ยังคง min width

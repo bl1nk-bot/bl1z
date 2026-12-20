@@ -1597,7 +1597,11 @@ mod tests {
             .save(root.join("dune.png"))
             .unwrap();
         std::fs::create_dir_all(root.join("books")).unwrap();
-        std::fs::write(root.join("books/book.md"), "---\ncover: \"[[dune.png]]\"\n---\n").unwrap();
+        std::fs::write(
+            root.join("books/book.md"),
+            "---\ncover: \"[[dune.png]]\"\n---\n",
+        )
+        .unwrap();
         std::fs::create_dir_all(root.join("reading")).unwrap();
         std::fs::write(root.join("reading/a.md"), "---\ncover: \"[[book]]\"\n---\n").unwrap();
         std::fs::write(root.join("reading/b.md"), "ไม่มีรูป\n").unwrap();
