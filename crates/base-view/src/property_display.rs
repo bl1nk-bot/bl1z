@@ -12,8 +12,8 @@ pub enum DisplayMode {
 
 /// พื้นผิวที่แสดงค่า: preview แสดงลิงก์และรูป, โหมดแก้คง source เดิม
 ///
-/// รูปแสดงเป็นรูปทุกพื้นผิวแบบ preview (ตาราง การ์ด ไฟล์ที่เปิด) ตามที่เจ้าของตัดสินว่า
-/// thumbnail คือ embed ทั้งหมด รวมรูปใน property
+/// preview บอกว่าค่าไหนเป็นรูป (`DisplayValue::Image`) ส่วนจะวาดรูปหรือไม่เป็นเรื่องของแต่ละพื้นผิว:
+/// ตารางไม่วาดรูป (แสดงเป็นลิงก์ชื่อไฟล์) รูปแสดงที่หน้าการ์ด
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DisplayContext {
     pub mode: DisplayMode,
@@ -444,9 +444,9 @@ mod tests {
     }
 
     #[test]
-    // เจ้าของตัดสิน (issue 122 ข้อ 4): thumbnail คือ embed ทั้งหมด รวมรูปใน property
-    // จึงแสดงเป็นรูปทุกพื้นผิวแบบ preview (ตาราง การ์ด ไฟล์ที่เปิด) ส่วนโหมดแก้คง source
-    fn images_render_as_images_on_every_preview_surface() {
+    // ค่าที่เป็นรูปใน property ถูกบอกว่าเป็นรูปในโหมด preview (พื้นผิวตัดสินเองว่าจะวาดหรือไม่)
+    // ส่วนโหมดแก้คง source
+    fn images_are_classified_as_images_in_preview() {
         assert_eq!(
             display_value("[[assets/cover.png]]", DisplayContext::preview()),
             DisplayValue::Image {
