@@ -961,3 +961,47 @@ fn restore_rejects_symlink_payload_without_touching_target() {
         "secret\n"
     );
 }
+
+#[test]
+fn write_keeps_original_frontmatter_formatting_when_values_unchanged() {
+    let root = temp_vault("frontmatter-verbatim");
+    // comment + ลำดับ key ที่ไม่เรียง alphabet — ประกอบ YAML ใหม่จะเสียทั้งคู่
+    let original = "---\n# โน้ตส่วนตัว\nzeta: 1\nalpha: two\n---\nเนื้อหาเดิม\n";
+    write_document(&root, "notes/verbatim.md", original);
+
+    let store = DocumentStore::new(&root);
+    let document = store.read(Path::new("notes/verbatim.md")).expect("read");
+    let edited = mylist_core::Document {
+        body: "เนื้อหาใหม่\n".to_owned(),
+        ..document
+    };
+    store.write(&edited).expect("write");
+
+    let written = fs::read_to_string(root.join("notes/verbatim.md")).expect("read file");
+    assert_eq!(
+        written, "---\n# โน้ตส่วนตัว\nzeta: 1\nalpha: two\n---\nเนื้อหาใหม่\n",
+        "frontmatter ของผู้ใช้ต้องไม่ถูกเขียนใหม่ทั้งบล็อก"
+    );
+}
+
+#[test]
+fn write_rebuilds_frontmatter_when_a_value_changes() {
+    let root = temp_vault("frontmatter-changed");
+    let original = "---\n# โน้ตส่วนตัว\nzeta: 1\n---\nเนื้อหาเดิม\n";
+    write_document(&root, "notes/changed.md", original);
+
+    let store = DocumentStore::new(&root);
+    let mut document = store.read(Path::new("notes/changed.md")).expect("read");
+    document
+        .frontmatter
+        .insert("zeta".to_owned(), serde_yaml::Value::Number(2.into()));
+    store.write(&document).expect("write");
+
+    let written = fs::read_to_string(root.join("notes/changed.md")).expect("read file");
+    assert!(written.contains("zeta: 2"), "ค่าที่แก้ต้องถูกเขียน: {written}");
+    assert!(
+        !written.contains("# โน้ตส่วนตัว"),
+        "เปลี่ยนค่า = ประกอบ YAML ใหม่ (comment หาย): {written}"
+    );
+    assert!(written.ends_with("เนื้อหาเดิม\n"));
+}

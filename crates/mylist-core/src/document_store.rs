@@ -178,21 +178,27 @@ impl DocumentStore {
             return Err(self.unsafe_path(&document.path, "filename is not valid UTF-8"));
         }
         let path = self.root.join(&document.path);
-        match fs::symlink_metadata(&path) {
+        let existing_frontmatter = match fs::symlink_metadata(&path) {
             // ไฟล์เดิมต้องผ่านการตรวจความปลอดภัยและอ่านได้ก่อนถูกเขียนทับ
             // (สิทธิ์ไฟล์เดิมคงไว้โดย atomic_file)
             Ok(_) => {
-                self.checked_existing_path(&document.path)?;
+                let safe = self.checked_existing_path(&document.path)?;
                 self.read(&document.path)?;
+                let raw = fs::read_to_string(&safe).map_err(|source| DocumentStoreError::Io {
+                    path: document.path.clone(),
+                    source,
+                })?;
+                let (parsed, _) = parse_markdown(&document.path, &raw)?;
+                raw_frontmatter_block(&raw).map(|block| (block.to_owned(), parsed))
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(source) => {
                 return Err(DocumentStoreError::Io {
                     path: document.path.clone(),
                     source,
                 });
             }
-        }
+        };
         let parent = self.checked_parent_for_create(&document.path)?;
         fs::create_dir_all(&parent).map_err(|source| DocumentStoreError::Io {
             path: document.path.clone(),
@@ -210,11 +216,13 @@ impl DocumentStore {
                     reason: source.to_string(),
                 }
             })?;
-        let contents = if document.frontmatter.is_empty() {
-            document.body.clone()
-        } else {
-            format!("---\n{yaml}---\n{}", document.body)
+        let yaml_block = match &existing_frontmatter {
+            // ค่า property ไม่เปลี่ยน → คงบล็อกเดิมเป๊ะ (comment + ลำดับ key อยู่ครบ)
+            Some((block, parsed)) if *parsed == document.frontmatter => block.clone(),
+            _ if document.frontmatter.is_empty() => String::new(),
+            _ => format!("---\n{yaml}---\n"),
         };
+        let contents = format!("{yaml_block}{}", document.body);
         crate::atomic_file::replace(&path, contents.as_bytes()).map_err(|source| {
             DocumentStoreError::Io {
                 path: document.path.clone(),
@@ -1022,6 +1030,30 @@ fn normalize(path: &Path) -> PathBuf {
         }
     }
     out
+}
+
+/// บล็อก frontmatter ดิบของไฟล์เดิม (รวม `---` เปิด/ปิด) — ใช้คงรูปแบบเดิมตอนเขียนกลับ
+///
+/// เขียนกลับด้วยการประกอบ YAML ใหม่จาก BTreeMap จะเสีย comment และลำดับ key
+/// ของผู้ใช้ จึงใช้บล็อกเดิมเมื่อค่าที่อ่านได้ยังเท่ากับค่าที่จะเขียน
+fn raw_frontmatter_block(raw: &str) -> Option<&str> {
+    let prefix_len = if raw.starts_with("---\n") {
+        4
+    } else if raw.starts_with("---\r\n") {
+        5
+    } else {
+        return None;
+    };
+    let after = &raw[prefix_len..];
+    let mut cursor = 0;
+    for line in after.split_inclusive(['\n']) {
+        let clean = line.trim_end_matches(['\r', '\n']);
+        if clean == "---" || clean == "..." {
+            return Some(&raw[..prefix_len + cursor + line.len()]);
+        }
+        cursor += line.len();
+    }
+    None
 }
 
 fn parse_markdown(
