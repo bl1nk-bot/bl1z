@@ -53,6 +53,21 @@ jobs:
           name: Coverage (lcov)
           command: cargo llvm-cov --workspace --all-features --lcov --output-path lcov.info
 
+      - run:
+          name: อัป coverage ขึ้น Codecov (ข้ามถ้าไม่มี token)
+          command: |
+            # ไม่มี job เพิ่ม = ไม่มีนาที CI เพิ่ม: อัปจาก job ที่สร้าง lcov อยู่แล้ว
+            if [ -z "${CODECOV_TOKEN:-}" ]; then
+              echo "ไม่มี CODECOV_TOKEN — เก็บ lcov เป็น artifact แทน (public repo อาจอัปแบบ tokenless ได้)"
+            fi
+            curl -Os https://uploader.codecov.io/latest/linux/codecov
+            chmod +x codecov
+            if [ -n "${CODECOV_TOKEN:-}" ]; then
+              ./codecov -f lcov.info -t "$CODECOV_TOKEN" || echo "อัป Codecov ไม่สำเร็จ (ไม่ทำให้ job ล้ม)"
+            else
+              ./codecov -f lcov.info || echo "อัป Codecov แบบ tokenless ไม่สำเร็จ (ไม่ทำให้ job ล้ม)"
+            fi
+
       - store_artifacts:
           path: lcov.info
           destination: coverage

@@ -15,10 +15,36 @@
 | CodeQL (rust/python/actions) | **GitHub** `codeql` | PR + จันทร์ 1 ครั้ง | ต้องใช้ security-events API ของ GitHub |
 | dependency-review | **GitHub** `dependency-review` | PR | ต้องใช้ dependency graph ของ GitHub |
 | publish crate `bl1z` + สร้าง Release | **GitHub** `release` | `crates/bl1z/Cargo.toml` เปลี่ยน / dispatch | ต้องใช้ `CRATES_IO_TOKEN` + Release API |
+| อัป coverage ขึ้น Codecov | **CircleCI** (step ใน job เดิม) | สัปดาห์ละครั้ง | ต่อจาก job ที่มี lcov อยู่แล้ว = **ไม่มีนาทีเพิ่ม** |
+| อัปเดต dependency (Renovate) | **Renovate hosted app** | เดือนละครั้ง (หน้าต่าง 06:00 วันแรก) | ไม่ใช้ compute ของเราเลย — แค่เปิด PR |
 | ภาพโปรโมต/เดโม | **เครื่องเรา** `tools/demo/shots.*` | ครั้งคราว | ไม่ต้องมี CI เลย |
 
 กฎกันงานซ้ำ: **ห้ามมี workflow ที่สองรัน fmt/check/clippy/test ของ workspace เดียวกัน**
 ถ้าจะเพิ่ม job ใหม่ ให้ตอบก่อนว่า "มีเจ้าอื่นทำอยู่หรือเปล่า" — ตารางนี้คือคำตอบ
+
+## dependency updates (Renovate) + coverage (Codecov) — แบ่งกันแบบนี้
+
+**Renovate ทำอะไรได้กับ Rust:** `matchManagers: ["cargo"]` อ่าน `Cargo.toml` + `Cargo.lock`
+(รวม workspace members, `[patch.crates-io]`, feature flags) และอัปเดตเป็น PR ได้
+— ไม่ใช่แค่ TS; ยังรองรับ `github-actions` และ `dockerfile` ในไฟล์เดียว (`renovate.json`)
+
+**แต่ระวังงานซ้ำ:** repo นี้มี `.github/dependabot.yml` (cargo + actions รายสัปดาห์) อยู่ก่อนแล้ว
+ถ้าเปิดทั้งคู่ = **dependency PR สองชุด = รัน CI สองรอบต่อการอัปเดต 1 ครั้ง**
+→ จึงลบ `dependabot.yml` ออก และให้ Renovate เป็นเจ้าภาพเดียว
+(ส่วน "Dependabot alerts" เปิดได้ใน Settings โดยไม่ต้องมีไฟล์ config — ฟรีและไม่เปิด PR เอง)
+
+**ควบคุมค่า CI ของ Renovate** (ตั้งไว้ใน `renovate.json` แล้ว):
+| ตั้งค่า | ค่า | ผล |
+|---|---|---|
+| `schedule` | 06:00 วันแรกของเดือน | PR กระจุกเดือนละครั้ง ไม่ใช่ทุกสัปดาห์ |
+| `prConcurrentLimit` / `prHourlyLimit` | 2 / 1 | จำนวน PR พร้อมกันจำกัด → จำนวนรอบ CI จำกัด |
+| grouping | patch+minor รวมเป็น PR เดียว, major แยก | 1 PR แทน 10 PR |
+| `automerge` | cargo patch/minor, dev-deps, github-actions | merge เองเมื่อ CI เขียว (ต้องตั้ง required checks) |
+| GPUI pins | `enabled: false` | กัน Renovate ไปขยับ rev ที่ API เปลี่ยน |
+| `vulnerabilityAlerts` | ทันที | ช่องโหว่ไม่ต้องรอรอบเดือน |
+
+**Codecov ไม่มีต้นทุนนาทีเพิ่ม** เพราะไม่ได้สร้าง job ใหม่: เป็น step ต่อท้าย job
+`linux-coverage` ที่สร้าง `lcov.info` อยู่แล้ว (ถ้าไม่มี `CODECOV_TOKEN` จะข้ามและเก็บ artifact แทน)
 
 ## กฎที่บังคับในไฟล์จริง
 

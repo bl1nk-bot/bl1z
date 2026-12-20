@@ -25,6 +25,10 @@ jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
+    # PR ของ bot อัปเดต dependency: เปลี่ยน lock/manifest ไม่ใช่โค้ดเรา
+    # → ข้ามเพื่อไม่ให้เสีย 3 job-รันต่อ PR (สแกนรอบสัปดาห์ยังคุมอยู่)
+    if: >-
+      github.actor != 'renovate[bot]' && github.actor != 'dependabot[bot]'
     permissions:
       security-events: write
       actions: read
