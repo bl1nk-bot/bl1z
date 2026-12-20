@@ -165,20 +165,22 @@ mod tests {
         let vault = tempfile::tempdir().unwrap();
         let assets = AssetIndex::new(vault.path());
         let mut shown = ShownImages::default();
+        // เวลาเดียวกันทุกรูป: ไม่ขึ้นกับว่าเครื่องที่รันเทสต์ช้าแค่ไหน
+        let start = Instant::now();
         for index in 0..=MAX_SHOWN_FILES + 10 {
             let name = format!("{index}.png");
             image::RgbaImage::new(1, 1)
                 .save(vault.path().join(&name))
                 .unwrap();
             let image = assets.resolve_image(&name).unwrap();
-            assert!(shown.record(&(image, 120)).is_empty(), "{name}");
+            assert!(shown.record_at(&(image, 120), start).is_empty(), "{name}");
         }
         // เฟรมหลังจากนั้นที่แสดงไฟล์ใหม่: ไฟล์ที่พ้นจอไปแล้วถูกคืนให้ลบ จนเหลือ MAX_SHOWN_FILES ไฟล์
         image::RgbaImage::new(1, 1)
             .save(vault.path().join("next.png"))
             .unwrap();
         let next = assets.resolve_image("next.png").unwrap();
-        let evicted = shown.record_at(&(next, 120), Instant::now() + RECENTLY_SHOWN);
+        let evicted = shown.record_at(&(next, 120), start + RECENTLY_SHOWN);
         assert_eq!(evicted.len(), 12);
     }
 

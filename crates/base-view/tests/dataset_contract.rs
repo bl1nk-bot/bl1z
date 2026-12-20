@@ -700,8 +700,10 @@ fn yaml_alias_bomb_in_frontmatter_is_rejected() {
         "bomb.md",
         &format!("---\nlist: &a [{items}]\nboom: [{aliases}]\n---\n"),
     );
-    let error = load(dir.path(), &[PathBuf::from("bomb.md")], &[]).unwrap_err();
-    assert!(error.to_string().contains("frontmatter"), "{error}");
+    match load(dir.path(), &[PathBuf::from("bomb.md")], &[]) {
+        Ok(_) => panic!("frontmatter ที่ alias ข้อความยาวซ้ำ 2,000 ครั้งต้องอ่านไม่ผ่าน"),
+        Err(error) => assert!(error.to_string().contains("frontmatter"), "{error}"),
+    }
     write(
         dir.path(),
         "small.md",
@@ -725,4 +727,29 @@ fn duplicate_frontmatter_key_is_rejected() {
     );
     let error = load(dir.path(), &[PathBuf::from("dup.md")], &[]).unwrap_err();
     assert!(error.to_string().contains("frontmatter"), "{error}");
+}
+
+// ข้อความยาวที่ตั้งชื่อไว้ (`&a`) แล้วเล่นซ้ำด้วย alias หลายครั้ง: ทุกครั้งคัดลอกข้อความทั้งก้อน
+// frontmatter ยาวราว 100 KB จึงขยายเป็นหลายร้อย MB ได้ ต้องอ่านไม่ผ่านพร้อมเหตุผล
+// ส่วนข้อความยาวที่ใช้ซ้ำครั้งเดียวยังอ่านได้
+#[test]
+fn long_text_repeated_by_aliases_is_rejected() {
+    let dir = tempdir().unwrap();
+    let text = "x".repeat(100_000);
+    let aliases = vec!["*a"; 2_000].join(", ");
+    write(
+        dir.path(),
+        "bomb.md",
+        &format!("---\nbig: &a {text}\ncopies: [{aliases}]\n---\n"),
+    );
+    match load(dir.path(), &[PathBuf::from("bomb.md")], &[]) {
+        Ok(_) => panic!("frontmatter ที่ alias ข้อความยาวซ้ำ 2,000 ครั้งต้องอ่านไม่ผ่าน"),
+        Err(error) => assert!(error.to_string().contains("frontmatter"), "{error}"),
+    }
+    write(
+        dir.path(),
+        "once.md",
+        &format!("---\nbig: &a {text}\ncopy: *a\n---\n"),
+    );
+    assert!(load(dir.path(), &[PathBuf::from("once.md")], &[]).is_ok());
 }

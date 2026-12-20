@@ -376,3 +376,35 @@ fn rooted_names_do_not_fall_back_to_files_elsewhere() {
     );
     assert_eq!(cover_of(&vault.root(), &vault.row("b.md")), None);
 }
+
+// โน้ตที่การ์ดลิงก์ไปฝังรูป a.png แล้ว b.png และ vault มีไฟล์ชื่อ "a.png, b.png" ด้วย:
+// ลิงก์ในโน้ตอ่านมาแยกกันอยู่แล้ว การ์ดจึงได้ a.png ไม่ใช่ไฟล์ที่ชื่อเป็นสองชื่อรวมกัน
+#[test]
+fn linked_note_links_are_not_joined_into_one_name() {
+    let vault = Fixture::new();
+    vault.image("a.png");
+    vault.image("b.png");
+    vault.image("a.png, b.png");
+    vault.write("book.md", "![[a.png]] ![[b.png]]\n");
+    vault.write("card.md", "---\ncover: \"[[book]]\"\n---\n");
+    let (path, _) = shown(cover_of(&vault.root(), &vault.row("card.md")));
+    assert_eq!(path, vault.root().join("attachments/a.png"));
+}
+
+// ชื่อรูปเปล่า (`cover.png`) ที่มีทั้งข้างโน้ตและที่อื่นใน vault: ใช้รูปข้างโน้ตก่อน
+// เหมือนลิงก์ที่เป็น path ส่วนโน้ตที่ไม่มีรูปข้าง ๆ ยังหาตามชื่อทั้ง vault ได้
+#[test]
+fn bare_image_names_prefer_the_note_folder() {
+    let vault = Fixture::new();
+    vault.image("cover.png");
+    vault.write("notes/cover.png", "");
+    image::RgbaImage::new(2, 2)
+        .save(vault.root().join("notes/cover.png"))
+        .unwrap();
+    vault.write("notes/a.md", "---\ncover: cover.png\n---\n");
+    vault.write("other/b.md", "---\ncover: cover.png\n---\n");
+    let (near, _) = shown(cover_of(&vault.root(), &vault.row("notes/a.md")));
+    assert_eq!(near, vault.root().join("notes/cover.png"));
+    let (anywhere, _) = shown(cover_of(&vault.root(), &vault.row("other/b.md")));
+    assert_eq!(anywhere, vault.root().join("attachments/cover.png"));
+}
