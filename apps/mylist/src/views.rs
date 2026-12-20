@@ -3,13 +3,13 @@
 //! ตรรกะของแต่ละวิว (กลุ่ม kanban, กราฟลิงก์ของ map) มาจาก `base_view::layout`
 //! ที่นี่แค่วาด สีทั้งหมดมาจากธีม
 
+use crate::palette::Palette;
 use crate::table::{cell_content, TableLine, ROW_H};
 use base_view::asset::AssetIndex;
 use base_view::card::{CardCover, CardImageOrigin};
 use base_view::dataset::Row;
-use base_view::layout::{MapGraph, ViewKind};
+use base_view::layout::{self, MapGraph, ViewKind};
 use base_view::{RowGroup, Table};
-use gpui::component::ActiveTheme;
 use gpui::prelude::*;
 use gpui::{
     canvas, div, img, point, px, relative, uniform_list, AnyElement, App, Div, Hsla, PathBuilder,
@@ -64,19 +64,6 @@ pub fn render(model: Rc<ViewModel>, cx: &App) -> AnyElement {
 }
 
 /// ชื่อของแถว: ค่าคอลัมน์แรก ถ้าว่างใช้ชื่อไฟล์
-fn row_title(table: &Table, row: &Row) -> String {
-    table
-        .columns
-        .first()
-        .and_then(|column| {
-            let value = row.cells.get(column).filter(|value| !value.is_empty())?;
-            // ข้อความเดียวกับที่ตารางแสดง (ลิงก์ไม่มีวงเล็บ)
-            Some(base_view::display_text(column, value))
-        })
-        .or_else(|| row.cells.get("file.basename").cloned())
-        .unwrap_or_else(|| row.path.clone())
-}
-
 fn label_of<'a>(model: &'a ViewModel, column: &'a str) -> &'a str {
     model
         .labels
@@ -84,6 +71,17 @@ fn label_of<'a>(model: &'a ViewModel, column: &'a str) -> &'a str {
         .find(|(key, _)| key == column)
         .map(|(_, label)| label.as_str())
         .unwrap_or(column)
+}
+
+/// กรอบการ์ดที่ใช้ร่วมกัน (การ์ด gallery และการ์ดในคอลัมน์ kanban)
+fn card_frame(bg: gpui::Hsla, border: gpui::Hsla, text: gpui::Hsla) -> gpui::Div {
+    div()
+        .p(px(crate::metrics::SPACE_SM))
+        .rounded(px(crate::metrics::RADIUS_MD))
+        .bg(bg)
+        .border_1()
+        .border_color(border)
+        .text_color(text)
 }
 
 /// ความกว้างการ์ด
@@ -185,13 +183,8 @@ fn render_card(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let (surface, border, fg, muted) = (
-        theme.secondary,
-        theme.border,
-        theme.foreground,
-        theme.muted_foreground,
-    );
+    let colors = Palette::from(&*cx);
+    let (surface, border, fg, muted) = (colors.surface, colors.border, colors.text, colors.muted);
     let row = &model.table.rows[index];
     let cover = with_cover.then(|| {
         let cover = model.card_covers.get(index).and_then(Option::as_ref);
@@ -218,7 +211,7 @@ fn render_card(
             None => line,
         }
     });
-    div()
+    card_frame(surface, border, fg)
         .id(SharedString::from(format!("card-{index}")))
         .w(px(CARD_W))
         .h(px(height))
@@ -227,12 +220,6 @@ fn render_card(
         .flex()
         .flex_col()
         .gap(px(crate::metrics::SPACE_XS))
-        .p(px(crate::metrics::SPACE_SM))
-        .rounded(px(crate::metrics::RADIUS_MD))
-        .bg(surface)
-        .border_1()
-        .border_color(border)
-        .text_color(fg)
         .children(cover)
         .child(
             div()
@@ -240,7 +227,11 @@ fn render_card(
                 .text_size(px(crate::metrics::FONT_UI))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .truncate()
-                .child(SharedString::from(row_title(&model.table, row))),
+                .child(SharedString::from(layout::row_title(
+                    model.table.columns.first().map(String::as_str),
+                    &row.path,
+                    &row.cells,
+                ))),
         )
         .children(details)
         .into_any_element()
@@ -328,13 +319,8 @@ fn render_list(model: Rc<ViewModel>, _cx: &App) -> AnyElement {
     let count = model.table.rows.len();
     let list_model = model.clone();
     uniform_list("list-body", count, move |range, _window, cx| {
-        let theme = cx.theme();
-        let (fg, muted, accent, border) = (
-            theme.foreground,
-            theme.muted_foreground,
-            theme.primary,
-            theme.border,
-        );
+        let colors = Palette::from(cx);
+        let (fg, muted, accent, border) = (colors.text, colors.muted, colors.accent, colors.border);
         range
             .map(|index| {
                 let row = &list_model.table.rows[index];
@@ -363,7 +349,11 @@ fn render_list(model: Rc<ViewModel>, _cx: &App) -> AnyElement {
                     .child(
                         div()
                             .text_color(fg)
-                            .child(SharedString::from(row_title(&list_model.table, row))),
+                            .child(SharedString::from(layout::row_title(
+                                list_model.table.columns.first().map(String::as_str),
+                                &row.path,
+                                &row.cells,
+                            ))),
                     )
                     .child(
                         div()
@@ -380,21 +370,16 @@ fn render_list(model: Rc<ViewModel>, _cx: &App) -> AnyElement {
 }
 
 fn render_kanban(model: Rc<ViewModel>, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let (surface, muted) = (theme.secondary, theme.muted_foreground);
+    let colors = Palette::from(cx);
+    let (surface, muted) = (colors.surface, colors.muted);
     let columns = (0..model.groups.len()).map(|column_index| {
         let group = &model.groups[column_index];
-        let title = if group.key.is_empty() {
-            "—".to_owned()
-        } else {
-            group.key.clone()
-        };
         let header = div()
             .text_size(px(crate::metrics::FONT_UI))
             .text_color(muted)
-            .child(SharedString::from(format!(
-                "{title} ({})",
-                group.rows.len()
+            .child(SharedString::from(layout::group_title(
+                &group.key,
+                group.rows.len(),
             )));
         let list_model = model.clone();
         // การ์ดในคอลัมน์สูงเท่ากัน: สร้าง element เฉพาะการ์ดที่เห็น
@@ -443,20 +428,18 @@ fn render_kanban(model: Rc<ViewModel>, cx: &App) -> AnyElement {
 
 /// การ์ดหนึ่งใบใน kanban (ช่องล่างเว้นระยะห่างจากใบถัดไป)
 fn kanban_card(table: &Table, row: &Row, cx: &App) -> AnyElement {
-    let theme = cx.theme();
+    let colors = Palette::from(cx);
     div()
         .pb(px(crate::metrics::SPACE_XS))
         .child(
-            div()
-                .p(px(crate::metrics::SPACE_SM))
-                .rounded(px(crate::metrics::RADIUS_SM))
-                .bg(theme.background)
-                .border_1()
-                .border_color(theme.border)
+            card_frame(colors.background, colors.border, colors.text)
                 .text_size(px(crate::metrics::FONT_CONTENT))
-                .text_color(theme.foreground)
                 .truncate()
-                .child(SharedString::from(row_title(table, row))),
+                .child(SharedString::from(layout::row_title(
+                    table.columns.first().map(String::as_str),
+                    &row.path,
+                    &row.cells,
+                ))),
         )
         .into_any_element()
 }
@@ -473,13 +456,8 @@ fn hidden_note(count: usize, label: &str, color: Hsla) -> Option<Div> {
 
 /// กราฟลิงก์: เส้นวาดด้วย canvas, จุดและชื่อวางตามตำแหน่งสัดส่วนในกรอบ
 fn render_map(model: &ViewModel, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let (line, dot, fg, muted) = (
-        theme.border,
-        theme.primary,
-        theme.foreground,
-        theme.muted_foreground,
-    );
+    let colors = Palette::from(cx);
+    let (line, dot, fg, muted) = (colors.border, colors.accent, colors.text, colors.muted);
     let graph = &model.graph;
     let positions: Vec<(f32, f32)> = graph.nodes.iter().map(|node| (node.x, node.y)).collect();
     let edges = graph.edges.clone();

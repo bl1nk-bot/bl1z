@@ -120,6 +120,26 @@ fn map_graph_caps_nodes_with_stable_positions() {
     assert_eq!(graph, layout::map_graph(&table, root, 2));
 }
 
+// ชื่อที่แสดงของแถว (หัวการ์ด, รายการ, การ์ด kanban) ใช้กติกาเดียวทั้งแอปและภาพย่อ:
+// ค่าคอลัมน์แรกถ้ามี, ไม่มีก็ชื่อไฟล์ไม่รวมนามสกุล
+#[test]
+fn row_title_uses_first_column_then_file_name() {
+    use base_view::layout::row_title;
+    let cells = BTreeMap::from([("title".to_string(), "Alpha".to_string())]);
+    assert_eq!(row_title(Some("title"), "notes/a.md", &cells), "Alpha");
+    let empty = BTreeMap::from([("title".to_string(), String::new())]);
+    assert_eq!(row_title(Some("title"), "notes/a.md", &empty), "a");
+    assert_eq!(row_title(None, "notes/b.md", &BTreeMap::new()), "b");
+}
+
+// หัวกลุ่ม (ตาราง, คอลัมน์ kanban) บอกชื่อกลุ่มและจำนวน; กลุ่มค่าว่างแสดงเป็น "—"
+#[test]
+fn group_title_shows_key_or_dash_with_count() {
+    use base_view::layout::{group_title, EMPTY_VALUE};
+    assert_eq!(group_title("todo", 3), "todo (3)");
+    assert_eq!(group_title("", 2), format!("{EMPTY_VALUE} (2)"));
+}
+
 /// kanban ที่มีคอลัมน์มากกว่าเพดาน: เก็บ `max` คอลัมน์แรกตามลำดับเดิม
 /// และนับแถวทั้งหมดในคอลัมน์ที่ไม่ได้เก็บเป็นจำนวนที่ซ่อน (ไม่มีแถวหายเงียบ)
 #[test]

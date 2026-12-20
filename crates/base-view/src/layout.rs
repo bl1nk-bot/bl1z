@@ -60,6 +60,69 @@ impl ViewKind {
     }
 }
 
+/// เครื่องหมายแทนค่าว่าง (ช่องว่างในตาราง, กลุ่มที่ไม่มีค่า)
+pub const EMPTY_VALUE: &str = "—";
+
+/// ชื่อที่แสดงของแถว: ข้อความที่ตารางแสดงของคอลัมน์แรกถ้ามี ไม่มีก็ชื่อไฟล์ไม่รวมนามสกุล
+///
+/// # Arguments
+///
+/// * `first_column` - คอลัมน์แรกของวิว (`None` = วิวไม่มีคอลัมน์)
+/// * `path` - path ของไฟล์ของแถว
+/// * `cells` - ค่าในแถว
+///
+/// # Returns
+///
+/// ข้อความหัวการ์ด/รายการ/การ์ด kanban
+///
+/// # Examples
+///
+/// ```
+/// use std::collections::BTreeMap;
+/// let cells = BTreeMap::from([("title".to_string(), "Alpha".to_string())]);
+/// assert_eq!(base_view::layout::row_title(Some("title"), "a.md", &cells), "Alpha");
+/// assert_eq!(base_view::layout::row_title(None, "notes/b.md", &cells), "b");
+/// ```
+pub fn row_title(
+    first_column: Option<&str>,
+    path: &str,
+    cells: &BTreeMap<String, String>,
+) -> String {
+    first_column
+        .and_then(|column| {
+            let value = cells.get(column).filter(|value| !value.is_empty())?;
+            // ข้อความเดียวกับที่ตารางแสดง (ลิงก์ไม่มีวงเล็บ)
+            Some(crate::display_text(column, value))
+        })
+        .unwrap_or_else(|| {
+            Path::new(path)
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.to_owned())
+        })
+}
+
+/// หัวกลุ่ม (ตาราง, คอลัมน์ kanban): ชื่อกลุ่มและจำนวน กลุ่มค่าว่างใช้ [`EMPTY_VALUE`]
+///
+/// # Arguments
+///
+/// * `key` - ค่าของกลุ่ม
+/// * `count` - จำนวนแถวในกลุ่ม
+///
+/// # Returns
+///
+/// เช่น `todo (3)` หรือ `— (2)`
+///
+/// # Examples
+///
+/// ```
+/// assert_eq!(base_view::layout::group_title("todo", 3), "todo (3)");
+/// ```
+pub fn group_title(key: &str, count: usize) -> String {
+    let key = if key.is_empty() { EMPTY_VALUE } else { key };
+    format!("{key} ({count})")
+}
+
 /// อ่านตัวเลือกเสริมของ view เป็นชื่อ property (ตัด `note.` ออก)
 ///
 /// # Arguments
@@ -241,5 +304,20 @@ pub fn map_graph(table: &Table, root: &Path, max_nodes: usize) -> MapGraph {
         nodes,
         edges,
         hidden: table.rows.len() - shown,
+    }
+}
+
+#[cfg(test)]
+mod row_title_tests {
+    use std::collections::BTreeMap;
+
+    /// แถวที่คอลัมน์แรกเป็นลิงก์: ชื่อแถวต้องเป็นข้อความเดียวกับที่ตารางแสดง ไม่ใช่วงเล็บดิบ
+    #[test]
+    fn link_title_shows_what_the_table_shows() {
+        let cells = BTreeMap::from([("related".to_string(), "[[notes/a|A]]".to_string())]);
+        assert_eq!(
+            super::row_title(Some("related"), "x.md", &cells),
+            crate::display_text("related", "[[notes/a|A]]")
+        );
     }
 }

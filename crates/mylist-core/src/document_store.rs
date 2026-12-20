@@ -1,8 +1,7 @@
 use crate::atomic_file::sync_directory;
 use std::collections::BTreeMap;
 use std::fmt;
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -179,20 +178,21 @@ impl DocumentStore {
             return Err(self.unsafe_path(&document.path, "filename is not valid UTF-8"));
         }
         let path = self.root.join(&document.path);
-        let existing_mode = match fs::symlink_metadata(&path) {
+        match fs::symlink_metadata(&path) {
+            // ไฟล์เดิมต้องผ่านการตรวจความปลอดภัยและอ่านได้ก่อนถูกเขียนทับ
+            // (สิทธิ์ไฟล์เดิมคงไว้โดย atomic_file)
             Ok(_) => {
-                let safe = self.checked_existing_path(&document.path)?;
+                self.checked_existing_path(&document.path)?;
                 self.read(&document.path)?;
-                file_mode(&safe)
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(source) => {
                 return Err(DocumentStoreError::Io {
                     path: document.path.clone(),
                     source,
                 });
             }
-        };
+        }
         let parent = self.checked_parent_for_create(&document.path)?;
         fs::create_dir_all(&parent).map_err(|source| DocumentStoreError::Io {
             path: document.path.clone(),
@@ -215,35 +215,12 @@ impl DocumentStore {
         } else {
             format!("---\n{yaml}---\n{}", document.body)
         };
-        let temp = unique_temp_path(
-            &parent,
-            document
-                .path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("document"),
-            "tmp",
-        );
-        let result = (|| -> std::io::Result<()> {
-            let mut f = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temp)?;
-            if let Some(mode) = existing_mode {
-                set_file_mode(&f, mode)?;
-            }
-            f.write_all(contents.as_bytes())?;
-            f.sync_all()?;
-            replace_file(&temp, &path)?;
-            sync_directory(&parent)
-        })();
-        if let Err(source) = result {
-            let _ = fs::remove_file(&temp);
-            return Err(DocumentStoreError::Io {
+        crate::atomic_file::replace(&path, contents.as_bytes()).map_err(|source| {
+            DocumentStoreError::Io {
                 path: document.path.clone(),
                 source,
-            });
-        }
+            }
+        })?;
         Ok(())
     }
 
@@ -329,36 +306,12 @@ impl DocumentStore {
         replacements: &[(PathBuf, PathBuf, String)],
     ) -> Result<(), DocumentStoreError> {
         for (relative, path, rewritten) in replacements {
-            let parent = path.parent().unwrap_or(&self.root);
-            let temp = unique_temp_path(
-                parent,
-                relative
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("document"),
-                "links.tmp",
-            );
-            let mode = file_mode(path);
-            let result = (|| -> std::io::Result<()> {
-                let mut f = OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&temp)?;
-                if let Some(m) = mode {
-                    set_file_mode(&f, m)?;
-                }
-                f.write_all(rewritten.as_bytes())?;
-                f.sync_all()?;
-                replace_file(&temp, path)?;
-                sync_directory(parent)
-            })();
-            if let Err(source) = result {
-                let _ = fs::remove_file(&temp);
-                return Err(DocumentStoreError::Io {
+            crate::atomic_file::replace(path, rewritten.as_bytes()).map_err(|source| {
+                DocumentStoreError::Io {
                     path: relative.clone(),
                     source,
-                });
-            }
+                }
+            })?;
         }
         Ok(())
     }
@@ -417,19 +370,8 @@ impl DocumentStore {
                     reason: source.to_string(),
                 }
             })?;
-        let temp = unique_temp_path(&entry, "metadata.yaml", "tmp");
-        let result = (|| -> std::io::Result<()> {
-            let mut f = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temp)?;
-            f.write_all(text.as_bytes())?;
-            f.sync_all()?;
-            fs::rename(&temp, &metadata_path)?;
-            sync_directory(&entry)
-        })();
+        let result = crate::atomic_file::replace(&metadata_path, text.as_bytes());
         if let Err(source) = result {
-            let _ = fs::remove_file(&temp);
             let _ = fs::remove_dir_all(&entry);
             return Err(DocumentStoreError::Io {
                 path: metadata_path,
@@ -695,19 +637,6 @@ fn unique_trash_entry(root: &Path, relative: &Path) -> PathBuf {
         n += 1;
     }
 }
-fn unique_temp_path(parent: &Path, name: &str, suffix: &str) -> PathBuf {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or_default();
-    for n in 0..1000 {
-        let p = parent.join(format!(".{name}.{stamp}-{n}.{suffix}"));
-        if fs::symlink_metadata(&p).is_err() {
-            return p;
-        }
-    }
-    parent.join(format!(".{name}.{stamp}.fallback.{suffix}"))
-}
 fn missing_or_io(path: &Path, source: std::io::Error) -> DocumentStoreError {
     if source.kind() == std::io::ErrorKind::NotFound {
         DocumentStoreError::Missing {
@@ -741,33 +670,6 @@ fn reject_regular_file(path: &Path, display: &Path) -> Result<(), DocumentStoreE
         Ok(_) => Ok(()),
         Err(source) => Err(missing_or_io(path, source)),
     }
-}
-fn file_mode(path: &Path) -> Option<u32> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::metadata(path).ok().map(|m| m.permissions().mode())
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = path;
-        None
-    }
-}
-fn set_file_mode(file: &fs::File, mode: u32) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(fs::Permissions::from_mode(mode))
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (file, mode);
-        Ok(())
-    }
-}
-fn replace_file(temp: &Path, destination: &Path) -> std::io::Result<()> {
-    fs::rename(temp, destination)
 }
 fn atomic_move_no_replace(source: &Path, destination: &Path) -> std::io::Result<()> {
     #[cfg(unix)]

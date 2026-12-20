@@ -19,6 +19,8 @@ mod keymap;
 #[cfg(feature = "desktop")]
 mod metrics;
 #[cfg(feature = "desktop")]
+mod palette;
+#[cfg(feature = "desktop")]
 mod preview;
 #[cfg(feature = "desktop")]
 mod settings;
@@ -55,7 +57,7 @@ mod gui {
             Ok(settings) => settings,
             Err(error) => {
                 // ไฟล์ตั้งค่าเสีย = หยุดพร้อมบอก path/บรรทัด ไม่ใช่รันด้วยค่าดีฟอลต์เงียบ ๆ
-                eprintln!("mylist: {error}");
+                mylist_core::log::write(&error.to_string());
                 std::process::exit(1);
             }
         };
@@ -91,7 +93,7 @@ mod gui {
                 });
                 cx.spawn(async move |cx| {
                     if let Err(err) = opening.await {
-                        eprintln!("เปิดหน้าต่างหลักไม่ได้: {err:#}");
+                        mylist_core::log::write(&format!("เปิดหน้าต่างหลักไม่ได้: {err:#}"));
                         cx.update(|cx| cx.quit());
                     }
                 })
