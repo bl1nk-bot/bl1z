@@ -76,11 +76,13 @@ pub fn compute(
     let mut out = BTreeMap::new();
     // สูตรที่นิยามเองแปลครั้งเดียวต่อชื่อ แม้หลายคอลัมน์จะใช้สูตรเดียวกัน
     let mut compiled: BTreeMap<&str, Result<bl1z::ast::SpannedExpr, String>> = BTreeMap::new();
-    for (column, name) in view_summaries {
+    for (written, name) in view_summaries {
+        // `note.price` แบบ Obsidian คือคอลัมน์ `price`
+        let column = crate::project::note_property(written);
         // งบหมดแล้ว = ไม่ไล่แถวต่อ ทั้ง built-in และที่นิยามเอง (.base ใส่ summary ได้ไม่จำกัด)
         if budget.exceeded() {
             out.insert(
-                column.clone(),
+                column.to_owned(),
                 Err(SummaryError::Timeout {
                     name: name.clone(),
                     limit_ms: budget.limit_ms(),
@@ -130,7 +132,7 @@ pub fn compute(
             }
             None => builtin(name, &values).ok_or_else(|| SummaryError::Unknown(name.clone())),
         };
-        out.insert(column.clone(), result);
+        out.insert(column.to_owned(), result);
     }
     out
 }

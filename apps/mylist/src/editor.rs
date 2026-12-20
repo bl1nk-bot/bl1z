@@ -50,6 +50,8 @@ pub struct EditorView {
     open: bool,
     selected: usize,
     side_panel: SidePanel,
+    /// รายการในแผงดาว ตรวจไฟล์บนดิสก์ตอนเปิดแผงและตอนติด/ถอดดาว ไม่ใช่ทุกครั้งที่วาด
+    starred: Vec<PathBuf>,
     theme_open: bool,
     search_open: bool,
     search_input: Entity<InputState>,
@@ -120,6 +122,7 @@ impl EditorView {
             open: false,
             selected: 0,
             side_panel: SidePanel::None,
+            starred: Vec::new(),
             theme_open: false,
             search_open: false,
             search_input,
@@ -370,6 +373,7 @@ impl EditorView {
             let starred = !self.markers.is_starred();
             self.markers.set_starred(starred);
             self.persist_markers();
+            self.refresh_starred();
         }
         cx.notify();
     }
@@ -380,7 +384,18 @@ impl EditorView {
         } else {
             panel
         };
+        self.refresh_starred();
         cx.notify();
+    }
+
+    /// ตรวจรายการในแผงดาวใหม่จาก markers และดิสก์ เมื่อแผงดาวเปิดอยู่
+    fn refresh_starred(&mut self) {
+        if self.side_panel == SidePanel::Starred {
+            self.starred = starred_files(
+                self.marker_file.store(),
+                self.settings.workspace.root.as_deref().map(Path::new),
+            );
+        }
     }
 
     /// เปิด/ปิด find bar (Ctrl+F)
@@ -543,17 +558,19 @@ struct LoadedView {
 
 /// โน้ตที่ติดดาวซึ่งไฟล์ยังอยู่ใน workspace `root` เรียงตาม path
 ///
-/// โน้ตที่ถูกลบหรือย้ายนอกแอปไม่แสดง (กดแล้วเปิดไม่ได้) แต่ดาวใน markers ยังอยู่ ไฟล์กลับมาก็แสดงอีก
+/// แสดงเฉพาะไฟล์ที่ตัวเปิดเอกสารเปิดได้ ([`DocumentStore::has_file`]): โน้ตที่ถูกลบ ย้ายนอกแอป
+/// หรือชี้นอก workspace ไม่แสดง แต่ดาวใน markers ยังอยู่ ไฟล์กลับมาก็แสดงอีก
 /// ยังไม่ตั้ง workspace = ไม่มีที่ให้เปิด จึงว่าง
 fn starred_files(store: &mylist_core::MarkerStore, root: Option<&Path>) -> Vec<PathBuf> {
     let Some(root) = root else {
         return Vec::new();
     };
+    let documents = DocumentStore::new(root);
     store
         .starred_paths()
         .into_iter()
         .map(PathBuf::from)
-        .filter(|path| root.join(path).is_file())
+        .filter(|path| documents.has_file(path))
         .collect()
 }
 
@@ -1263,10 +1280,7 @@ impl Render for EditorView {
                     .child(SharedString::from(self.i18n.t("agent.none").to_owned()))
                     .into_any_element()],
                 SidePanel::Starred => {
-                    let paths = starred_files(
-                        self.marker_file.store(),
-                        self.settings.workspace.root.as_deref().map(Path::new),
-                    );
+                    let paths = self.starred.clone();
                     if paths.is_empty() {
                         vec![div()
                             .text_size(px(crate::metrics::FONT_UI))
@@ -1688,6 +1702,28 @@ mod tests {
             vec![std::path::PathBuf::from("kept.md")]
         );
         assert!(starred_files(&store, None).is_empty());
+    }
+
+    // markers.json แก้ด้วยมือได้: ดาวที่ชี้ไฟล์นอก workspace (`../`, path เต็ม) ไม่แสดง
+    // แม้ไฟล์นั้นมีอยู่จริง เพราะกดแล้วเปิดไม่ได้ (ตัวเปิดเอกสารไม่ยอมออกนอก workspace)
+    #[test]
+    fn starred_panel_hides_files_outside_the_workspace() {
+        let base = tempfile::tempdir().unwrap();
+        let vault = base.path().join("vault");
+        std::fs::create_dir_all(&vault).unwrap();
+        std::fs::write(vault.join("kept.md"), "").unwrap();
+        let outside = base.path().join("outside.md");
+        std::fs::write(&outside, "").unwrap();
+        let mut store = mylist_core::MarkerStore::default();
+        for name in ["kept.md", "../outside.md", &outside.to_string_lossy()] {
+            let mut markers = mylist_core::Markers::default();
+            markers.set_starred(true);
+            store.set(name, markers);
+        }
+        assert_eq!(
+            starred_files(&store, Some(&vault)),
+            vec![std::path::PathBuf::from("kept.md")]
+        );
     }
 
     // วิว list, kanban และ map แสดงแค่ชื่อแถว ไม่แสดงช่องรูป จึงไม่หารูปของช่องตอนโหลด:
