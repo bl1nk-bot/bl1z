@@ -18,6 +18,13 @@ flowchart TD
     value --> mylist["apps/mylist"]
 ```
 
+## ติดตั้ง
+
+```bash
+./scripts/install.sh          # build + ติดตั้ง CLI `bl1z` (Termux → $PREFIX/bin, อื่น ๆ → ~/.cargo/bin)
+./scripts/init.sh             # ตั้ง git commit template สำหรับงานรีโปนี้ (Windows: ./scripts/init.ps1)
+```
+
 ## โครงสร้าง workspace
 
 | Package | หน้าที่ |

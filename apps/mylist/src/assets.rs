@@ -5,7 +5,6 @@
 //! - ไอคอน **Fluent UI System** ที่ `regular/` (MIT, © Microsoft) — outline 20px (เส้น 1.5) เท่านั้น
 //!
 //! กฎ: chrome ของแอป (สิ่งที่ไม่ให้ผู้ใช้เลือก/เปลี่ยน) ใช้ outline เท่านั้น
-#![allow(dead_code)]
 
 use gpui::{AssetSource, Result, SharedString};
 use rust_embed::RustEmbed;

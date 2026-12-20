@@ -1,4 +1,6 @@
-# Buildkite = CI หลัก; GitHub Actions (ci.yml) เป็น fallback
+# Buildkite pipeline (ถ้าเชื่อม repo นี้กับ Buildkite อยู่)
+# หมายเหตุ: ไม่มี .github/workflows/ci.yml — gate ฝั่ง GitHub คือ codeql/dependency-review
+# และ app-release (tag) เท่านั้น ถ้าไม่ได้ใช้ Buildkite จริง ลบโฟลเดอร์นี้ทิ้งได้
 # ทุก step ใช้ scripts/verify.sh เป็นแหล่งเดียวของ gate
 steps:
   - label: ":rust: verify"

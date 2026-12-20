@@ -17,7 +17,6 @@
 //!
 //! เอโมจิ: **ไม่ใช้ใน UI** — จะมาพร้อม emoji picker (ยังไม่มีในแอป รอรอบถัดไป)
 //! เอโมจิที่ผู้ใช้พิมพ์ในเนื้อหาใช้ฟอนต์เอโมจิของระบบ ไม่ใช่ SVG ของเรา
-#![allow(dead_code)]
 
 use crate::settings::IconStyleSetting;
 use gpui::{svg, Svg};
@@ -28,27 +27,15 @@ pub enum AppIcon {
     NewDocument,
     OpenFolder,
     Document,
-    Folder,
     Dashboard,
-    Map,
     Theme,
-    DarkMode,
     Settings,
     Agent,
-    Help,
-    Notifications,
-    Delete,
-    Copy,
     ExternalLink,
     Check,
-    Close,
-    ChevronRight,
-    Menu,
-    Globe,
     Calendar,
     Search,
     Book,
-    User,
     /// ปักดาว / รายการโปรด
     Star,
     /// ชนิด property
@@ -107,32 +94,21 @@ pub enum IconState {
 }
 
 impl AppIcon {
-    /// ไอคอนทั้งหมด (ใช้ในเทสต์ว่ามีไฟล์ครบ)
+    /// ไอคอนทั้งหมด (เทสต์ใช้ตรวจว่ามีไฟล์ครบ)
+    #[cfg(test)]
     pub const ALL: &'static [AppIcon] = &[
         AppIcon::NewDocument,
         AppIcon::OpenFolder,
         AppIcon::Document,
-        AppIcon::Folder,
         AppIcon::Dashboard,
-        AppIcon::Map,
         AppIcon::Theme,
-        AppIcon::DarkMode,
         AppIcon::Settings,
         AppIcon::Agent,
-        AppIcon::Help,
-        AppIcon::Notifications,
-        AppIcon::Delete,
-        AppIcon::Copy,
         AppIcon::ExternalLink,
         AppIcon::Check,
-        AppIcon::Close,
-        AppIcon::ChevronRight,
-        AppIcon::Menu,
-        AppIcon::Globe,
         AppIcon::Calendar,
         AppIcon::Search,
         AppIcon::Book,
-        AppIcon::User,
         AppIcon::Star,
         AppIcon::TextProperty,
         AppIcon::ListProperty,
@@ -154,27 +130,15 @@ impl AppIcon {
             AppIcon::NewDocument => "add",
             AppIcon::OpenFolder => "folder_open",
             AppIcon::Document => "document",
-            AppIcon::Folder => "folder",
             AppIcon::Dashboard => "board",
-            AppIcon::Map => "map",
             AppIcon::Theme => "paint_brush",
-            AppIcon::DarkMode => "weather_moon",
             AppIcon::Settings => "settings",
             AppIcon::Agent => "bot",
-            AppIcon::Help => "question_circle",
-            AppIcon::Notifications => "alert",
-            AppIcon::Delete => "delete",
-            AppIcon::Copy => "copy",
             AppIcon::ExternalLink => "open",
             AppIcon::Check => "checkmark",
-            AppIcon::Close => "dismiss",
-            AppIcon::ChevronRight => "chevron_right",
-            AppIcon::Menu => "navigation",
-            AppIcon::Globe => "globe",
             AppIcon::Calendar => "calendar",
             AppIcon::Search => "search",
             AppIcon::Book => "book",
-            AppIcon::User => "person",
             AppIcon::Star => "star",
             AppIcon::TextProperty => "text_description",
             AppIcon::ListProperty => "list",

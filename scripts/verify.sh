@@ -25,6 +25,8 @@ cargo check --workspace --all-features
 # จึงถูกตรวจผ่าน dependency path จริงเท่านั้น
 cargo test --workspace --all-features
 cargo clippy --workspace --all-targets --all-features -- -D warnings
+# เครื่องมือ release (python): ตรวจว่า bump-versions.sh ยังปฏิเสธ mapping ที่ผิดรูปแบบ
+python3 tools/test_bump_versions.py
 if [ "$run_render" = 1 ]; then
     set +e
     cargo run -p base-gpui-thumbnail --features gpui-render --example render_probe

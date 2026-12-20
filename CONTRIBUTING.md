@@ -35,15 +35,29 @@ This project follows a code of conduct to ensure a welcoming environment for all
 
 1. **Fork and Clone** the repository:
    ```bash
-   git clone https://github.com/billlzzz26/bl1z.git
+   git clone https://github.com/bl1nk-bot/bl1z.git
    cd bl1z
    ```
 
 2. **Set up development environment**:
    ```bash
-   cargo check --workspace --all-features  # Verify all workspace crates compile
-   cargo test --workspace --all-features   # Run all workspace tests
+   ./scripts/init.sh                       # ตั้ง git commit template (.gitmessage); Windows: ./scripts/init.ps1
+   just verify                             # gate เดียว: fmt + check + test + clippy (+ render probe)
    ```
+
+3. **ตั้งค่าฝั่งแอป** (ถ้าทำงานกับ apps/mylist):
+   ```bash
+   docker/run.sh                           # ที่ทำงาน Rust/GPUI สะอาด (mount โค้ดจากเครื่อง)
+   ```
+
+## ภาพหน้าจอ / ภาพโปรโมต
+
+สคริปต์ถ่ายภาพแอป (ไม่ได้ผูกกับ `just` — ใช้มือตอนทำภาพ):
+
+```bash
+tools/demo/shots.sh --out docs/shots     # Linux (headless GPUI)
+tools/demo/shots.ps1 -Out docs/shots     # Windows (เครื่องผู้พัฒนา)
+```
 
 ## Development Setup
 

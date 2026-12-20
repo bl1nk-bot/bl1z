@@ -30,7 +30,6 @@ gpui-wgpu = { package = "gpui_renderer_wgpu", version = "=0.3.0", features = ["t
 base64 = "0.22"
 # บีบ SVG ซ้อนเป็น gzip ในเทสต์ svgz
 flate2 = "1"
-serde_yaml = "0.9"
 tempfile = "3"
 
 [[example]]

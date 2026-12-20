@@ -772,7 +772,6 @@ dependencies = [
  "image",
  "imagesize",
  "resvg",
- "serde_yaml",
  "tempfile",
  "thiserror 2.0.21",
 ]
