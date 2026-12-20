@@ -199,7 +199,8 @@ impl AssetIndex {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn locate(&self, href: &str) -> Result<PathBuf, AssetError> {
+    /// path ของ `href` ภายใน vault: path สัมพัทธ์ก่อน แล้วค่อยหาตามชื่อไฟล์ (ยังไม่ได้เปิดไฟล์)
+    pub(crate) fn locate(&self, href: &str) -> Result<PathBuf, AssetError> {
         let relative = Path::new(href);
         if relative.is_absolute()
             || relative
@@ -316,7 +317,7 @@ fn unreadable(error: &dyn std::fmt::Display) -> AssetError {
 ///
 /// เปิดก่อนแล้วเทียบ handle กับ path จริง: ถ้าไฟล์ถูกสลับระหว่างเปิดกับตรวจ handle จะไม่ตรงกัน
 /// ผู้เรียกอ่านจาก handle ที่คืนไปเท่านั้น จึงไม่มีช่องให้สลับไฟล์หลังตรวจ
-fn open_inside(root: &Path, path: &Path) -> Result<File, AssetError> {
+pub(crate) fn open_inside(root: &Path, path: &Path) -> Result<File, AssetError> {
     // ไม่ใช่ไฟล์ธรรมดา (FIFO, device, โฟลเดอร์) ไม่เปิดเลย: เปิด FIFO แบบปกติจะค้างรอคนเขียน
     if !fs::metadata(path).is_ok_and(|metadata| metadata.is_file()) {
         return Err(AssetError::NotFound);

@@ -42,6 +42,7 @@ starred:
 view:
   hidden: โน้ตที่ไม่ได้แสดง
   loading: กำลังโหลดวิว…
+  linked_from: จาก
 editor:
   placeholder: เริ่มพิมพ์…
   untitled: ไม่มีชื่อ

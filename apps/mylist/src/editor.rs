@@ -13,6 +13,7 @@ use crate::{autocomplete, icons, metrics, themes};
 /// จำนวนแถวที่ popup แสดง — navigation ต้องวนไม่เกินนี้
 const POPUP_ROWS: usize = 8;
 use base_view::asset::AssetIndex;
+use base_view::card::card_cover;
 use base_view::layout::{self, ViewKind};
 use gpui::component::input::{Editor, EditorState, Input, InputEvent, InputState, Position};
 use gpui::component::notification::Notification;
@@ -1460,12 +1461,16 @@ fn prepare_view(
             );
         }
         ViewKind::Cards => {
-            model.card_image = layout::view_option(view, "image");
-            // รูปหน้าการ์ดอาจไม่อยู่ในคอลัมน์ของตาราง: หาไว้ตอนโหลดด้วย
-            if let Some(key) = model.card_image.as_deref() {
-                for value in model.table.rows.iter().filter_map(|row| row.cells.get(key)) {
-                    let _ = crate::table::cell_display(key, value, model.assets.as_ref());
-                }
+            // รูปหน้าการ์ด (cover, โน้ตที่ลิงก์มา, รูปในเนื้อหา) หาตอนโหลด ไม่ใช่ตอนวาด:
+            // โน้ตที่ลิงก์มาถูกอ่านครั้งเดียว และ frame แรกของ vault ใหญ่ไม่ค้าง
+            let cover = layout::view_option(view, "image");
+            if let Some(assets) = model.assets.as_ref() {
+                model.card_covers = model
+                    .table
+                    .rows
+                    .iter()
+                    .map(|row| card_cover(assets, &row.cells, cover.as_deref()))
+                    .collect();
             }
         }
         ViewKind::List => {}
@@ -1497,7 +1502,8 @@ fn view_model(i18n: &I18n, kind: ViewKind, table: base_view::Table, root: PathBu
         groups: Vec::new(),
         summaries: Default::default(),
         lines,
-        card_image: None,
+        card_covers: Vec::new(),
+        linked_label: i18n.t("view.linked_from").to_owned(),
         graph: Default::default(),
         hidden_label: i18n.t("view.hidden").to_owned(),
     }
@@ -1549,6 +1555,7 @@ fn logged(i18n: &I18n, key: &str, args: &[(&str, &str)], detail: &dyn std::fmt::
 #[cfg(test)]
 mod tests {
     use super::{load_view_data, replace_all_allowed, TableLoads, ViewRequest};
+    use base_view::card::{CardCover, CardImage, CardImageOrigin};
     use mylist_core::I18n;
 
     // โหลดวิวทั้งก้อน (อ่านไฟล์ตาราง + หารูปของทุกช่อง) จบได้บน thread อื่นที่ไม่ใช่
@@ -1578,6 +1585,60 @@ mod tests {
         assert_eq!(model.table.rows.len(), 1);
         std::fs::remove_file(vault.path().join("cover.png")).unwrap();
         assert!(model.assets.unwrap().resolve_image("cover.png").is_ok());
+    }
+
+    // วิว cards ใน .base ที่ cover ของแถวลิงก์ไปโน้ต book ในตารางอื่น: ตอนโหลด (ไม่ใช่ตอนวาด)
+    // การ์ดได้รูปของโน้ต book พร้อมบอกว่ามาจาก book และการ์ดที่ไม่มีรูปที่ใดเลยไม่มีรูป
+    #[test]
+    fn card_covers_are_found_while_loading() {
+        let vault = tempfile::tempdir().unwrap();
+        let root = vault.path();
+        image::RgbaImage::new(2, 2)
+            .save(root.join("dune.png"))
+            .unwrap();
+        std::fs::create_dir_all(root.join("books")).unwrap();
+        std::fs::write(root.join("books/book.md"), "---\ncover: \"[[dune.png]]\"\n---\n").unwrap();
+        std::fs::create_dir_all(root.join("reading")).unwrap();
+        std::fs::write(root.join("reading/a.md"), "---\ncover: \"[[book]]\"\n---\n").unwrap();
+        std::fs::write(root.join("reading/b.md"), "ไม่มีรูป\n").unwrap();
+        std::fs::write(
+            root.join("reading.base"),
+            "filters: 'file.inFolder(\"reading\")'\nviews:\n  - type: cards\n    name: Cards\n    image: cover\n",
+        )
+        .unwrap();
+        let request = ViewRequest {
+            root: Some(root.to_path_buf()),
+            relative: Some("reading.base".into()),
+            view_index: 0,
+            i18n: I18n::with_builtin("en"),
+        };
+        let (model, note) = load_view_data(request).view.unwrap();
+        assert_eq!(note, None);
+        let covers: Vec<_> = model
+            .table
+            .rows
+            .iter()
+            .zip(&model.card_covers)
+            .map(|(row, cover)| (row.path.clone(), cover.clone()))
+            .collect();
+        assert_eq!(covers.len(), 2, "{covers:?}");
+        for (path, cover) in covers {
+            match (path.as_str(), cover) {
+                (
+                    "reading/a.md",
+                    Some(CardCover::Image(CardImage {
+                        image,
+                        origin: CardImageOrigin::Linked { note },
+                    })),
+                ) => {
+                    assert_eq!(image.path(), root.join("dune.png"));
+                    assert_eq!(note, "book");
+                }
+                ("reading/b.md", None) => {}
+                other => panic!("{other:?}"),
+            }
+        }
+        assert_eq!(model.linked_label, "From");
     }
 
     // เปิดตารางสองครั้งติดกัน: ผลของรอบแรกที่เสร็จทีหลังต้องถูกทิ้ง ไม่ทับผลของรอบล่าสุด

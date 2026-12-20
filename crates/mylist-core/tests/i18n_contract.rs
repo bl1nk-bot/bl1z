@@ -76,6 +76,7 @@ fn sidebar_strings_exist_in_both_locales() {
         "starred.needs_file",
         "view.hidden",
         "view.loading",
+        "view.linked_from",
     ];
     for (locale, catalog) in [
         ("en", mylist_core::i18n::BUILTIN_EN),
