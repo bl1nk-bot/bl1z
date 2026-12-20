@@ -41,6 +41,7 @@ starred:
   needs_file: Open a note before starring it.
 view:
   hidden: notes not shown
+  loading: Loading view…
 editor:
   placeholder: Start typing…
   untitled: Untitled

@@ -65,6 +65,8 @@ pub struct EditorView {
     view_names: Vec<String>,
     view_index: usize,
     table_note: Option<String>,
+    /// รอบการโหลดวิวเบื้องหลัง (ทิ้งผลของรอบเก่า)
+    table_loads: TableLoads,
     /// ข้อความแจ้งที่รอแสดงเป็น notification มุมจอ (ส่งออกตอน render ถัดไป)
     pending_notices: Vec<String>,
     table_focus: FocusHandle,
@@ -133,6 +135,7 @@ impl EditorView {
             view_names: Vec::new(),
             view_index: 0,
             table_note: None,
+            table_loads: TableLoads::default(),
             pending_notices: Vec::new(),
             table_focus: cx.focus_handle(),
             markers: Markers::default(),
@@ -284,211 +287,48 @@ impl EditorView {
 
     /// โหลดวิวจาก settings: `.base` (วิวที่ `view_index`) หรือ `.csv`/`.tsv`
     ///
-    /// เก็บเหตุผลที่โหลดไม่ได้ไว้ใน `table_note` — ไม่แสดงตารางว่างเงียบ ๆ
-    fn load_view(&mut self) {
+    /// อ่านไฟล์ตาราง อ่านโน้ตทั้ง vault คำนวณ และหารูป บน thread เบื้องหลังแล้ววางผลเมื่อเสร็จ
+    /// ระหว่างนั้นแสดงว่ากำลังโหลด หน้าจอไม่ค้างแม้ vault ใหญ่; ผลของรอบที่ถูกแทนด้วยรอบใหม่ถูกทิ้ง
+    /// เหตุที่โหลดไม่ได้อยู่ใน `table_note` — ไม่แสดงตารางว่างเงียบ ๆ
+    fn load_view(&mut self, cx: &mut Context<Self>) {
         self.view = None;
-        self.view_names.clear();
-        self.table_note = None;
-        match self.prepare_view() {
+        self.table_note = Some(self.i18n.t("view.loading").to_owned());
+        let load = self.table_loads.start();
+        let request = ViewRequest {
+            root: self.settings.workspace.root.clone().map(PathBuf::from),
+            relative: self.settings.workspace.table.clone(),
+            view_index: self.view_index,
+            i18n: self.i18n.clone(),
+        };
+        let task = cx
+            .background_executor()
+            .spawn(async move { load_view_data(request) });
+        cx.spawn(async move |this, cx| {
+            let loaded = task.await;
+            // หน้าต่างถูกปิดไปแล้ว = ไม่มีที่ให้วาง ทิ้งผลได้
+            let _ = this.update(cx, |this, cx| {
+                if this.table_loads.is_current(load) {
+                    this.apply_view(loaded);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// วางผลโหลดวิวลงสถานะที่หน้าจออ่าน
+    fn apply_view(&mut self, loaded: LoadedView) {
+        self.view_names = loaded.view_names;
+        self.view_index = loaded.view_index;
+        match loaded.view {
             Ok((model, note)) => {
                 self.view = Some(Rc::new(model));
                 self.table_note = note;
             }
-            Err(note) => self.table_note = Some(note),
-        }
-    }
-
-    /// อ่านไฟล์ตาราง แล้วเตรียมวิว คืน (วิว, ข้อความแจ้งที่ไม่ขัดการแสดง) หรือเหตุที่แสดงไม่ได้
-    ///
-    /// ข้อความที่ผู้ใช้เห็นมาจากระบบแปล; รายละเอียดเทคนิคลง log ผ่าน [`logged`]
-    fn prepare_view(&mut self) -> Result<(ViewModel, Option<String>), String> {
-        let i18n = self.i18n.clone();
-        let fail = |key: &str, detail: &dyn std::fmt::Display| logged(&i18n, key, &[], detail);
-        let (Some(root), Some(relative)) = (
-            self.settings.workspace.root.clone(),
-            self.settings.workspace.table.clone(),
-        ) else {
-            return Err(i18n.t("table.not_configured").to_owned());
-        };
-        let relative_path = PathBuf::from(&relative);
-        if relative_path.is_absolute()
-            || relative_path
-                .components()
-                .any(|component| component == std::path::Component::ParentDir)
-        {
-            return Err(i18n.t("table.outside_root").to_owned());
-        }
-        let root = std::fs::canonicalize(&root)
-            .map_err(|error| fail("table.root_missing", &format_args!("{}: {error}", root)))?;
-        let path = match std::fs::canonicalize(root.join(&relative_path)) {
-            Ok(path) if path.starts_with(&root) => path,
-            Ok(_) => return Err(i18n.t("table.outside_root").to_owned()),
-            Err(error) => {
-                return Err(fail(
-                    "table.file_missing",
-                    &format_args!("{}: {error}", relative_path.display()),
-                ))
+            Err(note) => {
+                self.view = None;
+                self.table_note = Some(note);
             }
-        };
-        let is_base = path
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("base"));
-
-        if !is_base {
-            let table = base_view::dataset::load_single(&path)
-                .map_err(|error| fail("table.read_failed", &error))?;
-            return Ok((self.view_model(ViewKind::Table, table, root), None));
-        }
-
-        let source = std::fs::read_to_string(&path).map_err(|error| {
-            fail(
-                "table.read_failed",
-                &format_args!("{}: {error}", path.display()),
-            )
-        })?;
-        let base = base_view::BaseFile::parse(&source).map_err(|error| {
-            fail(
-                "table.base_invalid",
-                &format_args!("{}: {error}", path.display()),
-            )
-        })?;
-        self.view_names = base.views.iter().map(|view| view.name.clone()).collect();
-        if self.view_index >= base.views.len() {
-            self.view_index = 0;
-        }
-        let view = base
-            .views
-            .get(self.view_index)
-            .ok_or_else(|| i18n.t("table.no_views").to_owned())?;
-        let kind = ViewKind::parse(&view.kind).map_err(|error| {
-            logged(
-                &i18n,
-                "table.view_unsupported",
-                &[("kind", &view.kind)],
-                &error,
-            )
-        })?;
-
-        let files = base_view::dataset::collect_markdown(&root)
-            .map_err(|error| fail("table.vault_failed", &error))?;
-        let mut table = base_view::dataset::load(&root, &files, &view.order)
-            .map_err(|error| fail("table.dataset_failed", &error))?;
-
-        // สูตรก่อน filter เพราะ filter อ้าง `formula.*` ได้
-        let mut notes = Vec::new();
-        // สูตรและ summary ของรอบนี้ใช้งบเวลาก้อนเดียวกัน
-        let budget = base_view::formula::TableBudget::new(base_view::formula::TABLE_EVAL_LIMIT);
-        let report = base_view::formula::apply(&mut table, &base.formulas, &view.order, &budget)
-            .map_err(|error| fail("table.formula_failed", &error))?;
-        if !report.cell_errors.is_empty() {
-            for error in &report.cell_errors {
-                mylist_core::log::write(&format!(
-                    "table.cell_errors: formula.{} @ {}: {}",
-                    error.formula, error.path, error.message
-                ));
-            }
-            let count = report.cell_errors.len().to_string();
-            notes.push(i18n.format("table.cell_errors", &[("count", &count)]));
-        }
-        let typed = report.values;
-        for filters in [base.filters.as_ref(), view.filters.as_ref()]
-            .into_iter()
-            .flatten()
-        {
-            // filter ใช้ไม่ได้ = ไม่แสดงข้อมูล (การแสดงทั้งชุดทำให้ผู้ใช้เข้าใจผิด)
-            base_view::filter::apply(&mut table, filters)
-                .map_err(|error| fail("table.filter_failed", &error))?;
-        }
-        base_view::apply_sort(&mut table, &view.sort);
-        base_view::apply_limit(&mut table, view.limit);
-
-        let labels = base.columns(view);
-        let mut model = self.view_model(kind, table, root);
-        model.labels = labels;
-        match kind {
-            ViewKind::Table => {
-                // groupOrder ซ่อนบางกลุ่มได้: ตัดตารางเหลือแถวที่เห็นก่อน summary จะนับ
-                if let Some(group_by) = &view.group_by {
-                    model.groups = base_view::group_table(
-                        &mut model.table,
-                        group_by,
-                        view.group_order.as_deref(),
-                    );
-                }
-                // summary ที่เสียแจ้งรวมครั้งเดียว (รายละเอียดราย column ลง log) คอลัมน์อื่นยังแสดง
-                let mut summary_failed = false;
-                for (column, summary) in base_view::summary::compute(
-                    &model.table,
-                    &view.summaries,
-                    &base.summaries,
-                    &typed,
-                    &budget,
-                ) {
-                    match summary {
-                        Ok(text) => {
-                            model.summaries.insert(column, text);
-                        }
-                        Err(error) => {
-                            mylist_core::log::write(&format!(
-                                "table.summary_failed: {column}: {error}"
-                            ));
-                            summary_failed = true;
-                        }
-                    }
-                }
-                if summary_failed {
-                    notes.push(i18n.t("table.summary_failed").to_owned());
-                }
-                // ไม่มี groupBy = แสดงแถวตรง ๆ; มี groupBy แต่กลุ่มถูกซ่อนหมด = ไม่มีแถว
-                model.lines = crate::table::table_lines(
-                    model.table.rows.len(),
-                    view.group_by.is_some().then_some(model.groups.as_slice()),
-                    !model.summaries.is_empty(),
-                );
-            }
-            ViewKind::Cards => {
-                model.card_image = layout::view_option(view, "image");
-                // รูปหน้าการ์ดอาจไม่อยู่ในคอลัมน์ของตาราง: หาไว้ตอนโหลดด้วย
-                if let Some(key) = model.card_image.as_deref() {
-                    for value in model.table.rows.iter().filter_map(|row| row.cells.get(key)) {
-                        let _ = crate::table::cell_display(key, value, model.assets.as_ref());
-                    }
-                }
-            }
-            ViewKind::List => {}
-            ViewKind::Kanban => {
-                model.groups = layout::kanban_columns(&model.table, view)
-                    .map_err(|error| fail("table.kanban_failed", &error))?
-            }
-            ViewKind::Map => {
-                if let Some(root) = model.assets.as_ref().map(AssetIndex::root) {
-                    model.graph =
-                        layout::map_graph(&model.table, root, crate::views::MAX_MAP_NODES);
-                }
-            }
-        }
-        let note = (!notes.is_empty()).then(|| notes.join(" · "));
-        Ok((model, note))
-    }
-
-    /// วิวพื้นฐานของตาราง (ยังไม่มีกลุ่ม/สรุป)
-    fn view_model(&self, kind: ViewKind, table: base_view::Table, root: PathBuf) -> ViewModel {
-        let lines = crate::table::table_lines(table.rows.len(), None, false);
-        let assets = AssetIndex::new(root);
-        // หารูปตอนโหลด ไม่ใช่ตอนวาด: frame แรกของ vault ใหญ่จะไม่ค้าง
-        assets.resolve_table_images(&table);
-        ViewModel {
-            kind,
-            table,
-            assets: Some(assets),
-            labels: Vec::new(),
-            groups: Vec::new(),
-            summaries: Default::default(),
-            lines,
-            card_image: None,
-            graph: Default::default(),
-            hidden_label: self.i18n.t("view.hidden").to_owned(),
         }
     }
 
@@ -500,7 +340,7 @@ impl EditorView {
             self.editor.update(cx, |state, cx| state.close_search(cx));
             self.open = false;
             self.suggest.clear();
-            self.load_view();
+            self.load_view(cx);
             let table_focus = self.table_focus.clone();
             window.defer(cx, move |window, cx| {
                 table_focus.focus(window, cx);
@@ -913,7 +753,7 @@ impl Render for EditorView {
                         .child(SharedString::from(name.clone()))
                         .on_click(cx.listener(move |this, _ev, _window, cx| {
                             this.view_index = index;
-                            this.load_view();
+                            this.load_view(cx);
                             cx.notify();
                         }))
                         .into_any_element()
@@ -1431,6 +1271,251 @@ fn find_button(
         .into_any_element()
 }
 
+/// สิ่งที่ต้องใช้โหลดวิวหนึ่งรอบ คัดลอกจากสถานะหน้าจอ จึงส่งไป thread เบื้องหลังได้
+struct ViewRequest {
+    root: Option<PathBuf>,
+    relative: Option<String>,
+    view_index: usize,
+    /// ระบบแปลสำหรับข้อความที่ผู้ใช้เห็นในวิว
+    i18n: I18n,
+}
+
+/// ผลโหลดวิวหนึ่งรอบ สร้างบน thread เบื้องหลังแล้วส่งกลับมาวางที่หน้าจอ
+struct LoadedView {
+    /// (วิว, ข้อความแจ้งที่ไม่ขัดการแสดง) หรือเหตุที่แสดงไม่ได้
+    view: Result<(ViewModel, Option<String>), String>,
+    view_names: Vec<String>,
+    /// วิวที่เลือก (กลับเป็น 0 เมื่อเลขเดิมเกินจำนวนวิวของ .base)
+    view_index: usize,
+}
+
+/// โหลดวิวทั้งก้อนด้วยฟังก์ชันที่ไม่แตะสถานะหน้าจอ จึงรันบน thread เบื้องหลังได้
+fn load_view_data(request: ViewRequest) -> LoadedView {
+    let mut view_names = Vec::new();
+    let mut view_index = request.view_index;
+    let view = prepare_view(&request, &mut view_names, &mut view_index);
+    LoadedView {
+        view,
+        view_names,
+        view_index,
+    }
+}
+
+/// อ่านไฟล์ตาราง แล้วเตรียมวิว คืน (วิว, ข้อความแจ้งที่ไม่ขัดการแสดง) หรือเหตุที่แสดงไม่ได้
+/// ชื่อวิวของ `.base` เขียนลง `names` และเลขวิวที่ใช้จริงลง `index`
+///
+/// ข้อความที่ผู้ใช้เห็นมาจากระบบแปล; รายละเอียดเทคนิคลง log ผ่าน [`logged`]
+fn prepare_view(
+    request: &ViewRequest,
+    names: &mut Vec<String>,
+    index: &mut usize,
+) -> Result<(ViewModel, Option<String>), String> {
+    let i18n = &request.i18n;
+    let fail = |key: &str, detail: &dyn std::fmt::Display| logged(i18n, key, &[], detail);
+    let (Some(root), Some(relative)) = (request.root.clone(), request.relative.clone()) else {
+        return Err(i18n.t("table.not_configured").to_owned());
+    };
+    let relative_path = PathBuf::from(&relative);
+    if relative_path.is_absolute()
+        || relative_path
+            .components()
+            .any(|component| component == std::path::Component::ParentDir)
+    {
+        return Err(i18n.t("table.outside_root").to_owned());
+    }
+    let root = std::fs::canonicalize(&root).map_err(|error| {
+        fail(
+            "table.root_missing",
+            &format_args!("{}: {error}", root.display()),
+        )
+    })?;
+    let path = match std::fs::canonicalize(root.join(&relative_path)) {
+        Ok(path) if path.starts_with(&root) => path,
+        Ok(_) => return Err(i18n.t("table.outside_root").to_owned()),
+        Err(error) => {
+            return Err(fail(
+                "table.file_missing",
+                &format_args!("{}: {error}", relative_path.display()),
+            ))
+        }
+    };
+    let is_base = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("base"));
+
+    if !is_base {
+        let table = base_view::dataset::load_single(&path)
+            .map_err(|error| fail("table.read_failed", &error))?;
+        return Ok((view_model(i18n, ViewKind::Table, table, root), None));
+    }
+
+    let source = std::fs::read_to_string(&path).map_err(|error| {
+        fail(
+            "table.read_failed",
+            &format_args!("{}: {error}", path.display()),
+        )
+    })?;
+    let base = base_view::BaseFile::parse(&source).map_err(|error| {
+        fail(
+            "table.base_invalid",
+            &format_args!("{}: {error}", path.display()),
+        )
+    })?;
+    *names = base.views.iter().map(|view| view.name.clone()).collect();
+    if *index >= base.views.len() {
+        *index = 0;
+    }
+    let view = base
+        .views
+        .get(*index)
+        .ok_or_else(|| i18n.t("table.no_views").to_owned())?;
+    let kind = ViewKind::parse(&view.kind).map_err(|error| {
+        logged(
+            i18n,
+            "table.view_unsupported",
+            &[("kind", &view.kind)],
+            &error,
+        )
+    })?;
+
+    let files = base_view::dataset::collect_markdown(&root)
+        .map_err(|error| fail("table.vault_failed", &error))?;
+    let mut table = base_view::dataset::load(&root, &files, &view.order)
+        .map_err(|error| fail("table.dataset_failed", &error))?;
+
+    // สูตรก่อน filter เพราะ filter อ้าง `formula.*` ได้
+    let mut notes = Vec::new();
+    // สูตรและ summary ของรอบนี้ใช้งบเวลาก้อนเดียวกัน
+    let budget = base_view::formula::TableBudget::new(base_view::formula::TABLE_EVAL_LIMIT);
+    let report = base_view::formula::apply(&mut table, &base.formulas, &view.order, &budget)
+        .map_err(|error| fail("table.formula_failed", &error))?;
+    if !report.cell_errors.is_empty() {
+        for error in &report.cell_errors {
+            mylist_core::log::write(&format!(
+                "table.cell_errors: formula.{} @ {}: {}",
+                error.formula, error.path, error.message
+            ));
+        }
+        let count = report.cell_errors.len().to_string();
+        notes.push(i18n.format("table.cell_errors", &[("count", &count)]));
+    }
+    let typed = report.values;
+    for filters in [base.filters.as_ref(), view.filters.as_ref()]
+        .into_iter()
+        .flatten()
+    {
+        // filter ใช้ไม่ได้ = ไม่แสดงข้อมูล (การแสดงทั้งชุดทำให้ผู้ใช้เข้าใจผิด)
+        base_view::filter::apply(&mut table, filters)
+            .map_err(|error| fail("table.filter_failed", &error))?;
+    }
+    base_view::apply_sort(&mut table, &view.sort);
+    base_view::apply_limit(&mut table, view.limit);
+
+    let labels = base.columns(view);
+    let mut model = view_model(i18n, kind, table, root);
+    model.labels = labels;
+    match kind {
+        ViewKind::Table => {
+            // groupOrder ซ่อนบางกลุ่มได้: ตัดตารางเหลือแถวที่เห็นก่อน summary จะนับ
+            if let Some(group_by) = &view.group_by {
+                model.groups =
+                    base_view::group_table(&mut model.table, group_by, view.group_order.as_deref());
+            }
+            // summary ที่เสียแจ้งรวมครั้งเดียว (รายละเอียดราย column ลง log) คอลัมน์อื่นยังแสดง
+            let mut summary_failed = false;
+            for (column, summary) in base_view::summary::compute(
+                &model.table,
+                &view.summaries,
+                &base.summaries,
+                &typed,
+                &budget,
+            ) {
+                match summary {
+                    Ok(text) => {
+                        model.summaries.insert(column, text);
+                    }
+                    Err(error) => {
+                        mylist_core::log::write(&format!(
+                            "table.summary_failed: {column}: {error}"
+                        ));
+                        summary_failed = true;
+                    }
+                }
+            }
+            if summary_failed {
+                notes.push(i18n.t("table.summary_failed").to_owned());
+            }
+            // ไม่มี groupBy = แสดงแถวตรง ๆ; มี groupBy แต่กลุ่มถูกซ่อนหมด = ไม่มีแถว
+            model.lines = crate::table::table_lines(
+                model.table.rows.len(),
+                view.group_by.is_some().then_some(model.groups.as_slice()),
+                !model.summaries.is_empty(),
+            );
+        }
+        ViewKind::Cards => {
+            model.card_image = layout::view_option(view, "image");
+            // รูปหน้าการ์ดอาจไม่อยู่ในคอลัมน์ของตาราง: หาไว้ตอนโหลดด้วย
+            if let Some(key) = model.card_image.as_deref() {
+                for value in model.table.rows.iter().filter_map(|row| row.cells.get(key)) {
+                    let _ = crate::table::cell_display(key, value, model.assets.as_ref());
+                }
+            }
+        }
+        ViewKind::List => {}
+        ViewKind::Kanban => {
+            model.groups = layout::kanban_columns(&model.table, view)
+                .map_err(|error| fail("table.kanban_failed", &error))?
+        }
+        ViewKind::Map => {
+            if let Some(root) = model.assets.as_ref().map(AssetIndex::root) {
+                model.graph = layout::map_graph(&model.table, root, crate::views::MAX_MAP_NODES);
+            }
+        }
+    }
+    let note = (!notes.is_empty()).then(|| notes.join(" · "));
+    Ok((model, note))
+}
+
+/// วิวพื้นฐานของตาราง (ยังไม่มีกลุ่ม/สรุป)
+fn view_model(i18n: &I18n, kind: ViewKind, table: base_view::Table, root: PathBuf) -> ViewModel {
+    let lines = crate::table::table_lines(table.rows.len(), None, false);
+    let assets = AssetIndex::new(root);
+    // หารูปตอนโหลด ไม่ใช่ตอนวาด: frame แรกของ vault ใหญ่จะไม่ค้าง
+    assets.resolve_table_images(&table);
+    ViewModel {
+        kind,
+        table,
+        assets: Some(assets),
+        labels: Vec::new(),
+        groups: Vec::new(),
+        summaries: Default::default(),
+        lines,
+        card_image: None,
+        graph: Default::default(),
+        hidden_label: i18n.t("view.hidden").to_owned(),
+    }
+}
+
+/// นับรอบการโหลดวิว: ผลของรอบที่มีรอบใหม่เริ่มแล้วถูกทิ้ง
+#[derive(Debug, Default)]
+struct TableLoads {
+    latest: u64,
+}
+
+impl TableLoads {
+    /// เริ่มรอบใหม่ คืนเลขรอบไว้เทียบตอนผลกลับมา
+    fn start(&mut self) -> u64 {
+        self.latest += 1;
+        self.latest
+    }
+
+    /// `load` ยังเป็นรอบล่าสุดอยู่หรือไม่
+    fn is_current(&self, load: u64) -> bool {
+        load == self.latest
+    }
+}
+
 /// แปลข้อความแจ้งผู้ใช้ และเขียนรายละเอียดเทคนิคลง log (`key` บอกว่าแจ้งเรื่องอะไร)
 fn logged(i18n: &I18n, key: &str, args: &[(&str, &str)], detail: &dyn std::fmt::Display) -> String {
     mylist_core::log::write(&format!("{key}: {detail}"));
@@ -1439,7 +1524,47 @@ fn logged(i18n: &I18n, key: &str, args: &[(&str, &str)], detail: &dyn std::fmt::
 
 #[cfg(test)]
 mod tests {
-    use super::replace_all_allowed;
+    use super::{load_view_data, replace_all_allowed, TableLoads, ViewRequest};
+    use mylist_core::I18n;
+
+    // โหลดวิวทั้งก้อน (อ่านไฟล์ตาราง + หารูปของทุกช่อง) จบได้บน thread อื่นที่ไม่ใช่
+    // เธรดหน้าจอ: ได้แถวครบ และรูปถูกหาไว้ใน cache แล้ว (ลบไฟล์รูปทิ้งก็ยังได้ path เดิม)
+    #[test]
+    fn table_loads_off_the_ui_thread() {
+        let vault = tempfile::tempdir().unwrap();
+        std::fs::write(
+            vault.path().join("table.csv"),
+            "name,cover\nA,[[cover.png]]\n",
+        )
+        .unwrap();
+        image::RgbaImage::new(2, 2)
+            .save(vault.path().join("cover.png"))
+            .unwrap();
+        let request = ViewRequest {
+            root: Some(vault.path().to_path_buf()),
+            relative: Some("table.csv".into()),
+            view_index: 0,
+            i18n: I18n::with_builtin("en"),
+        };
+        let loaded = std::thread::spawn(move || load_view_data(request))
+            .join()
+            .unwrap();
+        let (model, note) = loaded.view.unwrap();
+        assert_eq!(note, None);
+        assert_eq!(model.table.rows.len(), 1);
+        std::fs::remove_file(vault.path().join("cover.png")).unwrap();
+        assert!(model.assets.unwrap().resolve_image("cover.png").is_ok());
+    }
+
+    // เปิดตารางสองครั้งติดกัน: ผลของรอบแรกที่เสร็จทีหลังต้องถูกทิ้ง ไม่ทับผลของรอบล่าสุด
+    #[test]
+    fn older_table_load_is_dropped() {
+        let mut loads = TableLoads::default();
+        let first = loads.start();
+        let second = loads.start();
+        assert!(!loads.is_current(first));
+        assert!(loads.is_current(second));
+    }
 
     #[test]
     fn replace_all_allows_case_insensitive_search_queries() {
