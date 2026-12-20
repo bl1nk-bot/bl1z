@@ -10,6 +10,14 @@ members = [
     "crates/doc",
     "crates/mylist-core",
 ]
+
+# บิ้วระหว่างพัฒนา (cargo build/test/run -p <แพ็คเกจ>) ตั้งตามแบบ Zed
+# debug = "limited": เก็บแค่ข้อมูลบรรทัดพอให้ backtrace อ่านได้ ลดงาน codegen และลิงก์ของ GPUI
+# split-debuginfo = "unpacked": debuginfo แยกไฟล์ ตัวลิงก์ไม่ต้องรวมเข้าไบนารี
+[profile.dev]
+split-debuginfo = "unpacked"
+debug = "limited"
+
 [profile.release]
 opt-level = 3
 lto = true
