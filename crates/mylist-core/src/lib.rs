@@ -14,6 +14,7 @@ pub mod search;
 pub mod symbols;
 
 pub use complete::{CompletionEngine, Symbol, SymbolKind};
+pub mod preview;
 pub use document_store::{
     CleanupStatus, Dataset, Document, DocumentStore, DocumentStoreError, Link, PropertyValue,
     RestoreReceipt, SourceSpec,

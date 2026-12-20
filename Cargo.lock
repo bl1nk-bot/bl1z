@@ -4754,6 +4754,7 @@ dependencies = [
  "base-view",
  "gpui-kit",
  "gpui_platform",
+ "gpui_renderer_wgpu",
  "image",
  "mylist-core",
  "rust-embed",
@@ -4767,6 +4768,7 @@ name = "mylist-core"
 version = "0.1.0"
 dependencies = [
  "bl1z",
+ "doc",
  "nucleo-matcher",
  "serde",
  "serde_json",

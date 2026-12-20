@@ -1,0 +1,453 @@
+//! แปลงเอกสาร (markdown ใน vault) เป็น "บรรทัดพร้อมวาด" ให้หน้า preview ของแอป
+//!
+//! ใช้ [`doc`] crate เป็นตัวแปลง: markdown → Universal IR → view model ที่ไม่ผูกกับ GPUI
+//! (ทดสอบได้โดยไม่ต้องมีหน้าต่าง) แอปเอา [`Line`] ไปวาดเป็น element เอง
+//!
+//! ที่นี่คือผู้ใช้จริงของ `doc` crate ในผลิตภัณฑ์: preview ไม่ได้ใช้
+//! `TextView::markdown` ดิบ ๆ อีกแล้ว แต่ใช้ IR เพื่อให้คุม callout/ตาราง/task ได้
+
+use doc::converter::notion_markdown::NotionMarkdownConverter;
+use doc::ir::blocks::{TableRow, UniversalBlock};
+use doc::ir::inline::{InlineElement, TextStyle};
+use doc::{FromPlatform, UniversalDocument};
+
+/// ชิ้นข้อความในบรรทัดหนึ่ง พร้อมสไตล์ที่ต้องวาด
+#[derive(Debug, Clone, PartialEq)]
+pub struct Span {
+    pub text: String,
+    pub bold: bool,
+    pub italic: bool,
+    pub code: bool,
+    pub strike: bool,
+    pub link: Option<String>,
+}
+
+impl Span {
+    fn plain(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            bold: false,
+            italic: false,
+            code: false,
+            strike: false,
+            link: None,
+        }
+    }
+}
+
+/// หนึ่งบรรทัดบนหน้า preview (1 บรรทัด = 1 บล็อก ตามกติกาของ vault)
+#[derive(Debug, Clone, PartialEq)]
+pub enum Line {
+    Heading {
+        level: u8,
+        spans: Vec<Span>,
+    },
+    Paragraph(Vec<Span>),
+    Bullet {
+        depth: usize,
+        spans: Vec<Span>,
+    },
+    Ordered {
+        depth: usize,
+        number: u32,
+        spans: Vec<Span>,
+    },
+    Task {
+        checked: bool,
+        spans: Vec<Span>,
+    },
+    Code {
+        language: Option<String>,
+        text: String,
+    },
+    Quote(Vec<Span>),
+    Table {
+        header: Vec<String>,
+        rows: Vec<Vec<String>>,
+    },
+    Callout {
+        icon: Option<String>,
+        color: Option<String>,
+        lines: Vec<Line>,
+    },
+    Rule,
+}
+
+impl Line {
+    /// ข้อความล้วนของบรรทัด (ใช้ทดสอบ/คัดลอก)
+    pub fn text(&self) -> String {
+        match self {
+            Self::Heading { spans, .. }
+            | Self::Paragraph(spans)
+            | Self::Quote(spans)
+            | Self::Bullet { spans, .. }
+            | Self::Ordered { spans, .. }
+            | Self::Task { spans, .. } => join_spans(spans),
+            Self::Code { text, .. } => text.clone(),
+            Self::Table { header, rows } => {
+                let mut out = header.join(" | ");
+                for row in rows {
+                    out.push('\n');
+                    out.push_str(&row.join(" | "));
+                }
+                out
+            }
+            Self::Callout { lines, .. } => {
+                lines.iter().map(Line::text).collect::<Vec<_>>().join("\n")
+            }
+            Self::Rule => String::new(),
+        }
+    }
+}
+
+fn join_spans(spans: &[Span]) -> String {
+    spans.iter().map(|span| span.text.as_str()).collect()
+}
+
+/// แปลงข้อความ markdown เป็นบรรทัดสำหรับวาด — error เป็นข้อความที่แสดงให้ผู้ใช้เห็นได้
+pub fn lines(source: &str) -> Result<Vec<Line>, String> {
+    let document = NotionMarkdownConverter::from_platform(source.to_owned())
+        .map_err(|error| error.to_string())?;
+    Ok(from_document(&document))
+}
+
+/// แปลง IR เป็น view model (ไม่มี GPUI อยู่ในนี้ จึงเทสต์ได้ตรง ๆ)
+pub fn from_document(document: &UniversalDocument) -> Vec<Line> {
+    let mut out = Vec::new();
+    push_blocks(&document.blocks, 0, &mut out);
+    out
+}
+
+fn push_blocks(blocks: &[UniversalBlock], depth: usize, out: &mut Vec<Line>) {
+    for block in blocks {
+        match block {
+            UniversalBlock::Heading { level, content, .. } => out.push(Line::Heading {
+                level: *level,
+                spans: spans(content),
+            }),
+            UniversalBlock::Paragraph { content, .. } => {
+                // ย่อหน้าว่างใน IR = บรรทัดว่าง ไม่ต้องวาดอะไร
+                if !content.is_empty() {
+                    out.push(Line::Paragraph(spans(content)));
+                }
+            }
+            UniversalBlock::CodeBlock {
+                language, content, ..
+            } => out.push(Line::Code {
+                language: language.clone(),
+                text: content.clone(),
+            }),
+            UniversalBlock::Quote { content, .. } => {
+                let mut inner = Vec::new();
+                push_blocks(content, depth, &mut inner);
+                for line in inner {
+                    out.push(Line::Quote(match line {
+                        Line::Paragraph(spans) | Line::Quote(spans) => spans,
+                        other => vec![Span::plain(other.text())],
+                    }));
+                }
+            }
+            UniversalBlock::BulletList { items, .. } => {
+                for item in items {
+                    let mut rows = Vec::new();
+                    push_blocks(&item.content, depth + 1, &mut rows);
+                    match rows.into_iter().next() {
+                        Some(Line::Paragraph(spans)) | Some(Line::Quote(spans)) => {
+                            out.push(Line::Bullet { depth, spans });
+                        }
+                        Some(other) => out.push(Line::Bullet {
+                            depth,
+                            spans: vec![Span::plain(other.text())],
+                        }),
+                        None => {}
+                    }
+                }
+            }
+            UniversalBlock::OrderedList { items, start, .. } => {
+                for (index, item) in items.iter().enumerate() {
+                    let mut rows = Vec::new();
+                    push_blocks(&item.content, depth + 1, &mut rows);
+                    let number = start + index as u32;
+                    match rows.into_iter().next() {
+                        Some(Line::Paragraph(spans)) | Some(Line::Quote(spans)) => {
+                            out.push(Line::Ordered {
+                                depth,
+                                number,
+                                spans,
+                            });
+                        }
+                        Some(other) => out.push(Line::Ordered {
+                            depth,
+                            number,
+                            spans: vec![Span::plain(other.text())],
+                        }),
+                        None => {}
+                    }
+                }
+            }
+            UniversalBlock::TaskList { items, .. } => {
+                for item in items {
+                    let mut rows = Vec::new();
+                    push_blocks(&item.content, depth + 1, &mut rows);
+                    let spans = match rows.into_iter().next() {
+                        Some(Line::Paragraph(spans)) | Some(Line::Quote(spans)) => spans,
+                        Some(other) => vec![Span::plain(other.text())],
+                        None => Vec::new(),
+                    };
+                    out.push(Line::Task {
+                        checked: item.checked,
+                        spans,
+                    });
+                }
+            }
+            UniversalBlock::Table { rows, header, .. } => out.push(Line::Table {
+                header: header.as_deref().map(cells).unwrap_or_default(),
+                rows: rows.iter().map(cells_of_row).collect(),
+            }),
+            UniversalBlock::Callout {
+                icon,
+                color,
+                content,
+                ..
+            } => {
+                let mut inner = Vec::new();
+                push_blocks(content, depth, &mut inner);
+                out.push(Line::Callout {
+                    icon: icon.clone(),
+                    color: color.clone(),
+                    lines: inner.into_iter().map(strip_markup_wrappers).collect(),
+                });
+            }
+            UniversalBlock::Toggle {
+                summary, content, ..
+            } => {
+                out.push(Line::Paragraph(spans(summary)));
+                push_blocks(content, depth, out);
+            }
+            UniversalBlock::Columns { columns, .. } => {
+                for column in columns {
+                    push_blocks(column, depth, out);
+                }
+            }
+            UniversalBlock::PageBreak => out.push(Line::Rule),
+            UniversalBlock::Image { alt, src, .. } => {
+                out.push(Line::Paragraph(vec![Span::plain(format!(
+                    "🖼 {}",
+                    alt.clone().unwrap_or_else(|| media_url(src))
+                ))]));
+            }
+            UniversalBlock::File { name, src, .. } => out.push(Line::Paragraph(vec![Span::plain(
+                format!("📎 {name} ({})", media_url(src)),
+            )])),
+            UniversalBlock::Video { src, .. } => out.push(Line::Paragraph(vec![Span::plain(
+                format!("🎬 {}", media_url(src)),
+            )])),
+            UniversalBlock::Embed { url, .. } => {
+                out.push(Line::Paragraph(vec![Span::plain(format!("↗ {url}"))]));
+            }
+            // ชนิดที่ยังไม่รองรับใน preview: แสดงข้อความดิบ ไม่ทิ้งข้อมูลเงียบ ๆ
+            other => out.push(Line::Paragraph(vec![Span::plain(format!(
+                "[{}]",
+                block_name(other)
+            ))])),
+        }
+    }
+}
+
+/// NFM เก็บแท็ก `<p>` ไว้ในข้อความ (เพื่อให้เขียนไฟล์กลับได้เป๊ะทุก byte)
+/// ตอนวาดจึงถอดแท็กออก — มันเป็น markup ไม่ใช่เนื้อหา
+fn strip_markup_wrappers(line: Line) -> Line {
+    match line {
+        Line::Paragraph(spans) => Line::Paragraph(clean_wrapped(spans)),
+        Line::Quote(spans) => Line::Quote(clean_wrapped(spans)),
+        other => other,
+    }
+}
+
+/// ตัด `<p>` / `</p>` ที่ห่อข้อความอยู่ออก โดยคงสไตล์ของแต่ละ span ไว้
+///
+/// parser แยก `<p>` ออกเป็นหลาย span ("<", "p>ข้อความ", ...) จึงตัดด้วยจำนวน
+/// ตัวอักษรจากหัว/ท้ายของข้อความที่ต่อกัน ไม่ใช่ replace ต่อ span
+fn clean_wrapped(spans: Vec<Span>) -> Vec<Span> {
+    const OPEN: &str = "<p>";
+    const CLOSE: &str = "</p>";
+    let joined: String = spans.iter().map(|span| span.text.as_str()).collect();
+    if !joined.starts_with(OPEN) || !joined.ends_with(CLOSE) {
+        return spans;
+    }
+    let mut budget_head = OPEN.chars().count();
+    let mut budget_tail = CLOSE.chars().count();
+    let mut buckets: Vec<Vec<char>> = spans.iter().map(|s| s.text.chars().collect()).collect();
+    // หัว: เดินหน้า
+    for bucket in buckets.iter_mut() {
+        while budget_head > 0 && !bucket.is_empty() {
+            bucket.remove(0);
+            budget_head -= 1;
+        }
+    }
+    // ท้าย: เดินย้อน
+    for bucket in buckets.iter_mut().rev() {
+        while budget_tail > 0 && !bucket.is_empty() {
+            bucket.pop();
+            budget_tail -= 1;
+        }
+    }
+    spans
+        .into_iter()
+        .zip(buckets)
+        .filter_map(|(span, chars)| {
+            (!chars.is_empty()).then(|| Span {
+                text: chars.into_iter().collect(),
+                ..span
+            })
+        })
+        .collect()
+}
+
+fn cells(cells: &[doc::ir::table::TableCell]) -> Vec<String> {
+    cells
+        .iter()
+        .map(|cell| join_spans(&spans(&cell.content)))
+        .collect()
+}
+
+fn cells_of_row(row: &TableRow) -> Vec<String> {
+    cells(&row.cells)
+}
+
+fn media_url(source: &doc::ir::blocks::MediaSource) -> String {
+    match source {
+        doc::ir::blocks::MediaSource::External { url } => url.clone(),
+        doc::ir::blocks::MediaSource::Uploaded { url, .. } => url.clone(),
+        doc::ir::blocks::MediaSource::Base64 { mime_type, .. } => format!("({mime_type})"),
+    }
+}
+
+fn block_name(block: &UniversalBlock) -> &'static str {
+    match block {
+        UniversalBlock::Mention { .. } => "mention",
+        UniversalBlock::TableOfContents { .. } => "table of contents",
+        UniversalBlock::Raw { .. } => "raw",
+        _ => "block",
+    }
+}
+
+fn spans(inlines: &[InlineElement]) -> Vec<Span> {
+    let mut out = Vec::new();
+    for inline in inlines {
+        match inline {
+            InlineElement::TextRun { content, style } => out.push(styled(content, style.as_ref())),
+            InlineElement::Mention { label, target, .. } => out.push(Span::plain(format!(
+                "@{}",
+                label.clone().unwrap_or_else(|| target.clone())
+            ))),
+            InlineElement::Equation { expression, .. } => {
+                out.push(Span::plain(format!("${expression}$")))
+            }
+            InlineElement::HardBreak => out.push(Span::plain("\n")),
+            InlineElement::SoftBreak => out.push(Span::plain(" ")),
+        }
+    }
+    out
+}
+
+fn styled(text: &str, style: Option<&TextStyle>) -> Span {
+    let Some(style) = style else {
+        return Span::plain(text);
+    };
+    Span {
+        text: text.to_owned(),
+        bold: style.bold.unwrap_or(false),
+        italic: style.italic.unwrap_or(false),
+        code: style.code.unwrap_or(false),
+        strike: style.strikethrough.unwrap_or(false),
+        link: style.link.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{lines, Line};
+
+    fn text_of(line: &Line) -> String {
+        line.text()
+    }
+
+    #[test]
+    fn heading_and_paragraph_become_lines() {
+        let parsed = lines("# หัวข้อ\n\nเนื้อหา\n").expect("parse");
+        assert!(matches!(parsed[0], Line::Heading { level: 1, .. }));
+        assert_eq!(text_of(&parsed[0]), "หัวข้อ");
+        assert!(matches!(parsed[1], Line::Paragraph(_)));
+        assert_eq!(text_of(&parsed[1]), "เนื้อหา");
+    }
+
+    #[test]
+    fn frontmatter_is_not_drawn_as_text() {
+        let source = "---\ntitle: โน้ต\ntags:\n  - a\n---\n\n# หัว\n";
+        let parsed = lines(source).expect("parse");
+        assert!(
+            matches!(parsed[0], Line::Heading { level: 1, .. }),
+            "frontmatter ต้องไม่กลายเป็นบรรทัดแรก: {parsed:?}"
+        );
+        assert!(!parsed.iter().any(|line| line.text().contains("title:")));
+    }
+
+    #[test]
+    fn wikilink_stays_literal() {
+        let parsed = lines("ลิงก์ไป [[โน้ตอื่น]]\n").expect("parse");
+        assert_eq!(text_of(&parsed[0]), "ลิงก์ไป [[โน้ตอื่น]]");
+    }
+
+    #[test]
+    fn gfm_table_keeps_header_and_rows() {
+        let parsed =
+            lines("| งาน | สถานะ |\n| --- | --- |\n| a | เสร็จ |\n| b | ค้าง |\n").expect("parse");
+        let Line::Table { header, rows } = &parsed[0] else {
+            panic!("ต้องเป็นตาราง: {parsed:?}");
+        };
+        assert_eq!(header, &vec!["งาน".to_owned(), "สถานะ".to_owned()]);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[1], vec!["b".to_owned(), "ค้าง".to_owned()]);
+    }
+
+    #[test]
+    fn callout_keeps_icon_and_inner_lines() {
+        let source = "<callout icon=\"💡\" color=\"yellow_bg\">\n\t<p>ข้อความ</p>\n</callout>\n";
+        let parsed = lines(source).expect("parse");
+        let Line::Callout { icon, lines, .. } = &parsed[0] else {
+            panic!("ต้องเป็น callout: {parsed:?}");
+        };
+        assert_eq!(icon.as_deref(), Some("💡"));
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].text(), "ข้อความ");
+    }
+
+    #[test]
+    fn task_list_keeps_checked_state() {
+        let parsed = lines("- [x] ทำแล้ว\n- [ ] ยังไม่ทำ\n").expect("parse");
+        assert!(matches!(parsed[0], Line::Task { checked: true, .. }));
+        assert!(matches!(parsed[1], Line::Task { checked: false, .. }));
+    }
+
+    #[test]
+    fn inline_styles_survive() {
+        let parsed = lines("**หนา** *เอียง* `โค้ด`\n").expect("parse");
+        let Line::Paragraph(spans) = &parsed[0] else {
+            panic!("ต้องเป็นย่อหน้า: {parsed:?}");
+        };
+        assert!(spans.iter().any(|span| span.bold && span.text == "หนา"));
+        assert!(spans.iter().any(|span| span.italic && span.text == "เอียง"));
+        assert!(spans.iter().any(|span| span.code && span.text == "โค้ด"));
+    }
+
+    #[test]
+    fn code_block_keeps_language_and_text() {
+        let parsed = lines("```rust\nlet a = 1;\n```\n").expect("parse");
+        let Line::Code { language, text } = &parsed[0] else {
+            panic!("ต้องเป็น code block: {parsed:?}");
+        };
+        assert_eq!(language.as_deref(), Some("rust"));
+        assert!(text.contains("let a = 1;"));
+    }
+}
