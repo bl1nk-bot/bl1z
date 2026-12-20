@@ -1,13 +1,15 @@
 //! รูปในช่องตาราง: ถอดรหัสแล้วย่อเหลือขนาดที่แสดง ผ่าน cache asset ของ GPUI
 //!
-//! `img(path)` ของ GPUI ถอดรหัสและถือรูปเต็มขนาดไว้ใน cache (ได้ถึง 4096x4096 ≈ 64 MB ต่อรูป);
-//! ที่นี่ถอดรหัสเต็มแค่ชั่วคราวแล้วเก็บรูปย่อ GPUI โหลดครั้งเดียวต่อ (ไฟล์, ความสูง)
+//! `img(path)` ของ GPUI ถอดรหัสและถือรูปเต็มขนาดไว้ใน cache (ได้ถึง 4096x4096 ≈ 64 MB ต่อรูป)
+//! และอ่านไฟล์เองโดยไม่ผ่านการกัน vault; ที่นี่ถอดผ่าน [`VaultImage::decode_preview`] ทุกชนิด
+//! (SVG ด้วย) แล้วเก็บแค่รูปย่อ GPUI โหลดครั้งเดียวต่อ (ไฟล์และรุ่นของไฟล์, ความสูง)
+//! ไฟล์ที่ถูกเขียนทับได้รุ่นใหม่เมื่อโหลดตารางใหม่ จึงไม่แสดงรูปเก่าค้างใน cache
 //! ความสูงมีแค่สองค่าในแอป (แถวตารางและรูปการ์ด) คูณ scale ของแต่ละจอที่หน้าต่างเคยอยู่
 //! จำนวนรูปย่อต่อไฟล์จึงมีจำกัด ย้ายจอกลับไปมาใช้รูปเดิมใน cache ไม่โหลดเพิ่ม
 
+use base_view::asset::VaultImage;
 use gpui::{App, Asset, ImageCacheError, ImageSource, RenderImage, SharedString, Window};
 use std::future::Future;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 /// ความกว้างสูงสุดของรูปย่อเป็น pixel จริง: ช่องที่แสดงรูปกว้างไม่เกินจอ
@@ -18,8 +20,8 @@ const MAX_SHOWN_WIDTH: u32 = 7680;
 enum PreviewLoader {}
 
 impl Asset for PreviewLoader {
-    /// (ไฟล์รูป, ความสูงเป็น pixel จริงของจอ)
-    type Source = (PathBuf, u32);
+    /// (รูปใน vault พร้อมรุ่นของไฟล์, ความสูงเป็น pixel จริงของจอ)
+    type Source = (VaultImage, u32);
     type Output = Result<Arc<RenderImage>, ImageCacheError>;
 
     fn load(
@@ -27,31 +29,22 @@ impl Asset for PreviewLoader {
         _cx: &mut App,
     ) -> impl Future<Output = Self::Output> + Send + 'static {
         // future ต้องไม่ยืม App (โหลดเบื้องหลัง) จึงแยก source ออกมาก่อนเข้า async
-        let (path, height) = source;
+        let (image, height) = source;
         async move {
-            let mut pixels = base_view::asset::decode_preview(&path, MAX_SHOWN_WIDTH, height)
+            let mut pixels = image
+                .decode_preview(MAX_SHOWN_WIDTH, height)
                 .map_err(|error| ImageCacheError::Asset(SharedString::from(error.to_string())))?;
             // RenderImage ของ GPUI วาด pixel แบบ BGRA (ตัวโหลดรูปของ GPUI เองก็สลับแบบนี้)
-            for pixel in pixels.as_chunks_mut::<4>().0 {
-                pixel.swap(0, 2);
-            }
+            base_view::asset::swap_red_blue(&mut pixels);
             Ok(Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))
         }
     }
 }
 
 /// แหล่งรูปสำหรับ `img()` ที่เก็บรูปย่อสูง `height` จุด (คูณ scale ของจอให้คมบนจอ HiDPI)
-///
-/// SVG ส่งเป็น path ตรง ๆ เพราะ GPUI วาด SVG ตามขนาดที่แสดงอยู่แล้ว
-pub fn source(path: PathBuf, height: f32) -> ImageSource {
-    let is_svg = path
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"));
-    if is_svg {
-        return path.into();
-    }
+pub fn source(image: VaultImage, height: f32) -> ImageSource {
     ImageSource::Custom(Arc::new(move |window: &mut Window, cx: &mut App| {
         let pixels = (height * window.scale_factor()).ceil().max(1.0) as u32;
-        window.use_asset::<PreviewLoader>(&(path.clone(), pixels), cx)
+        window.use_asset::<PreviewLoader>(&(image.clone(), pixels), cx)
     }))
 }

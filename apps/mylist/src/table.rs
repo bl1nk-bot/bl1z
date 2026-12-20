@@ -3,7 +3,7 @@
 //! ทุกสีมาจากธีม: `tokens.table_head`, `tokens.table`, `table_row_border`,
 //! `foreground`, `muted_foreground` — ไม่มีสี hardcode
 
-use base_view::asset::AssetIndex;
+use base_view::asset::{AssetIndex, VaultImage};
 use base_view::dataset::Row;
 use base_view::{
     display_property_value, infer_property_type, DisplayContext, DisplayValue, PropertyType,
@@ -13,7 +13,6 @@ use gpui::component::ActiveTheme;
 use gpui::prelude::*;
 use gpui::{div, img, px, AnyElement, App, SharedString};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 
 /// ความสูงหัวตาราง/แถว และ padding ของ cell
 const HEAD_H: f32 = 34.0;
@@ -214,7 +213,7 @@ pub fn render(
 pub(crate) enum CellContent {
     /// รูปที่หาเจอใน vault (`source` คือค่าที่อ้าง ใช้แสดงแทนเมื่อถอดรหัสไม่ได้)
     Image {
-        path: PathBuf,
+        image: VaultImage,
         source: String,
     },
     /// รูปที่ใช้ไม่ได้: แสดง path และเหตุผลให้เห็น ไม่ซ่อน
@@ -232,7 +231,7 @@ pub(crate) fn cell_display(column: &str, value: &str, assets: Option<&AssetIndex
                 .map(|assets| assets.resolve_image(&source))
                 .unwrap_or(Err(base_view::asset::AssetError::NotFound));
             match resolved {
-                Ok(path) => CellContent::Image { path, source },
+                Ok(image) => CellContent::Image { image, source },
                 Err(error) => CellContent::Warning(format!("⚠ {source}: {error}")),
             }
         }
@@ -244,11 +243,11 @@ pub(crate) fn cell_display(column: &str, value: &str, assets: Option<&AssetIndex
 
 fn cell_content(column: &str, value: &str, assets: Option<&AssetIndex>) -> AnyElement {
     match cell_display(column, value, assets) {
-        CellContent::Image { path, source } => {
+        CellContent::Image { image, source } => {
             // ไฟล์มีแต่ถอดรหัสไม่ได้ = แสดง path พร้อมเตือน ไม่ใช่ช่องว่าง
             let fallback = SharedString::from(format!("⚠ {source}"));
             // ย่อรูปก่อนให้ GPUI เก็บ: cache ถือแค่รูปเล็ก ไม่ถือรูปเต็มขนาดของทุกแถว
-            img(crate::preview::source(path, ROW_H - 8.0))
+            img(crate::preview::source(image, ROW_H - 8.0))
                 .h(px(ROW_H - 8.0))
                 .rounded(px(crate::metrics::RADIUS_SM))
                 .with_fallback(move || fallback.clone().into_any_element())
@@ -308,10 +307,16 @@ mod tests {
         assert_eq!(
             cell_display("cover", "[[cover.png]]", Some(&assets)),
             CellContent::Image {
-                path: vault.path().join("cover.png"),
+                image: assets.resolve_image("cover.png").unwrap(),
                 source: "cover.png".into(),
             }
         );
+        match cell_display("cover", "[[cover.png]]", Some(&assets)) {
+            CellContent::Image { image, .. } => {
+                assert_eq!(image.path(), vault.path().join("cover.png"))
+            }
+            other => panic!("{other:?}"),
+        }
         assert_eq!(
             cell_display("cover", "[[gone.png]]", Some(&assets)),
             CellContent::Warning("⚠ gone.png: ไม่พบไฟล์ใน vault".into())
