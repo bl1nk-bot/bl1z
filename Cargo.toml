@@ -7,6 +7,7 @@ members = [
     "crates/base-rs",
     "crates/base-view",
     "crates/bl1z",
+    "crates/editor",
     "crates/mylist-core",
 ]
 [profile.release]
