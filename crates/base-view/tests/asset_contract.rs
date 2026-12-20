@@ -361,3 +361,52 @@ fn file_swapped_for_a_link_outside_is_not_decoded() {
     std::os::unix::fs::symlink(&outside, root.join("swap.png")).unwrap();
     assert_eq!(found.decode_preview(100, 24), Err(AssetError::OutsideVault));
 }
+
+// ลิงก์ <a href="https://..."> ใน SVG เป็นแค่ลิงก์ ตัววาดไม่โหลดอะไร จึงต้องไม่ทำให้ SVG ถูกปฏิเสธ
+// ส่วน <image>/<feImage> ที่อ้างไฟล์ภายนอกยังถูกปฏิเสธเหมือนเดิม
+#[test]
+fn svg_hyperlinks_are_not_external_references() {
+    let vault = Fixture::new();
+    let root = vault.root();
+    vault.write(
+        "linked.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><a href="https://example.org"><rect width="10" height="10" fill="red"/></a></svg>"#,
+    );
+    vault.write(
+        "filter.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg"><filter id="f"><feImage href="../outside.png"/></filter></svg>"#,
+    );
+    let drawn = preview(&root, "linked.svg", 100, 10).unwrap();
+    assert_eq!(drawn.get_pixel(5, 5).0, [255, 0, 0, 255]);
+    assert_eq!(
+        resolve(&root, "filter.svg"),
+        Err(AssetError::ExternalReference)
+    );
+}
+
+// SVG ซ้อนใน data: (ตัวสแกนอ่าน base64 ไม่ออก) ที่อ้างรูปนอก vault: ตัววาดไม่โหลดรูปนั้น
+// พื้นที่ของรูปซ้อนจึงว่าง ไม่ใช่สีเขียวของรูปข้างนอก
+#[test]
+fn nested_svg_cannot_load_files_outside() {
+    use base64::Engine;
+    let vault = Fixture::new();
+    let root = vault.root();
+    let outside = vault.0.path().join("green.png");
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([0, 255, 0, 255]))
+        .save(&outside)
+        .unwrap();
+    let inner = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><image href="{}" width="10" height="10"/></svg>"#,
+        outside.display()
+    );
+    let encoded = base64::engine::general_purpose::STANDARD.encode(inner);
+    vault.write(
+        "nested.svg",
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><image href="data:image/svg+xml;base64,{encoded}" width="10" height="10"/></svg>"#
+        )
+        .as_bytes(),
+    );
+    let drawn = preview(&root, "nested.svg", 100, 10).unwrap();
+    assert_ne!(drawn.get_pixel(5, 5).0, [0, 255, 0, 255]);
+}
