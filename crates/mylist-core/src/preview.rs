@@ -68,12 +68,27 @@ pub enum Line {
         header: Vec<String>,
         rows: Vec<Vec<String>>,
     },
+    /// สื่อในเนื้อหา (รูป/ไฟล์/วิดีโอ/ลิงก์ฝัง) — เก็บ "ชนิด" ไม่เก็บเอโมจิ
+    /// เพื่อให้แอปเลือกไอคอนเองได้ (UI ไม่ใช้เอโมจิ)
+    Media {
+        kind: MediaKind,
+        label: String,
+    },
     Callout {
         icon: Option<String>,
         color: Option<String>,
         lines: Vec<Line>,
     },
     Rule,
+}
+
+/// ชนิดของสื่อในเนื้อหา — แอปแมปเป็นไอคอน Fluent (outline) เอง
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaKind {
+    Image,
+    File,
+    Video,
+    Link,
 }
 
 impl Line {
@@ -87,6 +102,7 @@ impl Line {
             | Self::Ordered { spans, .. }
             | Self::Task { spans, .. } => join_spans(spans),
             Self::Code { text, .. } => text.clone(),
+            Self::Media { label, .. } => label.clone(),
             Self::Table { header, rows } => {
                 let mut out = header.join(" | ");
                 for row in rows {
@@ -257,21 +273,22 @@ fn push_blocks(blocks: &[UniversalBlock], depth: usize, out: &mut Vec<Line>) {
                 }
             }
             UniversalBlock::PageBreak => out.push(Line::Rule),
-            UniversalBlock::Image { alt, src, .. } => {
-                out.push(Line::Paragraph(vec![Span::plain(format!(
-                    "🖼 {}",
-                    alt.clone().unwrap_or_else(|| media_url(src))
-                ))]));
-            }
-            UniversalBlock::File { name, src, .. } => out.push(Line::Paragraph(vec![Span::plain(
-                format!("📎 {name} ({})", media_url(src)),
-            )])),
-            UniversalBlock::Video { src, .. } => out.push(Line::Paragraph(vec![Span::plain(
-                format!("🎬 {}", media_url(src)),
-            )])),
-            UniversalBlock::Embed { url, .. } => {
-                out.push(Line::Paragraph(vec![Span::plain(format!("↗ {url}"))]));
-            }
+            UniversalBlock::Image { alt, src, .. } => out.push(Line::Media {
+                kind: MediaKind::Image,
+                label: alt.clone().unwrap_or_else(|| media_url(src)),
+            }),
+            UniversalBlock::File { name, src, .. } => out.push(Line::Media {
+                kind: MediaKind::File,
+                label: format!("{name} ({})", media_url(src)),
+            }),
+            UniversalBlock::Video { src, .. } => out.push(Line::Media {
+                kind: MediaKind::Video,
+                label: media_url(src),
+            }),
+            UniversalBlock::Embed { url, .. } => out.push(Line::Media {
+                kind: MediaKind::Link,
+                label: url.clone(),
+            }),
             // ชนิดที่ยังไม่รองรับใน preview: แสดงข้อความดิบ ไม่ทิ้งข้อมูลเงียบ ๆ
             other => out.push(Line::Paragraph(vec![Span::plain(format!(
                 "[{}]",
@@ -519,7 +536,7 @@ fn styled(text: &str, style: Option<&TextStyle>) -> Span {
 
 #[cfg(test)]
 mod tests {
-    use super::{lines, Line};
+    use super::{lines, Line, MediaKind};
 
     fn text_of(line: &Line) -> String {
         line.text()
@@ -554,6 +571,30 @@ mod tests {
             panic!("ต้องเป็นย่อหน้า: {parsed:?}");
         };
         assert!(spans.iter().any(|span| span.wiki_target.is_some()));
+    }
+
+    #[test]
+    fn media_blocks_carry_kind_not_emoji() {
+        let parsed = lines("![ภาพประกอบ](pic.png)\n\n[เอกสาร](doc.pdf)\n").expect("parse");
+        let media: Vec<_> = parsed
+            .iter()
+            .filter_map(|line| match line {
+                Line::Media { kind, label } => Some((*kind, label.clone())),
+                _ => None,
+            })
+            .collect();
+        assert!(!media.is_empty(), "ต้องมีอย่างน้อยหนึ่ง Media: {parsed:?}");
+        assert!(
+            media.iter().any(|(kind, _)| *kind == MediaKind::Image),
+            "รูปต้องเป็น MediaKind::Image: {media:?}"
+        );
+        // ห้ามมีเอโมจิในข้อความ (UI เลือกไอคอนเอง)
+        for (_, label) in &media {
+            assert!(
+                !label.contains('🖼') && !label.contains('📎'),
+                "label ต้องไม่มีเอโมจิ: {label}"
+            );
+        }
     }
 
     #[test]

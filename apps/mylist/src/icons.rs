@@ -1,12 +1,11 @@
-//! ไอคอน Fluent UI System (MIT, © Microsoft) สำหรับแอป GPUI
+//! ไอคอนของแอป (Fluent UI System — MIT, © Microsoft)
 //!
-//! กฎการใช้งาน:
-//! - ไอคอน **UI** (chrome / navigation / หัวตาราง) ใช้แบบ **Regular** (outline)
-//! - ไอคอน **ในเนื้อหา** (ค่า/แถว/การ์ด) ใช้แบบ **Filled**
-//! - **มาร์กของแอป** (โลโก้) ใช้แบบ **Regular**
+//! กฎของ chrome (สิ่งที่ผู้ใช้ไม่ได้เลือก/เปลี่ยนเอง — navigation, ปุ่ม, หัวตาราง, มาร์กแอป):
+//! - ใช้ **Regular (outline) ขนาด 20px = น้ำหนักเส้น 1.5** เท่านั้น ไม่มี filled
+//! - ขนาดบนจอผูกกับขนาดตัวอักษรของผู้ใช้ ไม่ใช่ค่าตายตัว (`metrics::icon_px`)
 //!
-//! ไฟล์ SVG เก็บที่ `assets/fluent/{filled,regular}/` และเสิร์ฟผ่าน
-//! [`crate::assets::AppAssets`] GPUI จะทาสี SVG ตามสีตัวอักษรของ element
+//! เอโมจิ: **ไม่ใช้ใน UI** — เอโมจิจะมาพร้อม emoji picker (ยังไม่มีในแอป รอรอบถัดไป)
+//! เอโมจิที่ผู้ใช้พิมพ์ในเนื้อหาใช้ฟอนต์เอโมจิของระบบ ไม่ใช่ SVG ของเรา
 #![allow(dead_code)]
 
 use gpui::{svg, Svg};
@@ -48,28 +47,17 @@ pub enum AppIcon {
     MultiSelectProperty,
     LinkProperty,
     MailProperty,
-}
-
-/// รูปแบบภาพของ Fluent
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IconStyle {
-    /// แบบทึบ — ใช้กับไอคอน **ในเนื้อหา**
-    Filled,
-    /// แบบเส้น (outline) — ใช้กับไอคอน **UI** และมาร์กแอป
-    Regular,
-}
-
-impl IconStyle {
-    /// ชื่อโฟลเดอร์ใน `assets/fluent`
-    pub const fn dir(self) -> &'static str {
-        match self {
-            IconStyle::Filled => "filled",
-            IconStyle::Regular => "regular",
-        }
-    }
+    /// กล่องเลือกงาน — เลือกแล้ว / ยังไม่เลือก
+    CheckboxChecked,
+    CheckboxUnchecked,
+    /// ตัวแทนสื่อในเนื้อหา
+    Image,
+    Attach,
+    Video,
 }
 
 impl AppIcon {
+    /// ไอคอนทั้งหมด (ใช้ในเทสต์ว่ามีไฟล์ครบ)
     pub const ALL: &'static [AppIcon] = &[
         AppIcon::NewDocument,
         AppIcon::OpenFolder,
@@ -103,9 +91,14 @@ impl AppIcon {
         AppIcon::MultiSelectProperty,
         AppIcon::LinkProperty,
         AppIcon::MailProperty,
+        AppIcon::CheckboxChecked,
+        AppIcon::CheckboxUnchecked,
+        AppIcon::Image,
+        AppIcon::Attach,
+        AppIcon::Video,
     ];
 
-    /// ชื่อไฟล์ Fluent พื้นฐาน (ไม่รวมขนาด/รูปแบบ)
+    /// ชื่อไฟล์ Fluent (ขนาด 20 / outline)
     pub const fn fluent_name(self) -> &'static str {
         match self {
             AppIcon::NewDocument => "add",
@@ -140,52 +133,51 @@ impl AppIcon {
             AppIcon::MultiSelectProperty => "tag_multiple",
             AppIcon::LinkProperty => "link",
             AppIcon::MailProperty => "mail",
+            AppIcon::CheckboxChecked => "checkbox_checked",
+            AppIcon::CheckboxUnchecked => "checkbox_unchecked",
+            AppIcon::Image => "image",
+            AppIcon::Attach => "attach",
+            AppIcon::Video => "video",
         }
     }
 
-    /// path ของ asset เช่น `filled/search.svg` หรือ `regular/book.svg`
-    pub fn path(self, style: IconStyle) -> String {
-        format!("{}/{}.svg", style.dir(), self.fluent_name())
+    /// path ของ asset เช่น `regular/search.svg`
+    pub fn path(self) -> String {
+        format!("regular/{}.svg", self.fluent_name())
     }
 
     /// สร้าง element SVG (ขนาด/สีตั้งโดยผู้เรียก)
-    pub fn icon(self, style: IconStyle) -> Svg {
-        svg().path(self.path(style))
+    pub fn icon(self) -> Svg {
+        svg().path(self.path())
     }
 }
 
-/// มาร์กของแอป — ใช้แบบ Regular (outline) เสมอ
+/// มาร์กของแอป
 pub const APP_ICON: AppIcon = AppIcon::Book;
 
-/// ไอคอน UI (outline) — chrome, navigation, หัวตาราง
+/// ไอคอน UI (outline) — chrome, navigation, หัวตาราง, มาร์กแอป
 pub fn in_app(icon: AppIcon) -> Svg {
-    icon.icon(IconStyle::Regular)
+    icon.icon()
 }
 
-/// ไอคอนในเนื้อหา (filled) — ค่า/แถว/การ์ด
-pub fn in_content(icon: AppIcon) -> Svg {
-    icon.icon(IconStyle::Filled)
-}
-
-/// มาร์กแอป (Regular / outline)
+/// มาร์กแอป (outline)
 pub fn app_mark() -> Svg {
-    APP_ICON.icon(IconStyle::Regular)
+    APP_ICON.icon()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{AppIcon, IconStyle};
+    use super::AppIcon;
     use crate::assets::AppAssets;
     use gpui::AssetSource;
 
     #[test]
-    fn every_icon_asset_exists_in_both_variants() {
+    fn every_icon_asset_exists_in_outline() {
         for &icon in AppIcon::ALL {
-            for style in [IconStyle::Filled, IconStyle::Regular] {
-                let path = icon.path(style);
-                let found = AppAssets.load(&path).expect("asset load").is_some();
-                assert!(found, "missing icon asset: {path}");
-            }
+            let path = icon.path();
+            assert!(path.starts_with("regular/"), "chrome ต้องใช้ outline: {path}");
+            let found = AppAssets.load(&path).expect("asset load").is_some();
+            assert!(found, "missing icon asset: {path}");
         }
     }
 }

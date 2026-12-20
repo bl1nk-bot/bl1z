@@ -9,7 +9,7 @@
 //! ที่ **ไม่** รองรับ (จะถูกมองเป็นข้อความธรรมดา): `<tabs>`, `<synced_block>`
 
 use crate::converter::{ConverterError, FromPlatform, ToPlatform};
-use crate::ir::blocks::{ListItem, MentionType, TableRow, TaskItem, UniversalBlock};
+use crate::ir::blocks::{ListItem, MediaSource, MentionType, TableRow, TaskItem, UniversalBlock};
 use crate::ir::inline::{InlineElement, TextStyle};
 use crate::ir::style::StyleRef;
 use crate::ir::table::{TableCell, TableRowType};
@@ -97,6 +97,20 @@ pub fn parse_nfm(input: &str) -> Vec<UniversalBlock> {
     let lines: Vec<&str> = input.lines().collect();
     let mut idx = 0;
     parse_blocks_at_indent(&lines, &mut idx, 0, 0)
+}
+
+/// แยกบรรทัดที่เป็นรูปเดี่ยว ๆ `![alt](src)` (path ใน vault ก็ได้)
+///
+/// คืน `(alt, src)` เมื่อทั้งบรรทัดเป็นรูปเท่านั้น — ถ้ามีข้อความอื่นปนอยู่
+/// ปล่อยให้เป็นย่อหน้าปกติ (รูปในประโยคยังไม่รองรับใน IR)
+fn parse_image_line(line: &str) -> Option<(&str, &str)> {
+    let rest = line.strip_prefix("![")?;
+    let (alt, rest) = rest.split_once("](")?;
+    let src = rest.strip_suffix(')')?;
+    if src.trim().is_empty() || src.contains(' ') || rest[src.len()..].trim() != ")" {
+        return None;
+    }
+    Some((alt, src))
 }
 
 #[inline]
@@ -385,6 +399,24 @@ fn parse_blocks_at_indent(
                 mention_type: MentionType::Date,
                 target: start,
                 label: None,
+                style: None,
+            });
+            *idx += 1;
+            continue;
+        }
+
+        if let Some((alt, src)) = parse_image_line(line) {
+            let alt = alt.trim();
+            blocks.push(UniversalBlock::Image {
+                src: MediaSource::External {
+                    url: src.to_owned(),
+                },
+                alt: if alt.is_empty() {
+                    None
+                } else {
+                    Some(alt.to_owned())
+                },
+                caption: None,
                 style: None,
             });
             *idx += 1;

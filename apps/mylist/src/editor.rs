@@ -625,11 +625,8 @@ impl Render for EditorView {
         } = Palette::from(cx);
 
         let starred = self.markers.is_starred();
-        let star = if starred {
-            icons::AppIcon::Star.icon(icons::IconStyle::Filled)
-        } else {
-            icons::AppIcon::Star.icon(icons::IconStyle::Regular)
-        };
+        // chrome ใช้ outline เสมอ — สถานะ "ปักดาว" สื่อด้วยสี ไม่ใช่ไอคอนทึบ
+        let star = icons::AppIcon::Star.icon();
         let star_color = if starred { accent } else { muted_fg };
 
         // รายการ autocomplete
@@ -1148,7 +1145,7 @@ impl Render for EditorView {
                                     .rounded(px(metrics::RADIUS_SM))
                                     .child(
                                         icons::AppIcon::Star
-                                            .icon(icons::IconStyle::Filled)
+                                            .icon()
                                             .size(px(14.))
                                             .text_color(accent),
                                     )
@@ -2226,7 +2223,15 @@ impl EditorView {
                 .flex()
                 .flex_row()
                 .items_start()
-                .child(marker(if *checked { "☑" } else { "☐" }, colors.accent))
+                .gap(px(metrics::SPACE_XS))
+                .child(preview_icon(
+                    if *checked {
+                        icons::AppIcon::CheckboxChecked
+                    } else {
+                        icons::AppIcon::CheckboxUnchecked
+                    },
+                    colors,
+                ))
                 .child(div().flex_1().child(self.preview_spans(
                     spans,
                     crate::metrics::FONT_CONTENT,
@@ -2311,6 +2316,27 @@ impl EditorView {
                 }
                 card.child(inner).into_any_element()
             }
+            Line::Media { kind, label } => {
+                let icon = match kind {
+                    mylist_core::preview::MediaKind::Image => icons::AppIcon::Image,
+                    mylist_core::preview::MediaKind::File => icons::AppIcon::Attach,
+                    mylist_core::preview::MediaKind::Video => icons::AppIcon::Video,
+                    mylist_core::preview::MediaKind::Link => icons::AppIcon::ExternalLink,
+                };
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(metrics::SPACE_XS))
+                    .child(preview_icon(icon, colors))
+                    .child(
+                        div()
+                            .text_size(px(crate::metrics::FONT_CONTENT))
+                            .text_color(colors.muted)
+                            .child(SharedString::from(label.clone())),
+                    )
+                    .into_any_element()
+            }
             Line::Rule => div()
                 .h(px(1.))
                 .w_full()
@@ -2374,6 +2400,14 @@ impl EditorView {
         }
         row.into_any_element()
     }
+}
+
+/// ไอคอนของ preview — outline เท่านั้น และขนาดอิงตัวอักษรของผู้ใช้
+fn preview_icon(icon: icons::AppIcon, colors: PreviewColors) -> AnyElement {
+    icons::in_app(icon)
+        .size(px(metrics::icon_px(crate::metrics::FONT_CONTENT)))
+        .text_color(colors.muted)
+        .into_any_element()
 }
 
 fn marker(symbol: &str, accent: Hsla) -> AnyElement {
