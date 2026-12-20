@@ -9,16 +9,14 @@ DOCX/PDF เบื้องหลัง feature flag)
 (`client`, `api`, `sync`, `models`) ที่ลาก `tokio`/`reqwest`/`async-trait` เข้ามา
 crate นี้จึงไม่มี network stack อยู่ใน dependency tree เลย
 
+สัญญาว่ารองรับอะไร/ไม่รองรับอะไร อยู่ที่ [SUPPORTED.md](SUPPORTED.md)
+
 ## What is included
 
 | Module | Purpose |
 |--------|---------|
 | `ir` | `UniversalDocument`, `UniversalBlock`, inline runs, tables, styles, metadata, YAML front-matter |
 | `converter::notion_markdown` | Notion-Flavored-Markdown ⇄ IR (hand-written parser, no pulldown-cmark) |
-| `converter::github_markdown` | GFM ⇄ IR (inbound reuses the NFM parser) |
-| `converter::obsidian_base` | Obsidian Base ⇄ IR |
-| `converter::lark_sheets` | Lark Sheet CSV ⇄ IR |
-| `converter::filter` | `FilterPipeline`, `MarkdownAlertFilter`, `ThaiSanitizationFilter` |
 | `converter` | `Reader`/`Writer`, `FromPlatform`/`ToPlatform`, `ConverterRegistry`, errors |
 
 ## What was left out (and why)

@@ -126,15 +126,9 @@ impl ConverterRegistry {
     }
 }
 
-pub mod filter;
-pub mod github_markdown;
-pub mod lark_sheets;
 pub mod notion_markdown;
-pub mod obsidian_base;
 
-pub use filter::{Filter, FilterPipeline, MarkdownAlertFilter, ThaiSanitizationFilter};
 pub use notion_markdown::NotionMarkdownConverter;
-pub use obsidian_base::ObsidianBaseAdapter;
 
 // --- Blanket Implementations for M2 ---
 
