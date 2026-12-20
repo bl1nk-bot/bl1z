@@ -1,5 +1,5 @@
 [package]
-name = "editor"
+name = "doc"
 version = "0.1.0"
 edition = "2024"
 description = "Universal document IR + offline converters สำหรับ editor ของ mylist"
@@ -20,5 +20,5 @@ docx = ["dep:docx-rs"]
 pdf = ["dep:lopdf"]
 
 [lib]
-name = "editor"
+name = "doc"
 path = "src/lib.rs"

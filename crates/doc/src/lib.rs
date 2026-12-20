@@ -1,4 +1,4 @@
-//! # editor
+//! # doc
 //!
 //! Document model ของ mylist: Universal Document IR + offline converters
 //! (Notion-Flavored Markdown, GitHub Markdown, Obsidian Base, Lark Sheets และ
@@ -9,8 +9,8 @@
 //! หรือ Notion block models จึง embed ได้ทุกที่ และไม่ดึง network stack เข้า app
 //!
 //! ```ignore
-//! use editor::{FromPlatform, Platform, UniversalDocument};
-//! use editor::converter::github_markdown::GithubMarkdownConverter;
+//! use doc::{FromPlatform, Platform, UniversalDocument};
+//! use doc::converter::github_markdown::GithubMarkdownConverter;
 //!
 //! let doc = GithubMarkdownConverter::from_platform("# hi".to_string()).unwrap();
 //! assert_eq!(doc.blocks.len(), 1);

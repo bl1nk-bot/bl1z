@@ -1724,6 +1724,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "doc"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "csv",
+ "docx-rs",
+ "lopdf",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "document-features"
 version = "0.2.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1786,20 +1800,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "26f2a8b3e564eba0877223dc343703ad0385794e882e6d13f3a4dd5c6b1f41ac"
 dependencies = [
  "cipher",
-]
-
-[[package]]
-name = "editor"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "csv",
- "docx-rs",
- "lopdf",
- "serde",
- "serde_json",
- "serde_yaml",
- "thiserror 2.0.21",
 ]
 
 [[package]]

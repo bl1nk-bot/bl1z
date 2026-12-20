@@ -1,8 +1,8 @@
-//! Integration tests exercising `editor` purely through its public API.
+//! Integration tests exercising `doc` purely through its public API.
 
-use editor::converter::github_markdown::GithubMarkdownConverter;
-use editor::converter::notion_markdown::NotionMarkdownConverter;
-use editor::{FromPlatform, Platform, ToPlatform, UniversalBlock};
+use doc::converter::github_markdown::GithubMarkdownConverter;
+use doc::converter::notion_markdown::NotionMarkdownConverter;
+use doc::{FromPlatform, Platform, ToPlatform, UniversalBlock};
 
 #[test]
 fn github_markdown_parses_heading_and_paragraph() {
@@ -34,7 +34,7 @@ fn nfm_roundtrip_preserves_callout() {
 
 #[test]
 fn platform_enum_roundtrips_through_registry() {
-    let mut registry = editor::ConverterRegistry::new();
+    let mut registry = doc::ConverterRegistry::new();
     registry.register_reader(Platform::Markdown, Box::new(GithubMarkdownConverter));
     registry.register_writer(Platform::Markdown, Box::new(GithubMarkdownConverter));
     assert_eq!(registry.available_platforms(), vec![Platform::Markdown]);
