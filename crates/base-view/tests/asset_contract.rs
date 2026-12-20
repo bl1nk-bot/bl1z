@@ -426,7 +426,7 @@ fn image_swapped_with_fifo_never_hangs() {
         "swapped.png",
         stop.clone(),
         |path| fs::write(path, png(2, 2)).unwrap(),
-        |path| make_fifo(path),
+        make_fifo,
     );
     let finished = repeat_for_a_while(move || {
         let _ = AssetIndex::new(&root).resolve_image("swapped.png");
