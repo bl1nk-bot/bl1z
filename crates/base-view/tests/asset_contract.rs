@@ -595,3 +595,22 @@ fn empty_image_href_is_not_an_external_reference() {
     );
     assert_eq!(resolve(&root, "empty.svg"), Ok(root.join("empty.svg")));
 }
+
+// รูปชนิดที่ตัวถอดรหัสของแอปไม่รองรับ (TIFF): บอกตั้งแต่ตอนหาว่าไม่ใช่รูปที่รองรับ
+// ผลไม่ขึ้นกับว่าโปรแกรมที่ใช้ base-view เปิดตัวถอดรหัสชนิดอื่นไว้หรือไม่
+#[test]
+fn unsupported_raster_format_is_rejected_when_resolving() {
+    let vault = Fixture::new();
+    let root = vault.root();
+    // หัว TIFF little-endian ที่ IFD แรกบอกขนาด 2x2
+    let mut tiff = b"II*\0\x08\0\0\0".to_vec();
+    tiff.extend_from_slice(&[2, 0]);
+    tiff.extend_from_slice(&[0x00, 0x01, 3, 0, 1, 0, 0, 0, 2, 0, 0, 0]);
+    tiff.extend_from_slice(&[0x01, 0x01, 3, 0, 1, 0, 0, 0, 2, 0, 0, 0]);
+    tiff.extend_from_slice(&[0, 0, 0, 0]);
+    vault.write("scan.tif", &tiff);
+    assert_eq!(
+        resolve(&root, "scan.tif"),
+        Err(AssetError::Unreadable("ไม่ใช่รูปที่รองรับ".into()))
+    );
+}

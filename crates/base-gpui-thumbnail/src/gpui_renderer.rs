@@ -613,11 +613,11 @@ mod tests {
         }
     }
 
-    // รูปในช่องถูกถอดครั้งเดียวต่อ (href, ความสูง) ด้วยตัวถอดของ vault: PNG 400x200 ในช่องสูง
+    // รูปหน้าการ์ดถูกถอดครั้งเดียวต่อ (รูปใน vault พร้อมรุ่นของไฟล์, ความสูง): PNG 400x200 ในกรอบสูง
     // CARD_IMAGE_H จุดที่ scale 2 ได้รูปสูง CARD_IMAGE_H*2 ตามสัดส่วน, GIF เคลื่อนไหว
     // 2 เฟรมเหลือเฟรมเดียว (ไม่ถือทุกเฟรมเต็มขนาดไว้เหมือน img(path)) และขอซ้ำได้รูปเดิม
     #[test]
-    fn cell_images_are_decoded_once_as_one_small_frame() {
+    fn card_images_are_decoded_once_as_one_small_frame() {
         let vault = tempfile::tempdir().unwrap();
         image::RgbaImage::new(400, 200)
             .save(vault.path().join("cover.png"))

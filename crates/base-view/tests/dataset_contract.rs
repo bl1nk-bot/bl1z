@@ -687,3 +687,30 @@ fn rooted_has_link_does_not_match_a_nested_file() {
     assert!(!eval_bool(r#"file.hasLink("/b.md")"#, &table.rows[0]).unwrap());
     assert!(eval_bool(r#"file.hasLink("b")"#, &table.rows[0]).unwrap());
 }
+
+// frontmatter ที่ใช้ alias ซ้อนขยายเป็นข้อมูลมหาศาลจาก YAML ไม่กี่ KB (YAML bomb):
+// อ่านไม่ผ่านพร้อมเหตุผล และจบเร็ว ไม่ขยายจนกินหน่วยความจำ ส่วน alias ที่ใช้ซ้ำนิดหน่อยยังอ่านได้
+#[test]
+fn yaml_alias_bomb_in_frontmatter_is_rejected() {
+    let dir = tempdir().unwrap();
+    let items = vec!["x"; 300].join(", ");
+    let aliases = vec!["*a"; 3000].join(", ");
+    write(
+        dir.path(),
+        "bomb.md",
+        &format!("---\nlist: &a [{items}]\nboom: [{aliases}]\n---\n"),
+    );
+    let started = std::time::Instant::now();
+    let error = load(dir.path(), &[PathBuf::from("bomb.md")], &[]).unwrap_err();
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    assert!(error.to_string().contains("frontmatter"), "{error}");
+    write(
+        dir.path(),
+        "small.md",
+        "---\nbase: &b [a, b]\ncopy: *b\nplain: [a, b]\n---\n",
+    );
+    let table = load(dir.path(), &[PathBuf::from("small.md")], &[]).unwrap();
+    let cells = &table.rows[0].cells;
+    assert!(cells.contains_key("copy"));
+    assert_eq!(cells.get("copy"), cells.get("plain"));
+}

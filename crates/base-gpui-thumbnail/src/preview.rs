@@ -5,7 +5,7 @@
 
 use base_view::asset::{AssetError, Preview, VaultImage};
 use image::RgbaImage;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, Condvar, LazyLock, Mutex};
 
 /// รูปของ `image` ที่พอดีกรอบ `max_width` x `max_height` (pixel จริงของจอ)
 ///
@@ -40,9 +40,61 @@ pub fn decode_preview(
     max_width: u32,
     max_height: u32,
 ) -> Result<RgbaImage, AssetError> {
-    match image.decode_preview(max_width, max_height)? {
+    // ถอดรหัสเต็มขนาดได้ถึง 64 MB ต่อรูป: จำกัดจำนวนที่ถอดพร้อมกัน (การ์ดหลายใบขอพร้อมกันได้)
+    match DECODE_SLOTS.run(|| image.decode_preview(max_width, max_height))? {
         Preview::Raster(pixels) => Ok(pixels),
         Preview::Svg(text) => render_svg(&text, max_width.max(1), max_height.max(1)),
+    }
+}
+
+/// จำนวนรูปที่ถอดรหัสพร้อมกันได้ทั้งโปรเซส
+const MAX_PARALLEL_DECODES: usize = 2;
+
+static DECODE_SLOTS: DecodeSlots = DecodeSlots::new(MAX_PARALLEL_DECODES);
+
+/// ช่องถอดรหัสที่มีจำกัด: งานที่เกินรอจนมีช่องว่าง (หน่วยความจำตอนถอดไม่เกินจำนวนช่อง x รูปเต็ม)
+struct DecodeSlots {
+    busy: Mutex<usize>,
+    freed: Condvar,
+    limit: usize,
+}
+
+impl DecodeSlots {
+    const fn new(limit: usize) -> Self {
+        Self {
+            busy: Mutex::new(0),
+            freed: Condvar::new(),
+            limit,
+        }
+    }
+
+    /// ทำ `work` เมื่อได้ช่อง คืนช่องเมื่อเสร็จ (รวมกรณี panic)
+    fn run<T>(&self, work: impl FnOnce() -> T) -> T {
+        struct Taken<'a>(&'a DecodeSlots);
+        impl Drop for Taken<'_> {
+            fn drop(&mut self) {
+                *self.0.lock() -= 1;
+                self.0.freed.notify_one();
+            }
+        }
+        let mut busy = self.lock();
+        while *busy >= self.limit {
+            busy = self
+                .freed
+                .wait(busy)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+        }
+        *busy += 1;
+        drop(busy);
+        let _taken = Taken(self);
+        work()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, usize> {
+        // ตัวนับเสียหายได้แค่เมื่อ thread อื่น panic ระหว่างถือ lock; ตัวนับเองยังถูกต้อง
+        self.busy
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 
@@ -55,7 +107,11 @@ static SYSTEM_FONTS: LazyLock<Arc<resvg::usvg::fontdb::Database>> = LazyLock::ne
 
 /// วาด SVG ให้พอดีกรอบตามสัดส่วนเดิม (ขยายได้เพราะเป็นภาพเวกเตอร์)
 ///
-/// href ที่เป็น path/URL ไม่ถูกอ่านเลย ส่วนรูปฝังแบบ `data:` ต้องไม่เกิน [`MAX_IMAGE_PIXELS`]
+/// href ที่เป็น path/URL ไม่ถูกอ่านเลย รูป raster ที่ฝังแบบ `data:` (ทุกชั้น) ต้องไม่เกิน [`MAX_IMAGE_PIXELS`]
+/// ส่วน SVG ที่ฝังแบบ `data:` เป็นภาพเวกเตอร์ วาดลงในกรอบเดียวกับรูปนอก จึงไม่มีขนาด pixel ของตัวเอง
+/// (รูป raster ที่อยู่ใน SVG ชั้นในผ่านตัวตรวจเดียวกันนี้)
+///
+/// [`MAX_IMAGE_PIXELS`]: base_view::asset::MAX_IMAGE_PIXELS
 fn render_svg(text: &[u8], box_width: u32, box_height: u32) -> Result<RgbaImage, AssetError> {
     use resvg::usvg;
     let options = usvg::Options {
@@ -88,10 +144,8 @@ fn render_svg(text: &[u8], box_width: u32, box_height: u32) -> Result<RgbaImage,
     base_view::asset::check_pixels(u64::from(width), u64::from(height))?;
     let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)
         .ok_or_else(|| AssetError::Unreadable("SVG ขนาดไม่ถูกต้อง".into()))?;
-    let transform = resvg::tiny_skia::Transform::from_scale(
-        width as f32 / size.width(),
-        height as f32 / size.height(),
-    );
+    // อัตราย่อเดียวกันทั้งสองด้าน: ด้านที่ปัดขึ้นเป็น 1 pixel ต้องไม่ถูกยืดให้เต็ม pixel นั้น
+    let transform = resvg::tiny_skia::Transform::from_scale(scale, scale);
     resvg::render(&tree, transform, &mut pixmap.as_mut());
     // tiny-skia เก็บสีแบบ premultiplied แต่ RgbaImage เป็นสีตรง
     let pixels = pixmap
@@ -104,4 +158,37 @@ fn render_svg(text: &[u8], box_width: u32, box_height: u32) -> Result<RgbaImage,
         .collect();
     RgbaImage::from_raw(width, height, pixels)
         .ok_or_else(|| AssetError::Unreadable("SVG ขนาดไม่ถูกต้อง".into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DecodeSlots;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    // 8 รูปขอถอดรหัสพร้อมกัน: ถอดอยู่จริงพร้อมกันได้ไม่เกิน 2 รูป (หน่วยความจำตอนถอดไม่เกิน 2 รูปเต็ม)
+    // และทุกรูปได้ถอดครบ ไม่มีรูปไหนค้าง
+    #[test]
+    fn at_most_two_decodes_run_at_once() {
+        let slots = DecodeSlots::new(2);
+        let (running, peak, done) = (
+            AtomicUsize::new(0),
+            AtomicUsize::new(0),
+            AtomicUsize::new(0),
+        );
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    slots.run(|| {
+                        let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+                        peak.fetch_max(now, Ordering::SeqCst);
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                        running.fetch_sub(1, Ordering::SeqCst);
+                        done.fetch_add(1, Ordering::SeqCst);
+                    })
+                });
+            }
+        });
+        assert_eq!(peak.load(Ordering::SeqCst), 2);
+        assert_eq!(done.load(Ordering::SeqCst), 8);
+    }
 }

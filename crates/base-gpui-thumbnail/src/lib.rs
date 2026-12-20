@@ -805,6 +805,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "gpui-render")]
     /// vault ชั่วคราวที่มีรูปแดงล้วน `red.png` และโน้ต `book.md` ที่ cover เป็นรูปนั้น
     fn red_vault() -> PathBuf {
         let root = unique_temp_dir();
@@ -816,6 +817,7 @@ mod tests {
         root
     }
 
+    #[cfg(feature = "gpui-render")]
     /// จำนวนจุดสีแดงของภาพย่อ (`None` = host ไม่มี renderer) แล้วลบ vault ทิ้ง
     fn red_pixels(plan: &RenderPlan, root: PathBuf) -> Option<usize> {
         let rendered = render_or_skip(plan);

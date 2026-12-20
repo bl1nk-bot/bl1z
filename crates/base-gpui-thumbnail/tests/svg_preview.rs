@@ -84,3 +84,19 @@ fn nested_svg_cannot_load_files_outside() {
         [0, 255, 0, 255]
     );
 }
+
+// SVG แคบมาก (1x100 แดงเต็ม) ย่อใส่กรอบ 50x10: ความกว้างปัดขึ้นเป็น 1 pixel ได้ แต่ต้องย่อทั้งสองด้าน
+// ด้วยอัตราเดียวกัน (0.1) จุดเดียวที่วาดจึงทึบราว 10% ไม่ใช่ยืดด้านกว้าง 10 เท่าจนทึบเต็ม
+#[test]
+fn narrow_svg_keeps_its_aspect_ratio() {
+    let vault = tempfile::tempdir().unwrap();
+    fs::write(
+        vault.path().join("thin.svg"),
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="100"><rect width="1" height="100" fill="red"/></svg>"#,
+    )
+    .unwrap();
+    let drawn = draw(vault.path(), "thin.svg", 50, 10);
+    assert_eq!(drawn.dimensions(), (1, 10));
+    let alpha = drawn.get_pixel(0, 5).0[3];
+    assert!(alpha < 64, "ยืดด้านกว้าง: alpha {alpha}");
+}

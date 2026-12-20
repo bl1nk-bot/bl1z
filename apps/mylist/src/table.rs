@@ -305,7 +305,8 @@ pub(crate) fn cell_display(column: &str, value: &str, assets: Option<&AssetIndex
     }
 }
 
-/// element ของช่องตาม [`cell_display`]; รูปสูง `image_h` (ตารางใช้ความสูงแถว การ์ดใช้ภาพหน้าการ์ด)
+/// element ของช่องตาม [`cell_display`]: ลิงก์ขีดเส้นใต้ ข้อความ หรือคำเตือนของรูปที่ใช้ไม่ได้
+/// (ไม่มีรูป: ตารางและรายละเอียดของการ์ดแสดงรูปเป็นชื่อไฟล์ รูปอยู่ที่หน้าการ์ด)
 pub(crate) fn cell_content(column: &str, value: String, assets: Option<&AssetIndex>) -> AnyElement {
     match cell_display(column, &value, assets) {
         CellContent::Warning(text) | CellContent::Text(text) => {

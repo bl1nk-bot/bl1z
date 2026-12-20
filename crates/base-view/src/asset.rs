@@ -79,6 +79,23 @@ pub struct VaultImage {
 }
 
 /// รูปที่อ่านแล้วพร้อมแสดง
+///
+/// # Arguments
+///
+/// ไม่มี (ได้จาก [`VaultImage::decode_preview`])
+///
+/// # Returns
+///
+/// ไม่มี; `Raster` พร้อมวาด ส่วน `Svg` ต้องวาดเป็น pixel ฝั่ง GUI
+///
+/// # Examples
+///
+/// ```
+/// let dir = tempfile::tempdir().unwrap();
+/// image::RgbaImage::new(4, 4).save(dir.path().join("a.png")).unwrap();
+/// let found = base_view::asset::AssetIndex::new(dir.path()).resolve_image("a.png").unwrap();
+/// assert!(matches!(found.decode_preview(2, 2), Ok(base_view::asset::Preview::Raster(_))));
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Preview {
     /// รูป raster ที่ถอดและย่อพอดีกรอบแล้ว (RGBA)
@@ -124,6 +141,8 @@ pub struct AssetIndex {
     root: PathBuf,
     names: OnceLock<HashMap<OsString, PathBuf>>,
     resolved: Mutex<HashMap<String, Result<VaultImage, AssetError>>>,
+    /// รูปของโน้ตที่การ์ดลิงก์ไป ตาม (ลิงก์, ชื่อ property cover) อ่านโน้ตครั้งเดียวต่อการโหลด
+    linked: Mutex<HashMap<(PathBuf, String), Option<crate::card::CardImage>>>,
 }
 
 impl AssetIndex {
@@ -148,6 +167,7 @@ impl AssetIndex {
             root: root.into(),
             names: OnceLock::new(),
             resolved: Mutex::new(HashMap::new()),
+            linked: Mutex::new(HashMap::new()),
         }
     }
 
@@ -248,7 +268,33 @@ impl AssetIndex {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// path ของ `href` ภายใน vault: path สัมพัทธ์ก่อน แล้วค่อยหาตามชื่อไฟล์ (ยังไม่ได้เปิดไฟล์)
+    /// รูปของโน้ต `note` (property cover ชื่อ `key`) จากผลที่เก็บไว้
+    /// ถ้ายังไม่เคยหา ใช้ `find` หาแล้วเก็บผล (รวมผลที่ไม่มีรูป) ให้แถวอื่นที่ลิงก์โน้ตเดียวกันใช้ต่อ
+    pub(crate) fn linked_image(
+        &self,
+        note: &Path,
+        key: &str,
+        find: impl FnOnce() -> Option<crate::card::CardImage>,
+    ) -> Option<crate::card::CardImage> {
+        let cache_key = (note.to_path_buf(), key.to_owned());
+        let lock = || {
+            self.linked
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+        };
+        if let Some(found) = lock().get(&cache_key) {
+            return found.clone();
+        }
+        // หาโดยไม่ถือ lock: การหาอ่านไฟล์และเรียก resolve_image ที่ใช้ lock อีกตัว
+        let found = find();
+        lock().insert(cache_key, found.clone());
+        found
+    }
+
+    /// path ของ `href` ใน vault: path สัมพัทธ์จากราก vault ก่อน แล้วค่อยหาตามชื่อไฟล์
+    ///
+    /// ยังไม่ได้เปิดไฟล์และยังไม่รู้ว่าไฟล์จริงอยู่ใน vault (symlink อาจชี้ออกนอก)
+    /// ผู้เรียกต้องเปิดผ่าน [`open_inside`] ก่อนอ่านทุกครั้ง
     pub(crate) fn locate(&self, href: &str) -> Result<PathBuf, AssetError> {
         let relative = Path::new(href);
         if relative.is_absolute()
@@ -456,6 +502,15 @@ fn index_names(root: &Path) -> HashMap<OsString, PathBuf> {
     names
 }
 
+/// ชนิดรูป raster ที่ถอดรหัสได้ (ตรงกับ feature ของ `image` ใน Cargo.toml ของ crate นี้)
+const SUPPORTED_RASTER: [image::ImageFormat; 5] = [
+    image::ImageFormat::Png,
+    image::ImageFormat::Jpeg,
+    image::ImageFormat::Gif,
+    image::ImageFormat::WebP,
+    image::ImageFormat::Bmp,
+];
+
 /// ชนิดรูปที่ดูจากเนื้อไฟล์
 enum ImageContent {
     /// ข้อความ SVG ทั้งไฟล์
@@ -469,6 +524,11 @@ enum ImageContent {
 fn check_image(reader: &mut BufReader<File>) -> Result<ImageContent, AssetError> {
     let head = reader.fill_buf().map_err(|error| unreadable(&error))?;
     if let Ok(format) = image::guess_format(head) {
+        // ตัดสินชนิดที่รองรับเองตามตัวถอดรหัสที่ crate นี้เปิดไว้ ไม่ขึ้นกับว่าโปรแกรมที่ใช้
+        // base-view เปิดตัวถอดรหัสชนิดอื่นของ image ไว้หรือไม่ (feature ของ cargo รวมกันทั้งโปรแกรม)
+        if !SUPPORTED_RASTER.contains(&format) {
+            return Err(AssetError::Unreadable("ไม่ใช่รูปที่รองรับ".into()));
+        }
         let size = imagesize::reader_size(&mut *reader).map_err(|error| unreadable(&error))?;
         check_pixels(size.width as u64, size.height as u64)?;
         return Ok(ImageContent::Raster(format));

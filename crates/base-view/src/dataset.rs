@@ -279,7 +279,7 @@ fn load_frontmatter(path: &Path, label: &str) -> Result<(Vec<String>, Vec<Row>)>
 }
 
 fn parse_frontmatter(yaml: &str) -> Result<BTreeMap<String, Value>> {
-    let parsed: Value = serde_yaml::from_str(yaml)?;
+    let parsed = bounded_yaml(yaml)?;
     let Value::Mapping(mapping) = parsed else {
         return Ok(BTreeMap::new());
     };
@@ -290,6 +290,142 @@ fn parse_frontmatter(yaml: &str) -> Result<BTreeMap<String, Value>> {
         }
     }
     Ok(out)
+}
+
+/// อ่าน YAML โดยจำกัดจำนวนค่าที่สร้างได้ไม่เกินความยาวข้อความ (บวกเผื่อเล็กน้อย)
+///
+/// YAML ที่ไม่มี alias สร้างค่าได้ไม่เกินจำนวนตัวอักษร แต่ alias (`*a`) เล่นค่าที่ตั้งชื่อไว้ซ้ำได้
+/// ข้อความไม่กี่ KB จึงขยายเป็นค่านับล้านจนหน่วยความจำหมด (YAML bomb) การนับทุกค่าที่สร้าง
+/// รวมที่มาจาก alias ทำให้หยุดทันทีที่เกิน ส่วน alias ที่ใช้ซ้ำนิดหน่อยยังอ่านได้ตามปกติ
+fn bounded_yaml(yaml: &str) -> std::result::Result<Value, serde_yaml::Error> {
+    use serde::de::DeserializeSeed;
+    let budget = std::cell::Cell::new(yaml.len().saturating_add(YAML_ALIAS_ALLOWANCE));
+    Budgeted(&budget).deserialize(serde_yaml::Deserializer::from_str(yaml))
+}
+
+/// จำนวนค่าที่ alias ขยายเพิ่มได้เกินความยาวข้อความ
+const YAML_ALIAS_ALLOWANCE: usize = 10_000;
+
+/// ตัวอ่านค่า YAML ที่หักงบหนึ่งหน่วยต่อค่าที่สร้าง หมดงบแล้วหยุดพร้อมเหตุผล
+#[derive(Clone, Copy)]
+struct Budgeted<'a>(&'a std::cell::Cell<usize>);
+
+impl Budgeted<'_> {
+    fn spend<E: serde::de::Error>(self) -> std::result::Result<(), E> {
+        let left = self.0.get();
+        if left == 0 {
+            return Err(E::custom(
+                "frontmatter ขยายเกินขนาดที่ยอม (alias ซ้อนกันมากเกินไป)",
+            ));
+        }
+        self.0.set(left - 1);
+        Ok(())
+    }
+}
+
+impl<'de> serde::de::DeserializeSeed<'de> for Budgeted<'_> {
+    type Value = Value;
+
+    fn deserialize<D: serde::Deserializer<'de>>(
+        self,
+        deserializer: D,
+    ) -> std::result::Result<Value, D::Error> {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl<'de> serde::de::Visitor<'de> for Budgeted<'_> {
+    type Value = Value;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str("ค่า YAML")
+    }
+
+    fn visit_bool<E: serde::de::Error>(self, value: bool) -> std::result::Result<Value, E> {
+        self.spend()?;
+        Ok(Value::Bool(value))
+    }
+
+    fn visit_i64<E: serde::de::Error>(self, value: i64) -> std::result::Result<Value, E> {
+        self.spend()?;
+        Ok(Value::Number(value.into()))
+    }
+
+    fn visit_u64<E: serde::de::Error>(self, value: u64) -> std::result::Result<Value, E> {
+        self.spend()?;
+        Ok(Value::Number(value.into()))
+    }
+
+    fn visit_f64<E: serde::de::Error>(self, value: f64) -> std::result::Result<Value, E> {
+        self.spend()?;
+        Ok(Value::Number(value.into()))
+    }
+
+    fn visit_str<E: serde::de::Error>(self, value: &str) -> std::result::Result<Value, E> {
+        self.spend()?;
+        Ok(Value::String(value.to_owned()))
+    }
+
+    fn visit_string<E: serde::de::Error>(self, value: String) -> std::result::Result<Value, E> {
+        self.spend()?;
+        Ok(Value::String(value))
+    }
+
+    fn visit_unit<E: serde::de::Error>(self) -> std::result::Result<Value, E> {
+        self.spend()?;
+        Ok(Value::Null)
+    }
+
+    fn visit_none<E: serde::de::Error>(self) -> std::result::Result<Value, E> {
+        self.visit_unit()
+    }
+
+    fn visit_some<D: serde::Deserializer<'de>>(
+        self,
+        deserializer: D,
+    ) -> std::result::Result<Value, D::Error> {
+        serde::de::DeserializeSeed::deserialize(self, deserializer)
+    }
+
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(
+        self,
+        mut items: A,
+    ) -> std::result::Result<Value, A::Error> {
+        self.spend()?;
+        let mut out = Vec::new();
+        while let Some(item) = items.next_element_seed(self)? {
+            out.push(item);
+        }
+        Ok(Value::Sequence(out))
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(
+        self,
+        mut entries: A,
+    ) -> std::result::Result<Value, A::Error> {
+        self.spend()?;
+        let mut out = serde_yaml::Mapping::new();
+        while let Some(key) = entries.next_key_seed(self)? {
+            let value = entries.next_value_seed(self)?;
+            out.insert(key, value);
+        }
+        Ok(Value::Mapping(out))
+    }
+
+    fn visit_enum<A: serde::de::EnumAccess<'de>>(
+        self,
+        data: A,
+    ) -> std::result::Result<Value, A::Error> {
+        use serde::de::VariantAccess;
+        // ค่าที่มี tag (`!name value`)
+        self.spend()?;
+        let (tag, contents): (String, _) = data.variant()?;
+        let value = contents.newtype_variant_seed(self)?;
+        Ok(Value::Tagged(Box::new(serde_yaml::value::TaggedValue {
+            tag: serde_yaml::value::Tag::new(tag),
+            value,
+        })))
+    }
 }
 
 /// Split a Markdown document into its YAML frontmatter (between the first two

@@ -651,7 +651,8 @@ fn prepare_view(
         }
         ViewKind::Cards => {
             // รูปหน้าการ์ด (cover, โน้ตที่ลิงก์มา, รูปในเนื้อหา) หาตอนโหลด ไม่ใช่ตอนวาด:
-            // โน้ตที่ลิงก์มาถูกอ่านครั้งเดียว และ frame แรกของ vault ใหญ่ไม่ค้าง
+            // ตัวหารูปตัวเดียวของการโหลดนี้เก็บผล โน้ตที่หลายแถวลิงก์ไปจึงถูกอ่านครั้งเดียว
+            // และ frame แรกของ vault ใหญ่ไม่ค้าง (ถอดรหัสรูปเฉพาะการ์ดที่เห็น ตอนวาด)
             let cover = layout::view_option(view, "image");
             if let Some(assets) = model.assets.as_ref() {
                 model.card_covers = model
@@ -698,6 +699,7 @@ fn view_model(
         lines,
         card_covers: Vec::new(),
         linked_label: request.linked_label.clone(),
+        cards_width: std::cell::Cell::new(crate::views::DEFAULT_CARDS_WIDTH),
         graph: Default::default(),
         hidden_label: request.hidden_label.clone(),
     }

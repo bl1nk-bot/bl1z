@@ -13,8 +13,9 @@ use gpui::component::ActiveTheme;
 use gpui::prelude::*;
 use gpui::{
     canvas, div, img, point, px, relative, uniform_list, AnyElement, App, Hsla, PathBuilder,
-    SharedString,
+    SharedString, Window,
 };
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -33,6 +34,8 @@ pub struct ViewModel {
     pub card_covers: Vec<Option<base_view::card::CardCover>>,
     /// คำนำหน้าชื่อโน้ตใต้รูปที่มาจากโน้ตที่ลิงก์มา (แปลแล้ว)
     pub linked_label: String,
+    /// ความกว้างพื้นที่การ์ดที่วัดได้ตอนวาดครั้งก่อน (กำหนดจำนวนการ์ดต่อแถว)
+    pub cards_width: Cell<f32>,
     pub graph: MapGraph,
     /// คำต่อท้ายจำนวนจุดที่ซ่อนบน map (แปลแล้ว)
     pub hidden_label: String,
@@ -45,7 +48,7 @@ pub const MAX_MAP_NODES: usize = 200;
 pub fn render(model: Rc<ViewModel>, cx: &App) -> AnyElement {
     match model.kind {
         ViewKind::Table => crate::table::render(model, cx),
-        ViewKind::Cards => render_cards(&model, cx),
+        ViewKind::Cards => render_cards(model, cx),
         ViewKind::List => render_list(model, cx),
         ViewKind::Kanban => render_kanban(&model, cx),
         ViewKind::Map => render_map(&model, cx),
@@ -75,7 +78,100 @@ fn label_of<'a>(model: &'a ViewModel, column: &'a str) -> &'a str {
         .unwrap_or(column)
 }
 
-fn render_cards(model: &ViewModel, cx: &App) -> AnyElement {
+/// ความกว้างการ์ด
+const CARD_W: f32 = 200.0;
+/// ความสูงหนึ่งบรรทัดในการ์ด (ชื่อการ์ด รายละเอียด และชื่อโน้ตใต้รูป)
+const CARD_LINE_H: f32 = 18.0;
+/// ความสูงของรูปหน้าการ์ด
+const CARD_IMAGE_H: f32 = 120.0;
+/// ความกว้างพื้นที่การ์ดก่อนวัดได้จริง (frame แรก) วัดได้แล้ววาดใหม่ตามจริง
+pub const DEFAULT_CARDS_WIDTH: f32 = 860.0;
+
+/// จำนวนการ์ดต่อแถวในพื้นที่กว้าง `width` (เว้นขอบซ้ายขวาและช่องระหว่างการ์ด) อย่างน้อย 1 ใบ
+pub(crate) fn cards_per_row(width: f32) -> usize {
+    let space = crate::metrics::SPACE_SM;
+    let fit = (width - space) / (CARD_W + space);
+    // ค่าติดลบแปลงเป็น usize ได้ 0 แล้วยกเป็น 1
+    (fit.floor() as usize).max(1)
+}
+
+/// ความสูงของการ์ดทุกใบในวิว: บรรทัดชื่อ + `details` บรรทัดรายละเอียด
+/// และพื้นที่รูป (รูปกับบรรทัดชื่อโน้ตที่รูปมา) เมื่อวิวมีรูปหน้าการ์ด
+///
+/// การ์ดสูงเท่ากันทุกใบ รายการที่วาดเฉพาะแถวที่เห็นจึงรู้ความสูงของทุกแถวล่วงหน้า
+pub(crate) fn card_height(details: usize, with_cover: bool) -> f32 {
+    use crate::metrics::{SPACE_SM, SPACE_XS};
+    let cover = if with_cover {
+        CARD_IMAGE_H + SPACE_XS + CARD_LINE_H + SPACE_XS
+    } else {
+        0.0
+    };
+    2.0 * SPACE_SM + cover + (1 + details) as f32 * CARD_LINE_H + details as f32 * SPACE_XS
+}
+
+/// cards วาดเป็นรายการของแถวการ์ดด้วย uniform_list: สร้าง element (และถอดรหัสรูป)
+/// เฉพาะแถวที่เห็น vault ที่มีการ์ดเป็นพันใบจึงไม่ถอดรหัสรูปทุกใบพร้อมกัน
+///
+/// จำนวนการ์ดต่อแถวมาจากความกว้างที่วัดได้ตอนวาดครั้งก่อน (เก็บใน model)
+fn render_cards(model: Rc<ViewModel>, _cx: &App) -> AnyElement {
+    let per_row = cards_per_row(model.cards_width.get());
+    let count = model.table.rows.len();
+    let with_cover = model.card_covers.iter().any(Option::is_some);
+    let height = card_height(model.table.columns.len().saturating_sub(1), with_cover);
+    let list_model = model.clone();
+    let list = uniform_list(
+        "cards-body",
+        count.div_ceil(per_row),
+        move |range, window, cx| {
+            range
+                .map(|line| {
+                    let start = line * per_row;
+                    let end = (start + per_row).min(count);
+                    div()
+                        .flex()
+                        .gap(px(crate::metrics::SPACE_SM))
+                        .px(px(crate::metrics::SPACE_SM))
+                        .pt(px(crate::metrics::SPACE_SM))
+                        .children((start..end).map(|index| {
+                            render_card(&list_model, index, height, with_cover, window, cx)
+                        }))
+                })
+                .collect::<Vec<_>>()
+        },
+    )
+    .size_full();
+    let measured = model;
+    let measure = canvas(
+        move |bounds, window, cx| {
+            let width = bounds.size.width.as_f32();
+            if (width - measured.cards_width.get()).abs() >= 1.0 {
+                measured.cards_width.set(width);
+                // วัดได้ระหว่างวาด: ขอวาดใหม่หลังจบรอบนี้ด้วยจำนวนการ์ดต่อแถวที่ถูก
+                window.defer(cx, |window, _| window.refresh());
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_full();
+    div()
+        .id("cards")
+        .relative()
+        .size_full()
+        .child(measure)
+        .child(list)
+        .into_any_element()
+}
+
+/// การ์ดของแถว `index` สูง `height` (เท่ากันทุกใบ)
+fn render_card(
+    model: &ViewModel,
+    index: usize,
+    height: f32,
+    with_cover: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
     let theme = cx.theme();
     let (surface, border, fg, muted) = (
         theme.secondary,
@@ -83,111 +179,134 @@ fn render_cards(model: &ViewModel, cx: &App) -> AnyElement {
         theme.foreground,
         theme.muted_foreground,
     );
-    let cards = model.table.rows.iter().enumerate().map(|(index, row)| {
-        let cover = model
-            .card_covers
-            .get(index)
-            .and_then(Option::as_ref)
-            .map(|cover| render_cover(cover, &model.linked_label, muted));
-        let details = model.table.columns.iter().skip(1).filter_map(|column| {
-            let value = row.cells.get(column).filter(|value| !value.is_empty())?;
-            Some(
-                div()
-                    .flex()
-                    .gap(px(crate::metrics::SPACE_XS))
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(crate::metrics::FONT_CONTENT))
-                    .child(
-                        div()
-                            .text_color(muted)
-                            .child(SharedString::from(label_of(model, column).to_owned())),
-                    )
-                    .child(cell_content(column, value.clone(), model.assets.as_ref())),
-            )
-        });
-        div()
-            .id(SharedString::from(format!("card-{index}")))
-            .w(px(200.))
+    let row = &model.table.rows[index];
+    let cover = with_cover.then(|| {
+        let cover = model.card_covers.get(index).and_then(Option::as_ref);
+        render_cover(cover, &model.linked_label, muted, window, cx)
+    });
+    let details = model.table.columns.iter().skip(1).map(|column| {
+        let line = div()
+            .h(px(CARD_LINE_H))
             .flex()
-            .flex_col()
+            .items_center()
             .gap(px(crate::metrics::SPACE_XS))
-            .p(px(crate::metrics::SPACE_SM))
-            .rounded(px(crate::metrics::RADIUS_MD))
-            .bg(surface)
-            .border_1()
-            .border_color(border)
-            .text_color(fg)
-            .children(cover)
-            .child(
-                div()
-                    .text_size(px(crate::metrics::FONT_UI))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .truncate()
-                    .child(SharedString::from(row_title(&model.table, row))),
-            )
-            .children(details)
+            .min_w_0()
+            .truncate()
+            .text_size(px(crate::metrics::FONT_CONTENT));
+        match row.cells.get(column).filter(|value| !value.is_empty()) {
+            Some(value) => line
+                .child(
+                    div()
+                        .text_color(muted)
+                        .child(SharedString::from(label_of(model, column).to_owned())),
+                )
+                .child(cell_content(column, value.clone(), model.assets.as_ref())),
+            // ค่าว่างยังกินบรรทัด: การ์ดทุกใบสูงเท่ากัน
+            None => line,
+        }
     });
     div()
-        .id("cards")
-        .size_full()
-        .overflow_y_scroll()
-        .flex()
-        .flex_row()
-        .flex_wrap()
-        .content_start()
-        .gap(px(crate::metrics::SPACE_SM))
-        .children(cards)
-        .into_any_element()
-}
-
-/// ความสูงของรูปหน้าการ์ด
-const CARD_IMAGE_H: f32 = 120.0;
-
-/// หน้าการ์ด: รูป (รูปจากโน้ตที่ลิงก์มามีชื่อโน้ตกำกับ แสดงแบบอ่านอย่างเดียว)
-/// หรือรูปที่ใช้ไม่ได้พร้อมเหตุผล ไม่ซ่อน
-fn render_cover(cover: &CardCover, linked_label: &str, muted: Hsla) -> AnyElement {
-    let (image, origin) = match cover {
-        CardCover::Image(card) => (&card.image, &card.origin),
-        CardCover::Broken { source, error } => {
-            return div()
-                .text_color(muted)
-                .text_size(px(crate::metrics::FONT_CONTENT))
-                .child(SharedString::from(format!("⚠ {source}: {error}")))
-                .into_any_element();
-        }
-    };
-    // ไฟล์มีแต่ถอดรหัสไม่ได้ = แสดง path พร้อมเตือน ไม่ใช่ช่องว่าง
-    let fallback = SharedString::from(format!("⚠ {}", image.path().display()));
-    let picture = div()
-        .h(px(CARD_IMAGE_H))
-        .flex()
-        .items_center()
-        .justify_center()
+        .id(SharedString::from(format!("card-{index}")))
+        .w(px(CARD_W))
+        .h(px(height))
+        .flex_none()
         .overflow_hidden()
-        .child(
-            // ย่อรูปก่อนให้ GPUI เก็บ: cache ถือแค่รูปเล็ก ไม่ถือรูปเต็มขนาดของทุกการ์ด
-            img(crate::preview::source(image.clone(), CARD_IMAGE_H))
-                .h(px(CARD_IMAGE_H))
-                .rounded(px(crate::metrics::RADIUS_SM))
-                .with_fallback(move || fallback.clone().into_any_element()),
-        );
-    let from = match origin {
-        CardImageOrigin::Linked { note } => Some(
-            div()
-                .text_color(muted)
-                .text_size(px(crate::metrics::FONT_CONTENT))
-                .truncate()
-                .child(SharedString::from(format!("{linked_label} {note}"))),
-        ),
-        CardImageOrigin::Cover | CardImageOrigin::Content => None,
-    };
-    div()
         .flex()
         .flex_col()
         .gap(px(crate::metrics::SPACE_XS))
-        .child(picture)
-        .children(from)
+        .p(px(crate::metrics::SPACE_SM))
+        .rounded(px(crate::metrics::RADIUS_MD))
+        .bg(surface)
+        .border_1()
+        .border_color(border)
+        .text_color(fg)
+        .children(cover)
+        .child(
+            div()
+                .h(px(CARD_LINE_H))
+                .text_size(px(crate::metrics::FONT_UI))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .truncate()
+                .child(SharedString::from(row_title(&model.table, row))),
+        )
+        .children(details)
+        .into_any_element()
+}
+
+/// พื้นที่รูปหน้าการ์ด (สูงเท่ากันทุกใบ): รูป (รูปจากโน้ตที่ลิงก์มามีชื่อโน้ตกำกับ แสดงแบบอ่านอย่างเดียว)
+/// รูปที่ใช้ไม่ได้หรือถอดรหัสไม่ได้พร้อมเหตุผล ไม่ซ่อน หรือพื้นที่ว่างเมื่อการ์ดนี้ไม่มีรูป
+fn render_cover(
+    cover: Option<&CardCover>,
+    linked_label: &str,
+    muted: Hsla,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let warning = |text: String| {
+        div()
+            .text_color(muted)
+            .text_size(px(crate::metrics::FONT_CONTENT))
+            .child(SharedString::from(text))
+            .into_any_element()
+    };
+    let (picture, from) = match cover {
+        None => (None, None),
+        Some(CardCover::Broken { source, error }) => {
+            (Some(warning(format!("⚠ {source}: {error}"))), None)
+        }
+        Some(CardCover::Image(card)) => {
+            // ย่อรูปก่อนให้ GPUI เก็บ: cache ถือแค่รูปเล็ก ไม่ถือรูปเต็มขนาดของทุกการ์ด
+            let picture = match crate::preview::card_image(&card.image, CARD_IMAGE_H, window, cx) {
+                Some(Ok(image)) => Some(
+                    img(image)
+                        .h(px(CARD_IMAGE_H))
+                        .rounded(px(crate::metrics::RADIUS_SM))
+                        .into_any_element(),
+                ),
+                // ไฟล์มีแต่ถอดรหัสไม่ได้ = แสดง path พร้อมเหตุผล ไม่ใช่ช่องว่าง
+                Some(Err(error)) => {
+                    let reason = match error {
+                        gpui::ImageCacheError::Asset(reason) => reason.to_string(),
+                        other => other.to_string(),
+                    };
+                    Some(warning(format!(
+                        "⚠ {}: {reason}",
+                        card.image.path().display()
+                    )))
+                }
+                // กำลังถอดรหัส: หน้าต่างวาดใหม่เองเมื่อเสร็จ
+                None => None,
+            };
+            let from = match &card.origin {
+                CardImageOrigin::Linked { note } => Some(format!("{linked_label} {note}")),
+                CardImageOrigin::Cover | CardImageOrigin::Content => None,
+            };
+            (picture, from)
+        }
+    };
+    div()
+        .h(px(CARD_IMAGE_H + crate::metrics::SPACE_XS + CARD_LINE_H))
+        .flex_none()
+        .flex()
+        .flex_col()
+        .gap(px(crate::metrics::SPACE_XS))
+        .child(
+            div()
+                .h(px(CARD_IMAGE_H))
+                .flex()
+                .items_center()
+                .justify_center()
+                .overflow_hidden()
+                .children(picture),
+        )
+        .child(
+            div()
+                .h(px(CARD_LINE_H))
+                .text_color(muted)
+                .text_size(px(crate::metrics::FONT_CONTENT))
+                .truncate()
+                .children(from.map(SharedString::from)),
+        )
         .into_any_element()
 }
 
@@ -384,4 +503,38 @@ fn render_map(model: &ViewModel, cx: &App) -> AnyElement {
         .children(nodes)
         .children(hidden)
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{card_height, cards_per_row, CARD_W};
+    use crate::metrics::{SPACE_SM, SPACE_XS};
+
+    // การ์ดกว้าง 200 เว้นช่อง 8 และขอบซ้ายขวา 8: พื้นที่ 860 วางได้ 4 ใบต่อแถว (4*200+3*8+2*8 = 840)
+    // พื้นที่แคบกว่าการ์ดใบเดียวยังวางได้ 1 ใบ (ไม่ใช่ 0 แถวที่ทำให้ไม่เห็นการ์ดเลย)
+    #[test]
+    fn cards_fill_the_width_and_never_drop_to_zero() {
+        assert_eq!(cards_per_row(860.0), 4);
+        assert_eq!(
+            cards_per_row(4.0 * CARD_W + 3.0 * SPACE_SM + 2.0 * SPACE_SM),
+            4
+        );
+        assert_eq!(
+            cards_per_row(4.0 * CARD_W + 3.0 * SPACE_SM + 2.0 * SPACE_SM - 1.0),
+            3
+        );
+        assert_eq!(cards_per_row(50.0), 1);
+        assert_eq!(cards_per_row(0.0), 1);
+    }
+
+    // การ์ดทุกใบในวิวสูงเท่ากัน (รายการเลื่อนแบบวาดเฉพาะแถวที่เห็นต้องรู้ความสูงล่วงหน้า):
+    // รายละเอียดเพิ่มหนึ่งบรรทัดสูงขึ้นเท่ากันทุกครั้ง และพื้นที่รูปมีเฉพาะเมื่อวิวมีรูปหน้าการ์ด
+    #[test]
+    fn card_height_depends_on_lines_and_cover_only() {
+        let line = card_height(1, false) - card_height(0, false);
+        assert!(line > 0.0);
+        assert_eq!(card_height(3, false) - card_height(2, false), line);
+        assert!(card_height(2, true) > card_height(2, false) + 100.0);
+        assert!(card_height(0, false) >= 2.0 * SPACE_SM + SPACE_XS);
+    }
 }

@@ -208,7 +208,7 @@ pub(crate) fn image_targets<'a>(targets: impl IntoIterator<Item = &'a str>) -> V
 }
 
 /// แยกค่า automatic link ด้วย "," (เว้นวรรคหรือไม่ก็ได้) โดยไม่ตัดชื่อที่ไม่มี "/" หรือนามสกุล
-pub(crate) fn split_link_list(value: &str) -> Vec<String> {
+fn split_link_list(value: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut current = String::new();
     for part in value.split(',') {
