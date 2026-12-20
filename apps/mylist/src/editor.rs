@@ -18,7 +18,6 @@ use base_view::card::card_cover;
 use base_view::layout::{self, ViewKind};
 use gpui::component::input::{Editor, EditorState, Input, InputEvent, InputState, Position};
 use gpui::component::notification::Notification;
-use gpui::component::text::TextView;
 use gpui::component::WindowExt;
 use gpui::prelude::*;
 use gpui::{
@@ -78,6 +77,8 @@ pub struct EditorView {
     pending_notices: Vec<String>,
     /// โหมดอ่านอย่างเดียว: markdown ที่แปลงจากข้อความใน EditorState ปัจจุบัน
     preview_open: bool,
+    /// ผลแปลง IR ของข้อความที่กำลังแสดง (cache ตามข้อความ — ไม่ parse ซ้ำทุกเฟรม)
+    preview_doc: Option<(String, Result<Vec<mylist_core::preview::Line>, String>)>,
     /// frontmatter ของเอกสารที่เปิดอยู่ — เขียนกลับทั้งบล็อกตอน save
     current_frontmatter: std::collections::BTreeMap<String, mylist_core::PropertyValue>,
     table_focus: FocusHandle,
@@ -151,6 +152,7 @@ impl EditorView {
             table_loads: TableLoads::default(),
             pending_notices: Vec::new(),
             preview_open: false,
+            preview_doc: None,
             current_frontmatter: Default::default(),
             table_focus: cx.focus_handle(),
             markers: Markers::default(),
@@ -877,18 +879,39 @@ impl Render for EditorView {
                 .into_any_element()
         } else if self.preview_open {
             // ต้นทางคือข้อความใน EditorState ปัจจุบัน (ไม่ใช่ไฟล์ที่ save แล้ว)
-            // id คงที่ต่อเอกสาร → scroll/selection ไม่รีเซ็ตทุกครั้งที่พิมพ์
-            let source = self.editor.read(cx).value();
-            let id = SharedString::from(format!(
-                "preview:{}",
-                self.current_path.as_deref().unwrap_or("<unsaved>")
-            ));
+            // แปลงผ่าน IR ของ crate `doc` (ผู้ใช้จริง) เพื่อคุม callout/ตาราง/task เอง
+            let source = self.editor.read(cx).value().to_string();
+            let stale = self
+                .preview_doc
+                .as_ref()
+                .map(|(cached, _)| cached != &source)
+                .unwrap_or(true);
+            if stale {
+                let parsed = mylist_core::preview::lines(&source);
+                self.preview_doc = Some((source.clone(), parsed));
+            }
+            let blocks: Vec<AnyElement> = match self.preview_doc.as_ref() {
+                Some((_, Ok(lines))) => lines
+                    .iter()
+                    .map(|line| preview_block(line, fg, muted_fg, accent, border, popover))
+                    .collect(),
+                Some((_, Err(error))) => vec![div()
+                    .text_size(px(crate::metrics::FONT_UI))
+                    .text_color(accent)
+                    .child(SharedString::from(format!("อ่าน markdown ไม่ได้: {error}")))
+                    .into_any_element()],
+                None => Vec::new(),
+            };
             div()
                 .id("preview-area")
                 .key_context("Editor")
                 .h_full()
                 .overflow_y_scroll()
-                .child(TextView::markdown(id, source).selectable(true))
+                .p(px(metrics::SPACE_LG))
+                .flex()
+                .flex_col()
+                .gap(px(metrics::SPACE_SM))
+                .children(blocks)
                 .into_any_element()
         } else {
             Editor::new(&self.editor).h_full().into_any_element()
@@ -2086,6 +2109,258 @@ mod tests {
         assert_eq!(lines.len(), 21, "{}", lines.len());
         assert!(lines.iter().all(|line| line.chars().count() <= 1_000));
         assert!(lines[20].contains("2980"), "{}", lines[20]);
+    }
+}
+
+/// วาดหนึ่งบรรทัดของ preview จาก IR
+///
+/// ไม่ใช้ `TextView::markdown` แล้ว: IR บอกได้ว่าอะไรคือ callout/ตาราง/task
+/// ซึ่ง markdown ดิบ ๆ วาดไม่ได้ (และเป็นเหตุผลที่ crate `doc` ถูกใช้จริงที่นี่)
+fn preview_block(
+    line: &mylist_core::preview::Line,
+    text: Hsla,
+    muted: Hsla,
+    accent: Hsla,
+    border: Hsla,
+    surface: Hsla,
+) -> AnyElement {
+    use mylist_core::preview::{Line, Span};
+
+    fn span_row(
+        items: &[Span],
+        size: f32,
+        bold: bool,
+        text: Hsla,
+        accent: Hsla,
+        surface: Hsla,
+    ) -> AnyElement {
+        let mut row = div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_baseline()
+            .gap(px(1.));
+        for span in items {
+            let mut piece = div().text_size(px(size)).text_color(text);
+            if bold || span.bold {
+                piece = piece.font_weight(gpui::FontWeight::BOLD);
+            }
+            if span.italic {
+                piece = piece.italic();
+            }
+            if span.strike {
+                piece = piece.line_through();
+            }
+            if span.code {
+                piece = piece
+                    .font_family("monospace")
+                    .px(px(metrics::SPACE_XS))
+                    .rounded(px(metrics::RADIUS_SM))
+                    .bg(surface);
+            }
+            if span.link.is_some() {
+                piece = piece.text_color(accent).underline();
+            }
+            row = row.child(piece.child(SharedString::from(span.text.clone())));
+        }
+        row.into_any_element()
+    }
+
+    fn marker(symbol: &str, accent: Hsla) -> AnyElement {
+        div()
+            .flex_shrink_0()
+            .w(px(18.))
+            .text_size(px(crate::metrics::FONT_CONTENT))
+            .text_color(accent)
+            .child(SharedString::from(symbol.to_owned()))
+            .into_any_element()
+    }
+
+    fn table_row(
+        cells: &[String],
+        bold: bool,
+        text: Hsla,
+        border: Hsla,
+        surface: Hsla,
+    ) -> AnyElement {
+        let mut row = div()
+            .flex()
+            .flex_row()
+            .items_start()
+            .gap(px(metrics::SPACE_SM))
+            .py(px(2.))
+            .border_b_1()
+            .border_color(border);
+        if bold {
+            row = row.bg(surface);
+        }
+        for cell in cells {
+            let mut piece = div()
+                .flex_1()
+                .text_size(px(crate::metrics::FONT_CONTENT))
+                .text_color(text)
+                .child(SharedString::from(cell.clone()));
+            if bold {
+                piece = piece.font_weight(gpui::FontWeight::BOLD);
+            }
+            row = row.child(piece);
+        }
+        row.into_any_element()
+    }
+
+    match line {
+        Line::Heading { level, spans } => {
+            let size = match level {
+                1 => 24.,
+                2 => 20.,
+                3 => 17.,
+                4 => 15.,
+                _ => 13.,
+            };
+            div()
+                .mt(px(metrics::SPACE_MD))
+                .child(span_row(spans, size, true, text, accent, surface))
+                .into_any_element()
+        }
+        Line::Paragraph(spans) => span_row(
+            spans,
+            crate::metrics::FONT_CONTENT,
+            false,
+            text,
+            accent,
+            surface,
+        ),
+        Line::Bullet { depth, spans } => div()
+            .flex()
+            .flex_row()
+            .items_start()
+            .pl(px(*depth as f32 * metrics::SPACE_MD))
+            .child(marker("•", accent))
+            .child(div().flex_1().child(span_row(
+                spans,
+                crate::metrics::FONT_CONTENT,
+                false,
+                text,
+                accent,
+                surface,
+            )))
+            .into_any_element(),
+        Line::Ordered {
+            depth,
+            number,
+            spans,
+        } => div()
+            .flex()
+            .flex_row()
+            .items_start()
+            .pl(px(*depth as f32 * metrics::SPACE_MD))
+            .child(marker(&format!("{number}."), accent))
+            .child(div().flex_1().child(span_row(
+                spans,
+                crate::metrics::FONT_CONTENT,
+                false,
+                text,
+                accent,
+                surface,
+            )))
+            .into_any_element(),
+        Line::Task { checked, spans } => div()
+            .flex()
+            .flex_row()
+            .items_start()
+            .child(marker(if *checked { "☑" } else { "☐" }, accent))
+            .child(div().flex_1().child(span_row(
+                spans,
+                crate::metrics::FONT_CONTENT,
+                false,
+                text,
+                accent,
+                surface,
+            )))
+            .into_any_element(),
+        Line::Code {
+            language,
+            text: body,
+        } => {
+            let mut block = div()
+                .p(px(metrics::SPACE_SM))
+                .rounded(px(metrics::RADIUS_SM))
+                .border_1()
+                .border_color(border)
+                .bg(surface)
+                .font_family("monospace")
+                .text_size(px(crate::metrics::FONT_CONTENT))
+                .text_color(text)
+                .child(SharedString::from(body.clone()));
+            if let Some(language) = language {
+                block = block.child(
+                    div()
+                        .mt(px(metrics::SPACE_XS))
+                        .text_size(px(crate::metrics::FONT_UI))
+                        .text_color(muted)
+                        .child(SharedString::from(language.clone())),
+                );
+            }
+            block.into_any_element()
+        }
+        Line::Quote(spans) => div()
+            .pl(px(metrics::SPACE_MD))
+            .border_l_2()
+            .border_color(border)
+            .child(span_row(
+                spans,
+                crate::metrics::FONT_CONTENT,
+                false,
+                muted,
+                accent,
+                surface,
+            ))
+            .into_any_element(),
+        Line::Table { header, rows } => {
+            let mut column = div().flex().flex_col().w_full();
+            if !header.is_empty() {
+                column = column.child(table_row(header, true, text, border, surface));
+            }
+            for row in rows {
+                column = column.child(table_row(row, false, text, border, surface));
+            }
+            column.into_any_element()
+        }
+        Line::Callout {
+            icon,
+            color: _,
+            lines,
+        } => {
+            let mut inner = div().flex().flex_col().gap(px(metrics::SPACE_XS)).flex_1();
+            for line in lines {
+                inner = inner.child(preview_block(line, text, muted, accent, border, surface));
+            }
+            let mut card = div()
+                .flex()
+                .flex_row()
+                .items_start()
+                .gap(px(metrics::SPACE_SM))
+                .p(px(metrics::SPACE_SM))
+                .rounded(px(metrics::RADIUS_MD))
+                .border_1()
+                .border_color(border)
+                .bg(surface);
+            if let Some(icon) = icon {
+                card = card.child(
+                    div()
+                        .flex_shrink_0()
+                        .text_size(px(crate::metrics::FONT_CONTENT))
+                        .child(SharedString::from(icon.clone())),
+                );
+            }
+            card.child(inner).into_any_element()
+        }
+        Line::Rule => div()
+            .h(px(1.))
+            .w_full()
+            .my(px(metrics::SPACE_SM))
+            .bg(border)
+            .into_any_element(),
     }
 }
 
