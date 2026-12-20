@@ -398,14 +398,10 @@ fn check_image(reader: &mut BufReader<File>) -> Result<ImageContent, AssetError>
     if text.len() as u64 > limit {
         return Err(AssetError::Unreadable("SVG ยาวเกินไป".into()));
     }
-    let is_svg = std::str::from_utf8(&text).is_ok_and(is_svg_document);
-    if !is_svg {
-        return Err(AssetError::Unreadable("ไม่ใช่รูปที่รองรับ".into()));
-    }
-    if svg_has_external_reference(&String::from_utf8_lossy(&text)) {
-        return Err(AssetError::ExternalReference);
-    }
-    Ok(ImageContent::Svg(text))
+    let text =
+        String::from_utf8(text).map_err(|_| AssetError::Unreadable("ไม่ใช่รูปที่รองรับ".into()))?;
+    check_svg(&text)?;
+    Ok(ImageContent::Svg(text.into_bytes()))
 }
 
 /// ตรวจว่ารูปขนาด `width` x `height` ไม่เกิน [`MAX_IMAGE_PIXELS`]
@@ -433,74 +429,37 @@ pub fn check_pixels(width: u64, height: u64) -> Result<(), AssetError> {
     Ok(())
 }
 
-/// เอกสารที่ element แรกคือ `<svg` (ข้าม BOM, ช่องว่าง, XML declaration, comment และ DOCTYPE ได้)
-/// ข้อความธรรมดาที่แค่พูดถึงแท็ก svg จึงไม่นับเป็นรูป
-fn is_svg_document(text: &str) -> bool {
-    let mut rest = text.trim_start_matches('\u{feff}');
-    loop {
-        rest = rest.trim_start();
-        let skip_to = if rest.starts_with("<?") {
-            "?>"
-        } else if rest.starts_with("<!--") {
-            "-->"
-        } else if rest.starts_with("<!") {
-            ">"
-        } else {
-            break;
-        };
-        let Some(end) = rest.find(skip_to) else {
-            return false;
-        };
-        rest = &rest[end + skip_to.len()..];
-    }
-    let Some(tag) = rest.strip_prefix('<') else {
-        return false;
-    };
-    let name = tag
-        .split(|c: char| c.is_whitespace() || c == '>' || c == '/')
-        .next()
-        .unwrap_or_default();
-    // root อาจมี prefix ของ namespace เช่น `svg:svg`
-    name.rsplit(':').next() == Some("svg")
-}
-
-/// SVG ที่อ้างไฟล์อื่นแสดงไม่ครบ (ตัววาดไม่อ่านไฟล์อื่น) จึงบอกผู้ใช้แทนรูปที่ขาดไปเงียบ ๆ
+/// ตรวจข้อความ SVG ด้วยตัวอ่าน XML: element รากต้องเป็น `svg` และต้องไม่อ้างไฟล์อื่น
 ///
+/// อ่านเป็น XML จริง ข้อความที่แค่พูดถึงแท็ก svg จึงไม่นับเป็นรูป แท็กในคอมเมนต์/CDATA ไม่นับ
+/// ค่า attribute ที่มี `>` หรือเขียนด้วย entity อ่านได้ถูกต้อง
+///
+/// SVG ที่อ้างไฟล์อื่นแสดงไม่ครบ (ตัววาดไม่อ่านไฟล์อื่น) จึงบอกผู้ใช้แทนรูปที่ขาดไปเงียบ ๆ
 /// ดูเฉพาะแท็กที่ตัววาดโหลดรูปจาก href คือ `<image>` และ `<feImage>`; ลิงก์ `<a href>` และ `<use>`
-/// ไม่โหลดไฟล์จึงไม่นับ ในแท็กเหล่านั้นยอมแค่ `#id` และ `data:` ค่าอื่นทั้งหมด
-/// (path, URL, ค่าที่เขียนด้วย entity) นับเป็นการอ้างภายนอก
-fn svg_has_external_reference(text: &str) -> bool {
-    let lower = text.to_ascii_lowercase();
-    lower.split('<').skip(1).any(|tag| {
-        let tag = tag.split('>').next().unwrap_or_default();
-        let name = tag
-            .split(|c: char| c.is_whitespace() || c == '/')
-            .next()
-            .unwrap_or_default();
-        // ชื่อแท็กอาจมี prefix ของ namespace เช่น `svg:image`
-        let local = name.rsplit(':').next().unwrap_or_default();
-        matches!(local, "image" | "feimage") && has_external_href(tag)
-    })
-}
-
-/// มี attribute `href` (รวม `xlink:href`) ที่ไม่ใช่ `#id` หรือ `data:` ในข้อความของแท็กหนึ่ง
-fn has_external_href(tag: &str) -> bool {
-    let mut rest = tag;
-    while let Some(at) = rest.find("href") {
-        rest = &rest[at + "href".len()..];
-        let Some(after_eq) = rest.trim_start().strip_prefix('=') else {
-            continue;
-        };
-        let after_eq = after_eq.trim_start();
-        let Some(quote) = after_eq.chars().next().filter(|c| *c == '"' || *c == '\'') else {
-            continue;
-        };
-        let value = after_eq[1..].split(quote).next().unwrap_or_default().trim();
-        if !(value.starts_with('#') || value.starts_with("data:")) {
-            return true;
-        }
+/// ไม่โหลดไฟล์จึงไม่นับ ในแท็กเหล่านั้นยอมแค่ `#id` และ `data:`
+fn check_svg(text: &str) -> Result<(), AssetError> {
+    let options = roxmltree::ParsingOptions {
+        // SVG จริงมี DOCTYPE/entity ได้; ตัวอ่านกัน entity ซ้อนกันไม่รู้จบ (billion laughs) เอง
+        allow_dtd: true,
+        ..roxmltree::ParsingOptions::default()
+    };
+    let not_svg = || AssetError::Unreadable("ไม่ใช่รูปที่รองรับ".into());
+    let document = roxmltree::Document::parse_with_options(text, options).map_err(|_| not_svg())?;
+    if document.root_element().tag_name().name() != "svg" {
+        return Err(not_svg());
     }
-    false
+    let external = document.descendants().any(|node| {
+        matches!(node.tag_name().name(), "image" | "feImage")
+            && node.attributes().any(|attribute| {
+                let value = attribute.value().trim();
+                attribute.name() == "href"
+                    && !(value.starts_with('#') || value.starts_with("data:"))
+            })
+    });
+    if external {
+        return Err(AssetError::ExternalReference);
+    }
+    Ok(())
 }
 
 /// ถอดเฟรมแรกของรูป raster แล้วย่อให้พอดีกรอบ (ไม่ขยายรูปที่เล็กกว่ากรอบ)
