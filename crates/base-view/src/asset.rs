@@ -4,7 +4,7 @@
 //! (ไฟล์ที่ตื้นสุดชนะ ไม่ดูโฟลเดอร์ซ่อนและ symlink) path ที่ออกนอก vault ทั้งทาง `..`,
 //! path เต็ม และ symlink ไม่ถูกใช้ และรูปที่ใหญ่เกิน [`MAX_IMAGE_PIXELS`] ไม่ถูกยอมรับ
 //!
-//! ตอนหาเปิดไฟล์ก่อนแล้วตรวจว่าไฟล์ที่เปิดอยู่จริงคือไฟล์ใต้ vault จึงสลับไฟล์ระหว่างตรวจกับอ่านไม่ได้
+//! ตอนหาเปิดไฟล์ก่อนแล้วตรวจจาก path จริงของไฟล์ที่เปิดอยู่ว่าอยู่ใต้ vault จึงสลับไฟล์ระหว่างตรวจกับอ่านไม่ได้
 //! ชนิดรูปดูจากเนื้อไฟล์ไม่ใช่นามสกุล; SVG ถูกตรวจด้วยตัวอ่าน XML (core crate ไม่มี renderer)
 
 use std::collections::{HashMap, VecDeque};
@@ -18,6 +18,21 @@ use std::sync::{Mutex, OnceLock};
 pub const MAX_IMAGE_PIXELS: u64 = 4096 * 4096;
 
 /// เหตุที่ใช้รูปไม่ได้ ให้ผู้เรียกแสดงแทนรูป
+///
+/// # Arguments
+///
+/// ไม่มี (ได้จาก [`AssetIndex::resolve_image`] และ [`check_pixels`])
+///
+/// # Returns
+///
+/// ไม่มี; ข้อความของแต่ละแบบ (`to_string`) เป็นภาษาไทยพร้อมแสดงให้ผู้ใช้
+///
+/// # Examples
+///
+/// ```
+/// use base_view::asset::AssetError;
+/// assert_eq!(AssetError::OutsideVault.to_string(), "อยู่นอก vault");
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AssetError {
     #[error("ไม่พบไฟล์ใน vault")]
@@ -33,6 +48,24 @@ pub enum AssetError {
 }
 
 /// รูปที่หาเจอใน vault และผ่านการตรวจ (อยู่ใต้ vault, ชนิดและขนาดใช้ได้)
+///
+/// # Arguments
+///
+/// ไม่มี (สร้างได้จาก [`AssetIndex::resolve_image`] เท่านั้น)
+///
+/// # Returns
+///
+/// ไม่มี; อ่าน path ของไฟล์ด้วย [`VaultImage::path`]
+///
+/// # Examples
+///
+/// ```
+/// let dir = tempfile::tempdir().unwrap();
+/// image::RgbaImage::new(2, 2).save(dir.path().join("a.png")).unwrap();
+/// let found: base_view::asset::VaultImage =
+///     base_view::asset::AssetIndex::new(dir.path()).resolve_image("a.png").unwrap();
+/// assert!(found.path().ends_with("a.png"));
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct VaultImage {
     path: PathBuf,
@@ -41,6 +74,22 @@ pub struct VaultImage {
 /// ตัวหารูปของ vault หนึ่ง เก็บผลไว้ใช้ซ้ำ (สร้างครั้งเดียวต่อการโหลดตาราง/ภาพย่อ)
 ///
 /// สารบัญชื่อไฟล์ทั้ง vault สร้างครั้งเดียวเมื่อมีการหาตามชื่อไฟล์ครั้งแรก
+///
+/// # Arguments
+///
+/// ไม่มี (สร้างด้วย [`AssetIndex::new`])
+///
+/// # Returns
+///
+/// ไม่มี; หารูปด้วย [`AssetIndex::resolve_image`]
+///
+/// # Examples
+///
+/// ```
+/// use base_view::asset::{AssetError, AssetIndex};
+/// let index = AssetIndex::new(std::env::temp_dir());
+/// assert_eq!(index.resolve_image("/etc/passwd"), Err(AssetError::OutsideVault));
+/// ```
 #[derive(Debug)]
 pub struct AssetIndex {
     root: PathBuf,
@@ -195,11 +244,13 @@ fn unreadable(error: &dyn std::fmt::Display) -> AssetError {
     AssetError::Unreadable(error.to_string())
 }
 
-/// เปิดไฟล์ที่ `path` แล้วตรวจว่าไฟล์ที่เปิดอยู่จริง (ตาม symlink แล้ว) เป็นไฟล์ใต้ `root`
+/// เปิดไฟล์ที่ `path` แล้วตรวจว่าไฟล์ที่เปิดอยู่จริง (ตาม symlink แล้ว) เป็นไฟล์ธรรมดาใต้ `root`
 ///
-/// เปิดก่อนแล้วเทียบ handle กับ path จริง: ถ้าไฟล์ถูกสลับระหว่างเปิดกับตรวจ handle จะไม่ตรงกัน
-/// ผู้เรียกอ่านจาก handle ที่คืนไปเท่านั้น จึงไม่มีช่องให้สลับไฟล์หลังตรวจ
-fn open_inside(root: &Path, path: &Path) -> Result<File, AssetError> {
+/// หลังเปิดแล้วทุกการตรวจดูจากไฟล์ที่เปิดอยู่เท่านั้น: ชนิดไฟล์จาก metadata ของ handle
+/// และที่อยู่จาก path จริงที่ระบบรายงานของ handle นั้น ไม่ resolve หรือเปิด `path` ซ้ำ
+/// ไฟล์ที่ถูกสลับระหว่างตรวจ (symlink ออกนอก vault, FIFO) จึงหลุดผ่านหรือทำให้ค้างไม่ได้
+/// ผู้เรียกอ่านจาก handle ที่คืนไปเท่านั้น
+pub(crate) fn open_inside(root: &Path, path: &Path) -> Result<File, AssetError> {
     // ไม่ใช่ไฟล์ธรรมดา (FIFO, device, โฟลเดอร์) ไม่เปิดเลย: เปิด FIFO แบบปกติจะค้างรอคนเขียน
     if !fs::metadata(path).is_ok_and(|metadata| metadata.is_file()) {
         return Err(AssetError::NotFound);
@@ -207,28 +258,40 @@ fn open_inside(root: &Path, path: &Path) -> Result<File, AssetError> {
     let mut options = fs::OpenOptions::new();
     options.read(true);
     // ถ้าไฟล์ถูกสลับเป็น FIFO หลังตรวจข้างบน การเปิดแบบ non-blocking ก็ยังไม่ค้าง
-    // (ไม่มีผลกับไฟล์ธรรมดา) และ handle ที่ได้ถูกตรวจว่าเป็นไฟล์ธรรมดาอีกครั้งข้างล่าง
+    // (ไม่มีผลกับไฟล์ธรรมดา) และ handle ที่ได้ถูกตรวจว่าเป็นไฟล์ธรรมดาข้างล่าง
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags(libc::O_NONBLOCK);
     }
     let file = options.open(path).map_err(|_| AssetError::NotFound)?;
-    let root = fs::canonicalize(root).map_err(|_| AssetError::NotFound)?;
-    let real = fs::canonicalize(path).map_err(|_| AssetError::NotFound)?;
-    if !real.starts_with(&root) {
-        return Err(AssetError::OutsideVault);
-    }
-    let opened = same_file::Handle::from_file(file.try_clone().map_err(|e| unreadable(&e))?)
-        .map_err(|error| unreadable(&error))?;
-    let at_real = same_file::Handle::from_path(&real).map_err(|_| AssetError::NotFound)?;
-    if opened != at_real {
-        return Err(AssetError::OutsideVault);
-    }
     if !file.metadata().map_err(|e| unreadable(&e))?.is_file() {
         return Err(AssetError::NotFound);
     }
+    let root = vault_root(root)?;
+    let real = filepath::FilePath::path(&file).map_err(|error| unreadable(&error))?;
+    if !real.starts_with(&root) {
+        return Err(AssetError::OutsideVault);
+    }
     Ok(file)
+}
+
+/// path จริงของ vault ในรูปเดียวกับที่ระบบรายงาน path ของไฟล์ที่เปิดอยู่
+///
+/// บน Windows `canonicalize` คืน path แบบ `\\?\` แต่ path ของ handle ไม่มีส่วนนั้น จึงตัดออกให้ตรงกัน
+fn vault_root(root: &Path) -> Result<PathBuf, AssetError> {
+    let root = fs::canonicalize(root).map_err(|_| AssetError::NotFound)?;
+    #[cfg(windows)]
+    {
+        let text = root.to_string_lossy();
+        if let Some(network) = text.strip_prefix(r"\\?\UNC\") {
+            return Ok(PathBuf::from(format!(r"\\{network}")));
+        }
+        if let Some(local) = text.strip_prefix(r"\\?\") {
+            return Ok(PathBuf::from(local));
+        }
+    }
+    Ok(root)
 }
 
 /// ชื่อไฟล์ → path ที่ตื้นสุด (เดินทีละชั้น เรียงชื่อในชั้นเพื่อผลคงที่)
@@ -313,7 +376,7 @@ pub fn check_pixels(width: u64, height: u64) -> Result<(), AssetError> {
 ///
 /// SVG ที่อ้างไฟล์อื่นแสดงไม่ครบ (ตัววาดไม่อ่านไฟล์อื่น) จึงบอกผู้ใช้แทนรูปที่ขาดไปเงียบ ๆ
 /// ดูเฉพาะแท็กที่ตัววาดโหลดรูปจาก href คือ `<image>` และ `<feImage>`; ลิงก์ `<a href>` และ `<use>`
-/// ไม่โหลดไฟล์จึงไม่นับ ในแท็กเหล่านั้นยอมแค่ `#id` และ `data:`
+/// ไม่โหลดไฟล์จึงไม่นับ ในแท็กเหล่านั้นยอมแค่ `#id`, `data:` และ href ว่าง (ไม่โหลดอะไร)
 fn check_svg(text: &str) -> Result<(), AssetError> {
     let options = roxmltree::ParsingOptions {
         // SVG จริงมี DOCTYPE/entity ได้; ตัวอ่านกัน entity ซ้อนกันไม่รู้จบ (billion laughs) เอง
@@ -330,7 +393,7 @@ fn check_svg(text: &str) -> Result<(), AssetError> {
             && node.attributes().any(|attribute| {
                 let value = attribute.value().trim();
                 attribute.name() == "href"
-                    && !(value.starts_with('#') || value.starts_with("data:"))
+                    && !(value.is_empty() || value.starts_with('#') || value.starts_with("data:"))
             })
     });
     if external {

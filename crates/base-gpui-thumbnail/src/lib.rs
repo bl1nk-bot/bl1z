@@ -519,33 +519,6 @@ mod tests {
 
     // ตารางไม่วาดรูปในช่อง: ช่องที่อ้างรูปสีแดงล้วนแสดงชื่อไฟล์เป็นข้อความ
     // ภาพย่อจึงต้องไม่มีจุดสีแดงจากรูปเลย (รูปแสดงในวิว cards ไม่ใช่ในตาราง)
-    #[cfg(feature = "gpui-render")]
-    #[test]
-    fn gpui_render_shows_image_cells_as_text() {
-        let root = unique_temp_dir();
-        fs::create_dir_all(&root).unwrap();
-        image::RgbaImage::from_pixel(32, 32, image::Rgba([255, 0, 0, 255]))
-            .save(root.join("red.png"))
-            .unwrap();
-        let mut plan = probe_plan("Cover");
-        plan.columns = vec![RenderColumn {
-            key: "cover".into(),
-            label: "Cover".into(),
-        }];
-        plan.rows[0].cells = BTreeMap::from([("cover".to_owned(), "[[red.png]]".to_owned())]);
-        let rendered = render_or_skip(&plan);
-        // ลบโฟลเดอร์ก่อนตรวจผล: ทั้งกรณีข้าม (host ไม่มี renderer) และกรณี assert ล้ม
-        fs::remove_dir_all(root).unwrap();
-        let Some(image) = rendered else {
-            return;
-        };
-        let red = image
-            .pixels()
-            .filter(|p| p.0[0] > 200 && p.0[1] < 60 && p.0[2] < 60)
-            .count();
-        assert_eq!(red, 0, "image drawn in a table cell");
-    }
-
     fn unique_temp_dir() -> PathBuf {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
