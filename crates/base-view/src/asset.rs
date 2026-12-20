@@ -19,15 +19,23 @@ use std::time::SystemTime;
 /// เพดานจำนวน pixel ของรูปที่ยอมให้ถอดรหัส (4096x4096 ≈ 64 MB เมื่อเป็น RGBA)
 pub const MAX_IMAGE_PIXELS: u64 = 4096 * 4096;
 
+/// ความยาวสูงสุดของไฟล์ SVG ที่ยอมอ่าน (8 MiB) SVG เป็นข้อความที่ต้องอ่านทั้งไฟล์มาตรวจ
+/// จึงมีเพดานของตัวเอง ไฟล์ที่ยาวกว่านี้แสดงเหตุผลว่า "SVG ยาวเกินไป"
+pub const MAX_SVG_BYTES: u64 = 8 * 1024 * 1024;
+
 /// เหตุที่ใช้รูปไม่ได้ ให้ผู้เรียกแสดงแทนรูป
 ///
 /// # Arguments
 ///
-/// ไม่มี (ได้จาก [`AssetIndex::resolve_image`] และ [`check_pixels`])
+/// * `NotFound` - ไม่มีไฟล์นี้ใน vault หรือไม่ใช่ไฟล์ธรรมดา
+/// * `OutsideVault` - path หรือ symlink ชี้ออกนอก vault
+/// * `TooLarge` - ขนาดรูป `width` x `height` เกิน [`MAX_IMAGE_PIXELS`]
+/// * `Unreadable` - อ่านหรือเข้าใจเนื้อไฟล์ไม่ได้ พร้อมเหตุผล
+/// * `ExternalReference` - SVG อ้างไฟล์หรือ URL ภายนอก
 ///
 /// # Returns
 ///
-/// ไม่มี; ข้อความของแต่ละแบบ (`to_string`) เป็นภาษาไทยพร้อมแสดงให้ผู้ใช้
+/// ข้อความภาษาไทยของแต่ละแบบ (`to_string`) พร้อมแสดงให้ผู้ใช้แทนรูป
 ///
 /// # Examples
 ///
@@ -56,11 +64,11 @@ pub enum AssetError {
 ///
 /// # Arguments
 ///
-/// ไม่มี (สร้างได้จาก [`AssetIndex::resolve_image`] เท่านั้น)
+/// * `path` - path ของไฟล์ใน vault (อ่านด้วย [`VaultImage::path`]) สร้างได้จาก [`AssetIndex::resolve_image`] เท่านั้น
 ///
 /// # Returns
 ///
-/// ไม่มี; อ่าน path ของไฟล์ด้วย [`VaultImage::path`]
+/// รูปที่ผู้เรียกเปิดใช้ได้โดยไม่ต้องตรวจซ้ำ
 ///
 /// # Examples
 ///
@@ -82,11 +90,12 @@ pub struct VaultImage {
 ///
 /// # Arguments
 ///
-/// ไม่มี (ได้จาก [`VaultImage::decode_preview`])
+/// * `Raster` - รูป raster ที่ถอดและย่อพอดีกรอบแล้ว ได้จาก [`VaultImage::decode_preview`]
+/// * `Svg` - ข้อความ SVG ที่ตรวจแล้ว
 ///
 /// # Returns
 ///
-/// ไม่มี; `Raster` พร้อมวาด ส่วน `Svg` ต้องวาดเป็น pixel ฝั่ง GUI
+/// `Raster` พร้อมวาด ส่วน `Svg` ผู้เรียกต้องวาดเป็น pixel ในกรอบที่แสดงเอง (ฝั่ง GUI)
 ///
 /// # Examples
 ///
@@ -123,11 +132,11 @@ struct FileVersion {
 ///
 /// # Arguments
 ///
-/// ไม่มี (สร้างด้วย [`AssetIndex::new`])
+/// * `root` - โฟลเดอร์ vault ที่ส่งให้ [`AssetIndex::new`]
 ///
 /// # Returns
 ///
-/// ไม่มี; หารูปด้วย [`AssetIndex::resolve_image`]
+/// ตัวหารูปที่ใช้ซ้ำได้ตลอดการโหลดหนึ่งครั้ง หารูปด้วย [`AssetIndex::resolve_image`]
 ///
 /// # Examples
 ///
@@ -141,8 +150,10 @@ pub struct AssetIndex {
     root: PathBuf,
     names: OnceLock<HashMap<OsString, PathBuf>>,
     resolved: Mutex<HashMap<String, Result<VaultImage, AssetError>>>,
-    /// รูปของโน้ตที่การ์ดลิงก์ไป ตาม (ลิงก์, ชื่อ property cover) อ่านโน้ตครั้งเดียวต่อการโหลด
+    /// รูปของโน้ตที่การ์ดลิงก์ไป ตาม (path ของโน้ต, ชื่อ property cover) อ่านโน้ตครั้งเดียวต่อการโหลด
     linked: Mutex<HashMap<(PathBuf, String), Option<crate::card::CardImage>>>,
+    /// ผลตรวจเนื้อไฟล์ตาม path จริง: ไฟล์เดียวที่ถูกอ้างหลายชื่อ (symlink) ถูกอ่านครั้งเดียว
+    checked: Mutex<HashMap<PathBuf, Result<FileVersion, AssetError>>>,
 }
 
 impl AssetIndex {
@@ -168,6 +179,7 @@ impl AssetIndex {
             names: OnceLock::new(),
             resolved: Mutex::new(HashMap::new()),
             linked: Mutex::new(HashMap::new()),
+            checked: Mutex::new(HashMap::new()),
         }
     }
 
@@ -194,9 +206,7 @@ impl AssetIndex {
             return found.clone();
         }
         let result = self.locate(href).and_then(|path| {
-            let file = open_inside(&self.root, &path)?;
-            let version = file_version(&file)?;
-            check_image(&mut BufReader::new(file))?;
+            let version = self.check_file(&path)?;
             Ok(VaultImage {
                 root: self.root.clone(),
                 path,
@@ -261,6 +271,26 @@ impl AssetIndex {
         }
     }
 
+    /// เปิดและตรวจเนื้อไฟล์ `path` ครั้งเดียวต่อไฟล์จริง (path หลังตาม symlink) แล้วจำผลไว้
+    /// คืนรุ่นของไฟล์ที่ตรวจ (ใช้เป็นส่วนหนึ่งของ key รูปย่อ)
+    fn check_file(&self, path: &Path) -> Result<FileVersion, AssetError> {
+        let real = fs::canonicalize(path).map_err(|_| AssetError::NotFound)?;
+        let mut checked = self
+            .checked
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if let Some(found) = checked.get(&real) {
+            return found.clone();
+        }
+        let result = open_inside(&self.root, path).and_then(|file| {
+            let version = file_version(&file)?;
+            check_image(&mut BufReader::new(file))?;
+            Ok(version)
+        });
+        checked.insert(real, result.clone());
+        result
+    }
+
     fn cache(&self) -> std::sync::MutexGuard<'_, HashMap<String, Result<VaultImage, AssetError>>> {
         // cache เสียหายได้แค่เมื่อ thread อื่น panic ระหว่างเขียน; ใช้ค่าที่มีต่อได้
         self.resolved
@@ -276,18 +306,28 @@ impl AssetIndex {
         key: &str,
         find: impl FnOnce() -> Option<crate::card::CardImage>,
     ) -> Option<crate::card::CardImage> {
-        let cache_key = (note.to_path_buf(), key.to_owned());
         let lock = || {
             self.linked
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
         };
-        if let Some(found) = lock().get(&cache_key) {
+        // จำผลทั้งตาม path ที่หาเจอและตาม path จริง: โน้ตเดียวที่ถูกลิงก์หลายชื่อ (symlink)
+        // ใช้ผลเดียวกัน และโน้ตที่ถูกลบหลังอ่านแล้วยังได้ผลเดิมตาม path ที่หาเจอ
+        let by_path = (note.to_path_buf(), key.to_owned());
+        if let Some(found) = lock().get(&by_path) {
             return found.clone();
         }
+        let by_real = fs::canonicalize(note)
+            .ok()
+            .map(|real| (real, key.to_owned()));
+        let known = by_real.as_ref().and_then(|real| lock().get(real).cloned());
         // หาโดยไม่ถือ lock: การหาอ่านไฟล์และเรียก resolve_image ที่ใช้ lock อีกตัว
-        let found = find();
-        lock().insert(cache_key, found.clone());
+        let found = known.unwrap_or_else(find);
+        let mut linked = lock();
+        linked.insert(by_path, found.clone());
+        if let Some(real) = by_real {
+            linked.insert(real, found.clone());
+        }
         found
     }
 
@@ -410,28 +450,61 @@ fn unreadable(error: &dyn std::fmt::Display) -> AssetError {
 
 /// เปิดไฟล์ที่ `path` แล้วตรวจว่าไฟล์ที่เปิดอยู่จริง (ตาม symlink แล้ว) เป็นไฟล์ธรรมดาใต้ `root`
 ///
-/// หลังเปิดแล้วทุกการตรวจดูจากไฟล์ที่เปิดอยู่เท่านั้น: ชนิดไฟล์จาก metadata ของ handle
-/// และที่อยู่จาก path จริงที่ระบบรายงานของ handle นั้น ไม่ resolve หรือเปิด `path` ซ้ำ
-/// ไฟล์ที่ถูกสลับระหว่างตรวจ (symlink ออกนอก vault, FIFO) จึงหลุดผ่านหรือทำให้ค้างไม่ได้
+/// ไฟล์ที่ไม่ใช่ไฟล์ธรรมดา (FIFO, device, โฟลเดอร์) ไม่ถูกเปิดเลย และการเปิดเป็นแบบ non-blocking
+/// ไฟล์ที่ถูกสลับเป็น FIFO หลังตรวจจึงไม่ทำให้ค้าง ชนิดไฟล์สุดท้ายดูจาก handle ที่เปิดแล้ว
 /// ผู้เรียกอ่านจาก handle ที่คืนไปเท่านั้น
 pub(crate) fn open_inside(root: &Path, path: &Path) -> Result<File, AssetError> {
-    // ไม่ใช่ไฟล์ธรรมดา (FIFO, device, โฟลเดอร์) ไม่เปิดเลย: เปิด FIFO แบบปกติจะค้างรอคนเขียน
     if !fs::metadata(path).is_ok_and(|metadata| metadata.is_file()) {
         return Err(AssetError::NotFound);
     }
-    let mut options = fs::OpenOptions::new();
-    options.read(true);
-    // ถ้าไฟล์ถูกสลับเป็น FIFO หลังตรวจข้างบน การเปิดแบบ non-blocking ก็ยังไม่ค้าง
-    // (ไม่มีผลกับไฟล์ธรรมดา) และ handle ที่ได้ถูกตรวจว่าเป็นไฟล์ธรรมดาข้างล่าง
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NONBLOCK);
-    }
-    let file = options.open(path).map_err(|_| AssetError::NotFound)?;
+    let file = open_confined(root, path)?;
     if !file.metadata().map_err(|e| unreadable(&e))?.is_file() {
         return Err(AssetError::NotFound);
     }
+    Ok(file)
+}
+
+/// เปิด `path` ให้ได้ handle ของไฟล์ใต้ `root` เท่านั้น (unix ทุกระบบ)
+///
+/// หา path จริงก่อน แล้วเปิดทีละชั้นจากโฟลเดอร์ vault ด้วย `O_NOFOLLOW` (`openat`):
+/// ทุกชั้นที่เปิดเป็นโฟลเดอร์หรือไฟล์จริงใต้ vault ถ้าระหว่างนั้นมีชั้นไหนถูกสลับเป็น symlink
+/// การเปิดล้มทันที handle ที่ได้จึงอยู่ใต้ vault เสมอ ไม่ต้องถามระบบทีหลังว่าไฟล์อยู่ที่ไหน
+#[cfg(unix)]
+fn open_confined(root: &Path, path: &Path) -> Result<File, AssetError> {
+    use rustix::fs::{openat, Mode, OFlags};
+    let root = fs::canonicalize(root).map_err(|_| AssetError::NotFound)?;
+    let real = fs::canonicalize(path).map_err(|_| AssetError::NotFound)?;
+    let inside = real
+        .strip_prefix(&root)
+        .map_err(|_| AssetError::OutsideVault)?;
+    let base = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW;
+    let mut opened = rustix::fs::open(
+        &root,
+        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY,
+        Mode::empty(),
+    )
+    .map_err(|_| AssetError::NotFound)?;
+    let mut names = inside.components().peekable();
+    while let Some(name) = names.next() {
+        let kind = if names.peek().is_some() {
+            OFlags::DIRECTORY
+        } else {
+            OFlags::NONBLOCK
+        };
+        opened = openat(&opened, name.as_os_str(), base | kind, Mode::empty())
+            .map_err(|_| AssetError::NotFound)?;
+    }
+    if inside.as_os_str().is_empty() {
+        // `path` คือโฟลเดอร์ vault เอง ไม่ใช่ไฟล์
+        return Err(AssetError::NotFound);
+    }
+    Ok(File::from(opened))
+}
+
+/// เปิด `path` แล้วเทียบ path จริงที่ระบบรายงานของ handle กับ `root` (Windows)
+#[cfg(windows)]
+fn open_confined(root: &Path, path: &Path) -> Result<File, AssetError> {
+    let file = File::open(path).map_err(|_| AssetError::NotFound)?;
     let root = vault_root(root)?;
     let real = filepath::FilePath::path(&file).map_err(|error| unreadable(&error))?;
     if !real.starts_with(&root) {
@@ -456,22 +529,41 @@ fn file_version(file: &File) -> Result<FileVersion, AssetError> {
     })
 }
 
-/// path จริงของ vault ในรูปเดียวกับที่ระบบรายงาน path ของไฟล์ที่เปิดอยู่
+/// ระบบที่ไม่ใช่ unix หรือ Windows: ไม่มีวิธีตรวจว่าไฟล์ที่เปิดอยู่ใต้ vault จึงไม่เปิดรูปเลย
+#[cfg(not(any(unix, windows)))]
+fn open_confined(_root: &Path, _path: &Path) -> Result<File, AssetError> {
+    Err(AssetError::Unreadable(
+        "ระบบนี้ตรวจไม่ได้ว่าไฟล์อยู่ใน vault".into(),
+    ))
+}
+
+/// path จริงของ vault ในรูปเดียวกับที่ระบบรายงาน path ของไฟล์ที่เปิดอยู่ (Windows)
 ///
-/// บน Windows `canonicalize` คืน path แบบ `\\?\` แต่ path ของ handle ไม่มีส่วนนั้น จึงตัดออกให้ตรงกัน
+/// `canonicalize` คืน path แบบ `\\?\` แต่ path ของ handle ไม่มีส่วนนั้น จึงตัดออกให้ตรงกัน
+/// ตัดที่ส่วนหัวของ path โดยไม่แปลงชื่อเป็นข้อความ ชื่อที่ไม่ใช่ Unicode สมบูรณ์จึงคงเดิม
+#[cfg(windows)]
 fn vault_root(root: &Path) -> Result<PathBuf, AssetError> {
+    use std::path::{Component, Prefix};
     let root = fs::canonicalize(root).map_err(|_| AssetError::NotFound)?;
-    #[cfg(windows)]
-    {
-        let text = root.to_string_lossy();
-        if let Some(network) = text.strip_prefix(r"\\?\UNC\") {
-            return Ok(PathBuf::from(format!(r"\\{network}")));
-        }
-        if let Some(local) = text.strip_prefix(r"\\?\") {
-            return Ok(PathBuf::from(local));
-        }
+    let mut parts = root.components();
+    let mut plain = match parts.next() {
+        Some(Component::Prefix(prefix)) => match prefix.kind() {
+            Prefix::VerbatimDisk(letter) => PathBuf::from(format!("{}:", char::from(letter))),
+            Prefix::VerbatimUNC(server, share) => {
+                let mut text = OsString::from(r"\\");
+                text.push(server);
+                text.push(r"\");
+                text.push(share);
+                PathBuf::from(text)
+            }
+            _ => return Ok(root),
+        },
+        _ => return Ok(root),
+    };
+    for part in parts {
+        plain.push(part.as_os_str());
     }
-    Ok(root)
+    Ok(plain)
 }
 
 /// ชื่อไฟล์ → path ที่ตื้นสุด (เดินทีละชั้น เรียงชื่อในชั้นเพื่อผลคงที่)
@@ -520,7 +612,7 @@ enum ImageContent {
 }
 
 /// ดูชนิดรูปจากเนื้อไฟล์แล้วตรวจตามชนิด: raster อ่านขนาดจากหัวไฟล์ไม่ให้เกิน [`MAX_IMAGE_PIXELS`]
-/// SVG ต้องไม่อ้างไฟล์ภายนอก และข้อความยาวไม่เกินขนาดรูป RGBA ที่ใหญ่สุดที่ยอม (กันอ่านไฟล์มหึมาเข้าหน่วยความจำ)
+/// SVG ต้องไม่อ้างไฟล์ภายนอก และยาวไม่เกิน [`MAX_SVG_BYTES`] (กันอ่านไฟล์มหึมาเข้าหน่วยความจำ)
 fn check_image(reader: &mut BufReader<File>) -> Result<ImageContent, AssetError> {
     let head = reader.fill_buf().map_err(|error| unreadable(&error))?;
     if let Ok(format) = image::guess_format(head) {
@@ -533,7 +625,7 @@ fn check_image(reader: &mut BufReader<File>) -> Result<ImageContent, AssetError>
         check_pixels(size.width as u64, size.height as u64)?;
         return Ok(ImageContent::Raster(format));
     }
-    let limit = MAX_IMAGE_PIXELS * 4;
+    let limit = MAX_SVG_BYTES;
     let mut text = Vec::new();
     reader
         .take(limit + 1)

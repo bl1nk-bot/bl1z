@@ -62,6 +62,8 @@ pub struct EditorView {
     table_open: bool,
     /// วิวที่เตรียมแล้ว (table, cards, list, kanban, map) ของไฟล์ใน workspace.table
     view: Option<Rc<ViewModel>>,
+    /// ความกว้างพื้นที่การ์ดที่วัดได้ล่าสุด ส่งต่อให้การโหลดวิวครั้งถัดไป
+    cards_width: f32,
     /// ชื่อวิวทั้งหมดใน `.base` สำหรับตัวสลับวิว (ว่าง = ไม่ใช่ `.base`)
     view_names: Vec<String>,
     view_index: usize,
@@ -133,6 +135,7 @@ impl EditorView {
             search_results: Vec::new(),
             table_open: false,
             view: None,
+            cards_width: crate::views::DEFAULT_CARDS_WIDTH,
             view_names: Vec::new(),
             view_index: 0,
             table_note: None,
@@ -292,7 +295,9 @@ impl EditorView {
     /// ระหว่างนั้นแสดงว่ากำลังโหลด หน้าจอไม่ค้างแม้ vault ใหญ่; ผลของรอบที่ถูกแทนด้วยรอบใหม่ถูกทิ้ง
     /// เหตุที่โหลดไม่ได้อยู่ใน `table_note` — ไม่แสดงตารางว่างเงียบ ๆ
     fn load_view(&mut self, cx: &mut Context<Self>) {
-        self.view = None;
+        if let Some(view) = self.view.take() {
+            self.cards_width = view.cards_width.get();
+        }
         self.table_note = Some(self.i18n.t("view.loading").to_owned());
         let load = self.table_loads.start();
         let request = ViewRequest {
@@ -300,6 +305,7 @@ impl EditorView {
             relative: self.settings.workspace.table.clone(),
             view_index: self.view_index,
             i18n: self.i18n.clone(),
+            cards_width: self.cards_width,
         };
         let task = cx
             .background_executor()
@@ -1335,6 +1341,8 @@ struct ViewRequest {
     view_index: usize,
     /// ระบบแปลสำหรับข้อความที่ผู้ใช้เห็นในวิว
     i18n: I18n,
+    /// ความกว้างพื้นที่การ์ดที่วัดได้จากวิวก่อน (frame แรกของวิวใหม่ใช้ค่านี้)
+    cards_width: f32,
 }
 
 /// ผลโหลดวิวหนึ่งรอบ สร้างบน thread เบื้องหลังแล้วส่งกลับมาวางที่หน้าจอ
@@ -1404,7 +1412,7 @@ fn prepare_view(
     if !is_base {
         let table = base_view::dataset::load_single(&path)
             .map_err(|error| fail("table.read_failed", &error))?;
-        return Ok((view_model(i18n, ViewKind::Table, table, root), None));
+        return Ok((view_model(request, ViewKind::Table, table, root), None));
     }
 
     let source = std::fs::read_to_string(&path).map_err(|error| {
@@ -1467,7 +1475,7 @@ fn prepare_view(
     base_view::apply_limit(&mut table, view.limit);
 
     let labels = base.columns(view);
-    let mut model = view_model(i18n, kind, table, root);
+    let mut model = view_model(request, kind, table, root);
     model.labels = labels;
     match kind {
         ViewKind::Table => {
@@ -1517,12 +1525,15 @@ fn prepare_view(
                     .iter()
                     .map(|row| card_cover(assets, &row.cells, cover.as_deref()))
                     .collect();
+                model.cards_with_cover = model.card_covers.iter().any(Option::is_some);
             }
         }
         ViewKind::List => {}
         ViewKind::Kanban => {
-            model.groups = layout::kanban_columns(&model.table, view)
-                .map_err(|error| fail("table.kanban_failed", &error))?
+            let columns = layout::kanban_columns(&model.table, view)
+                .map_err(|error| fail("table.kanban_failed", &error))?;
+            (model.groups, model.kanban_hidden) =
+                layout::first_columns(columns, crate::views::MAX_KANBAN_COLUMNS);
         }
         ViewKind::Map => {
             if let Some(root) = model.assets.as_ref().map(AssetIndex::root) {
@@ -1535,7 +1546,13 @@ fn prepare_view(
 }
 
 /// วิวพื้นฐานของตาราง (ยังไม่มีกลุ่ม/สรุป)
-fn view_model(i18n: &I18n, kind: ViewKind, table: base_view::Table, root: PathBuf) -> ViewModel {
+fn view_model(
+    request: &ViewRequest,
+    kind: ViewKind,
+    table: base_view::Table,
+    root: PathBuf,
+) -> ViewModel {
+    let i18n = &request.i18n;
     let lines = crate::table::table_lines(table.rows.len(), None, false);
     let assets = AssetIndex::new(root);
     // หารูปตอนโหลด ไม่ใช่ตอนวาด: frame แรกของ vault ใหญ่จะไม่ค้าง
@@ -1550,8 +1567,10 @@ fn view_model(i18n: &I18n, kind: ViewKind, table: base_view::Table, root: PathBu
         lines,
         card_covers: Vec::new(),
         linked_label: i18n.t("view.linked_from").to_owned(),
-        cards_width: std::cell::Cell::new(crate::views::DEFAULT_CARDS_WIDTH),
+        cards_with_cover: false,
+        cards_width: std::cell::Cell::new(request.cards_width),
         graph: Default::default(),
+        kanban_hidden: 0,
         hidden_label: i18n.t("view.hidden").to_owned(),
     }
 }
@@ -1623,6 +1642,7 @@ mod tests {
             relative: Some("table.csv".into()),
             view_index: 0,
             i18n: I18n::with_builtin("en"),
+            cards_width: crate::views::DEFAULT_CARDS_WIDTH,
         };
         let loaded = std::thread::spawn(move || load_view_data(request))
             .join()
@@ -1662,6 +1682,7 @@ mod tests {
             relative: Some("reading.base".into()),
             view_index: 0,
             i18n: I18n::with_builtin("en"),
+            cards_width: crate::views::DEFAULT_CARDS_WIDTH,
         };
         let (model, note) = load_view_data(request).view.unwrap();
         assert_eq!(note, None);
@@ -1690,6 +1711,56 @@ mod tests {
             }
         }
         assert_eq!(model.linked_label, "From");
+        // รู้ตั้งแต่ตอนโหลดว่าวิวนี้มีรูปหน้าการ์ด การวาดแต่ละ frame จึงไม่ต้องไล่ทุกแถว
+        assert!(model.cards_with_cover);
+    }
+
+    // ความกว้างพื้นที่การ์ดที่วัดได้จากการโหลดครั้งก่อนติดไปกับการโหลดครั้งใหม่
+    // frame แรกของวิวที่โหลดใหม่จึงใช้ความกว้างจริง ไม่กระโดดจากค่าเดา
+    #[test]
+    fn measured_cards_width_carries_over_to_the_next_load() {
+        let vault = tempfile::tempdir().unwrap();
+        std::fs::write(vault.path().join("table.csv"), "name\nA\n").unwrap();
+        let request = ViewRequest {
+            root: Some(vault.path().to_path_buf()),
+            relative: Some("table.csv".into()),
+            view_index: 0,
+            i18n: I18n::with_builtin("en"),
+            cards_width: 500.0,
+        };
+        let (model, _) = load_view_data(request).view.unwrap();
+        assert_eq!(model.cards_width.get(), 500.0);
+    }
+
+    // kanban ที่ค่า groupBy ต่างกันทุกโน้ต (60 คอลัมน์): แอปสร้างไม่เกิน MAX_KANBAN_COLUMNS คอลัมน์
+    // และนับโน้ตในคอลัมน์ที่ไม่ได้แสดงเป็นจำนวนที่ซ่อน
+    #[test]
+    fn kanban_shows_at_most_the_column_limit() {
+        let vault = tempfile::tempdir().unwrap();
+        let root = vault.path();
+        std::fs::create_dir_all(root.join("tasks")).unwrap();
+        for index in 0..60 {
+            std::fs::write(
+                root.join(format!("tasks/t{index:02}.md")),
+                format!("---\nstatus: s{index:02}\n---\n"),
+            )
+            .unwrap();
+        }
+        std::fs::write(
+            root.join("tasks.base"),
+            "filters: 'file.inFolder(\"tasks\")'\nviews:\n  - type: kanban\n    name: Board\n    groupBy:\n      property: status\n",
+        )
+        .unwrap();
+        let request = ViewRequest {
+            root: Some(root.to_path_buf()),
+            relative: Some("tasks.base".into()),
+            view_index: 0,
+            i18n: I18n::with_builtin("en"),
+            cards_width: crate::views::DEFAULT_CARDS_WIDTH,
+        };
+        let (model, _) = load_view_data(request).view.unwrap();
+        assert_eq!(model.groups.len(), crate::views::MAX_KANBAN_COLUMNS);
+        assert_eq!(model.kanban_hidden, 60 - crate::views::MAX_KANBAN_COLUMNS);
     }
 
     // เปิดตารางสองครั้งติดกัน: ผลของรอบแรกที่เสร็จทีหลังต้องถูกทิ้ง ไม่ทับผลของรอบล่าสุด

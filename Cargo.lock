@@ -799,6 +799,7 @@ dependencies = [
  "jiff 1.1.1",
  "libc",
  "roxmltree",
+ "rustix",
  "serde",
  "serde_yaml",
  "tempfile",

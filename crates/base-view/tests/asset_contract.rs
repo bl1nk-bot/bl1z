@@ -2,7 +2,7 @@
 //! (path สัมพัทธ์ก่อน แล้วค่อยหาตามชื่อไฟล์ โดยตื้นสุดชนะ) ไม่หลุดออกนอก vault
 //! ทั้งทาง `..` และทาง symlink และไม่ส่งรูปที่ใหญ่เกินไปให้ถอดรหัส
 
-use base_view::asset::{AssetError, AssetIndex, Preview, MAX_IMAGE_PIXELS};
+use base_view::asset::{AssetError, AssetIndex, Preview, MAX_IMAGE_PIXELS, MAX_SVG_BYTES};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -613,4 +613,53 @@ fn unsupported_raster_format_is_rejected_when_resolving() {
         resolve(&root, "scan.tif"),
         Err(AssetError::Unreadable("ไม่ใช่รูปที่รองรับ".into()))
     );
+}
+
+// ไฟล์เดียวกันที่ถูกอ้างหลายชื่อ (symlink ใน vault ชี้ไฟล์เดียว) ถูกตรวจเนื้อไฟล์ครั้งเดียวต่อการโหลด:
+// หลังตรวจทางชื่อแรกแล้วเปลี่ยนเนื้อไฟล์เป็นของเสีย ชื่อที่สองยังได้ผลเดิม เพราะไม่อ่านไฟล์ซ้ำ
+// (กัน vault ที่ทำ symlink หลายร้อยชื่อให้อ่าน SVG ก้อนใหญ่ไฟล์เดียวซ้ำทุกชื่อ)
+#[cfg(unix)]
+#[test]
+fn one_file_under_many_names_is_checked_once() {
+    let vault = Fixture::new();
+    let root = vault.root();
+    vault.write(
+        "real.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"/>"#,
+    );
+    std::os::unix::fs::symlink(root.join("real.svg"), root.join("alias.svg")).unwrap();
+    let index = AssetIndex::new(&root);
+    assert!(index.resolve_image("real.svg").is_ok());
+    vault.write("real.svg", b"broken");
+    assert!(index.resolve_image("alias.svg").is_ok());
+}
+
+// SVG ที่ยาวเกิน MAX_SVG_BYTES ถูกปฏิเสธว่า "SVG ยาวเกินไป" โดยไม่อ่านทั้งไฟล์
+// (เพดานเดิมคือขนาดรูป RGBA ใหญ่สุด 64 MB ซึ่งใหญ่เกินไปสำหรับข้อความ SVG)
+#[test]
+fn svg_longer_than_the_limit_is_rejected() {
+    let vault = Fixture::new();
+    let root = vault.root();
+    let mut svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><!--"#.to_vec();
+    svg.resize(MAX_SVG_BYTES as usize, b' ');
+    svg.extend_from_slice(b"--></svg>");
+    vault.write("huge.svg", &svg);
+    assert_eq!(
+        resolve(&root, "huge.svg"),
+        Err(AssetError::Unreadable("SVG ยาวเกินไป".into()))
+    );
+}
+
+// vault ที่ชื่อโฟลเดอร์มี UTF-16 surrogate ที่ไม่มีคู่ (Windows ตั้งชื่อแบบนี้ได้):
+// รูปในนั้นต้องหาเจอ การตัด `\\?\` ของ path vault ต้องไม่แปลงชื่อผ่านข้อความแบบเสียข้อมูล
+#[cfg(windows)]
+#[test]
+fn vault_path_with_unpaired_surrogate_still_resolves() {
+    use std::os::windows::ffi::OsStringExt;
+    let base = tempfile::tempdir().unwrap();
+    let name = std::ffi::OsString::from_wide(&[0xD800, u16::from(b'v')]);
+    let root = base.path().join(name);
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("cover.png"), png(2, 2)).unwrap();
+    assert_eq!(resolve(&root, "cover.png"), Ok(root.join("cover.png")));
 }

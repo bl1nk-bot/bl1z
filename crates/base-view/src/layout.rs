@@ -171,6 +171,34 @@ pub fn kanban_columns(table: &Table, view: &View) -> Result<Vec<RowGroup>, Layou
     Ok(group_rows(table, group_by, view.group_order.as_deref()))
 }
 
+/// คอลัมน์ kanban `max` คอลัมน์แรกตามลำดับเดิม พร้อมจำนวนแถวในคอลัมน์ที่ไม่ได้เก็บ
+///
+/// ผู้วาดแต่ละที่ (ภาพย่อ, แอป) วางคอลัมน์ได้จำกัด จึงตัดที่นี่ที่เดียว และบอกจำนวนที่ซ่อนเสมอ
+///
+/// # Arguments
+///
+/// * `groups` - คอลัมน์จาก [`kanban_columns`]
+/// * `max` - จำนวนคอลัมน์สูงสุดที่วาด
+///
+/// # Returns
+///
+/// (คอลัมน์ที่เก็บ, จำนวนแถวในคอลัมน์ที่ตัดออก)
+///
+/// # Examples
+///
+/// ```
+/// use base_view::{dataset::Row, RowGroup};
+/// let row = Row { path: "a.md".into(), cells: Default::default() };
+/// let group = |key: &str| RowGroup { key: key.into(), rows: vec![row.clone()] };
+/// let (kept, hidden) = base_view::layout::first_columns(vec![group("a"), group("b")], 1);
+/// assert_eq!((kept.len(), hidden), (1, 1));
+/// ```
+pub fn first_columns(mut groups: Vec<RowGroup>, max: usize) -> (Vec<RowGroup>, usize) {
+    let hidden = groups.iter().skip(max).map(|group| group.rows.len()).sum();
+    groups.truncate(max);
+    (groups, hidden)
+}
+
 /// โน้ตหนึ่งจุดบนวิว map ตำแหน่ง `x`, `y` อยู่ในช่วง 0..=1
 #[derive(Debug, Clone, PartialEq)]
 pub struct MapNode {
