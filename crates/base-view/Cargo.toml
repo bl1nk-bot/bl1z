@@ -21,4 +21,6 @@ serde_yaml = "0.9"
 thiserror = "2"
 
 [dev-dependencies]
+# เข้ารหัส SVG ซ้อนใน data: ของเทสต์
+base64 = "0.22"
 tempfile = "3"

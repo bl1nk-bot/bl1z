@@ -401,10 +401,27 @@ fn check_pixels(width: u64, height: u64) -> Result<(), AssetError> {
 }
 
 /// SVG ที่อ้างไฟล์อื่นแสดงไม่ครบ (ตัววาดไม่อ่านไฟล์อื่น) จึงบอกผู้ใช้แทนรูปที่ขาดไปเงียบ ๆ
-/// ยอมแค่ `#id` และ `data:` ค่าอื่นทั้งหมด (path, URL, ค่าที่เขียนด้วย entity) นับเป็นการอ้างภายนอก
+///
+/// ดูเฉพาะแท็กที่ตัววาดโหลดรูปจาก href คือ `<image>` และ `<feImage>`; ลิงก์ `<a href>` และ `<use>`
+/// ไม่โหลดไฟล์จึงไม่นับ ในแท็กเหล่านั้นยอมแค่ `#id` และ `data:` ค่าอื่นทั้งหมด
+/// (path, URL, ค่าที่เขียนด้วย entity) นับเป็นการอ้างภายนอก
 fn svg_has_external_reference(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
-    let mut rest = lower.as_str();
+    lower.split('<').skip(1).any(|tag| {
+        let tag = tag.split('>').next().unwrap_or_default();
+        let name = tag
+            .split(|c: char| c.is_whitespace() || c == '/')
+            .next()
+            .unwrap_or_default();
+        // ชื่อแท็กอาจมี prefix ของ namespace เช่น `svg:image`
+        let local = name.rsplit(':').next().unwrap_or_default();
+        matches!(local, "image" | "feimage") && has_external_href(tag)
+    })
+}
+
+/// มี attribute `href` (รวม `xlink:href`) ที่ไม่ใช่ `#id` หรือ `data:` ในข้อความของแท็กหนึ่ง
+fn has_external_href(tag: &str) -> bool {
+    let mut rest = tag;
     while let Some(at) = rest.find("href") {
         rest = &rest[at + "href".len()..];
         let Some(after_eq) = rest.trim_start().strip_prefix('=') else {
