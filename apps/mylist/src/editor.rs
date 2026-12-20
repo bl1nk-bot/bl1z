@@ -2,8 +2,9 @@
 //! + theme picker + document search (fuzzy/literal จาก mylist-core)
 
 use crate::actions::{
-    AcceptCompletion, AcceptOrIndent, AcceptOrNewline, NextBookmark, PrevBookmark, SelectNext,
-    SelectPrev, ToggleBookmark, ToggleBreakpoint, ToggleFind, ToggleStar, ToggleTable,
+    AcceptCompletion, AcceptOrIndent, AcceptOrNewline, NextBookmark, PrevBookmark, SaveDocument,
+    SelectNext, SelectPrev, ToggleBookmark, ToggleBreakpoint, ToggleFind, TogglePreview,
+    ToggleStar, ToggleTable,
 };
 use crate::palette::Palette;
 use crate::settings::Settings;
@@ -17,6 +18,7 @@ use base_view::card::card_cover;
 use base_view::layout::{self, ViewKind};
 use gpui::component::input::{Editor, EditorState, Input, InputEvent, InputState, Position};
 use gpui::component::notification::Notification;
+use gpui::component::text::TextView;
 use gpui::component::WindowExt;
 use gpui::prelude::*;
 use gpui::{
@@ -74,6 +76,10 @@ pub struct EditorView {
     table_loads: TableLoads,
     /// ข้อความแจ้งที่รอแสดงเป็น notification มุมจอ (ส่งออกตอน render ถัดไป)
     pending_notices: Vec<String>,
+    /// โหมดอ่านอย่างเดียว: markdown ที่แปลงจากข้อความใน EditorState ปัจจุบัน
+    preview_open: bool,
+    /// frontmatter ของเอกสารที่เปิดอยู่ — เขียนกลับทั้งบล็อกตอน save
+    current_frontmatter: std::collections::BTreeMap<String, mylist_core::PropertyValue>,
     table_focus: FocusHandle,
     markers: Markers,
     /// markers.json — ไฟล์เสียจะถูกล็อกไม่ให้บันทึกทับ
@@ -144,6 +150,8 @@ impl EditorView {
             table_note: None,
             table_loads: TableLoads::default(),
             pending_notices: Vec::new(),
+            preview_open: false,
+            current_frontmatter: Default::default(),
             table_focus: cx.focus_handle(),
             markers: Markers::default(),
             marker_file,
@@ -267,6 +275,58 @@ impl EditorView {
         if let Err(error) = saved {
             self.report_failure("notice.markers_save_failed", &[], &error);
         }
+    }
+
+    /// บันทึกเอกสารปัจจุบัน: ข้อความใน EditorState คือ source of truth
+    ///
+    /// ไม่ผ่าน doc IR โดยตั้งใจ — ข้อความต้นฉบับต้องกลับไปเหมือนเดิมทุก byte
+    /// (frontmatter ส่งกลับทั้งบล็อก store จึงคง comment/ลำดับ key ของผู้ใช้)
+    fn save_document(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let Some(relative) = self.current_path.clone() else {
+            let message = logged(&self.i18n, "notice.save_no_file", &[], &"no note is open");
+            self.pending_notices.push(message);
+            cx.notify();
+            return;
+        };
+        let Some(root) = self.settings.workspace.root.clone() else {
+            let message = logged(
+                &self.i18n,
+                "notice.save_failed",
+                &[("file", &relative)],
+                &"workspace.root is not set",
+            );
+            self.pending_notices.push(message);
+            cx.notify();
+            return;
+        };
+        let path = std::path::PathBuf::from(&relative);
+        let Some(filename) = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(str::to_owned)
+        else {
+            let message = logged(
+                &self.i18n,
+                "notice.save_failed",
+                &[("file", &relative)],
+                &"path has no valid file name",
+            );
+            self.pending_notices.push(message);
+            cx.notify();
+            return;
+        };
+        let document = mylist_core::Document {
+            path,
+            filename,
+            body: self.editor.read(cx).value().to_string(),
+            frontmatter: self.current_frontmatter.clone(),
+            // store อ่าน links ตอนเปิดไฟล์เท่านั้น ไม่ได้ใช้ตอนเขียน
+            links: Vec::new(),
+        };
+        if let Err(error) = DocumentStore::new(root).write(&document) {
+            self.report_failure("notice.save_failed", &[("file", &relative)], &error);
+        }
+        cx.notify();
     }
 
     /// บรรทัดปัจจุบัน (0-based)
@@ -504,6 +564,7 @@ impl EditorView {
             }
         };
         let body = document.body;
+        self.current_frontmatter = document.frontmatter;
         self.editor.update(cx, |state, cx| {
             state.set_value(body, window, cx);
             state.set_cursor_position(Position::new(0, 0), window, cx);
@@ -814,6 +875,21 @@ impl Render for EditorView {
             table_area
                 .child(div().flex_1().min_h_0().child(view_body))
                 .into_any_element()
+        } else if self.preview_open {
+            // ต้นทางคือข้อความใน EditorState ปัจจุบัน (ไม่ใช่ไฟล์ที่ save แล้ว)
+            // id คงที่ต่อเอกสาร → scroll/selection ไม่รีเซ็ตทุกครั้งที่พิมพ์
+            let source = self.editor.read(cx).value();
+            let id = SharedString::from(format!(
+                "preview:{}",
+                self.current_path.as_deref().unwrap_or("<unsaved>")
+            ));
+            div()
+                .id("preview-area")
+                .key_context("Editor")
+                .h_full()
+                .overflow_y_scroll()
+                .child(TextView::markdown(id, source).selectable(true))
+                .into_any_element()
         } else {
             Editor::new(&self.editor).h_full().into_any_element()
         };
@@ -869,102 +945,130 @@ impl Render for EditorView {
             editor_area = editor_area.child(popup);
         }
 
-        let header =
-            div()
-                .h(px(48.))
-                .px(px(metrics::SPACE_MD))
-                .bg(bg)
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(metrics::SPACE_SM))
-                        .child(
-                            icons::in_app(icons::AppIcon::Document)
-                                .size(px(16.))
-                                .text_color(muted_fg),
-                        )
-                        .child(div().text_size(px(crate::metrics::FONT_UI)).child(
-                            SharedString::from(self.i18n.t("editor.untitled").to_owned()),
-                        )),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(metrics::SPACE_SM))
-                        .child(
-                            div()
-                                .id("search-toggle")
-                                .px(px(metrics::SPACE_SM))
-                                .py(px(metrics::SPACE_XS))
-                                .rounded(px(metrics::RADIUS_SM))
-                                .child(
-                                    icons::in_app(icons::AppIcon::Search)
-                                        .size(px(16.))
-                                        .text_color(muted_fg),
-                                )
-                                .on_click(cx.listener(|this, _ev, _window, cx| {
-                                    this.search_open = !this.search_open;
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            div()
-                                .id("theme-toggle")
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(metrics::SPACE_XS))
-                                .px(px(metrics::SPACE_SM))
-                                .py(px(metrics::SPACE_XS))
-                                .rounded(px(metrics::RADIUS_SM))
-                                .child(
-                                    icons::in_app(icons::AppIcon::Theme)
-                                        .size(px(16.))
-                                        .text_color(muted_fg),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(crate::metrics::FONT_UI))
-                                        .text_color(muted_fg)
-                                        .child(current_theme),
-                                )
-                                .on_click(cx.listener(|this, _ev, _window, cx| {
-                                    this.theme_open = !this.theme_open;
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            div()
-                                .id("star-toggle")
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(metrics::SPACE_XS))
-                                .px(px(metrics::SPACE_SM))
-                                .py(px(metrics::SPACE_XS))
-                                .rounded(px(metrics::RADIUS_SM))
-                                .child(star.size(px(18.)).text_color(star_color))
-                                .child(
-                                    div()
-                                        .text_size(px(crate::metrics::FONT_UI))
-                                        .text_color(muted_fg)
-                                        .child(SharedString::from(
-                                            self.i18n.t("starred.star").to_owned(),
-                                        )),
-                                )
-                                .on_click(cx.listener(|this, _ev, _window, cx| {
-                                    this.toggle_star(cx);
-                                })),
-                        ),
-                );
+        let header = div()
+            .h(px(48.))
+            .px(px(metrics::SPACE_MD))
+            .bg(bg)
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(metrics::SPACE_SM))
+                    .child(
+                        icons::in_app(icons::AppIcon::Document)
+                            .size(px(16.))
+                            .text_color(muted_fg),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(crate::metrics::FONT_UI))
+                            .child(SharedString::from(
+                                self.i18n.t("editor.untitled").to_owned(),
+                            )),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(metrics::SPACE_SM))
+                    .child(
+                        div()
+                            .id("search-toggle")
+                            .px(px(metrics::SPACE_SM))
+                            .py(px(metrics::SPACE_XS))
+                            .rounded(px(metrics::RADIUS_SM))
+                            .child(
+                                icons::in_app(icons::AppIcon::Search)
+                                    .size(px(16.))
+                                    .text_color(muted_fg),
+                            )
+                            .on_click(cx.listener(|this, _ev, _window, cx| {
+                                this.search_open = !this.search_open;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id("theme-toggle")
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(metrics::SPACE_XS))
+                            .px(px(metrics::SPACE_SM))
+                            .py(px(metrics::SPACE_XS))
+                            .rounded(px(metrics::RADIUS_SM))
+                            .child(
+                                icons::in_app(icons::AppIcon::Theme)
+                                    .size(px(16.))
+                                    .text_color(muted_fg),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(crate::metrics::FONT_UI))
+                                    .text_color(muted_fg)
+                                    .child(current_theme),
+                            )
+                            .on_click(cx.listener(|this, _ev, _window, cx| {
+                                this.theme_open = !this.theme_open;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id("star-toggle")
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(metrics::SPACE_XS))
+                            .px(px(metrics::SPACE_SM))
+                            .py(px(metrics::SPACE_XS))
+                            .rounded(px(metrics::RADIUS_SM))
+                            .child(star.size(px(18.)).text_color(star_color))
+                            .child(
+                                div()
+                                    .text_size(px(crate::metrics::FONT_UI))
+                                    .text_color(muted_fg)
+                                    .child(SharedString::from(
+                                        self.i18n.t("starred.star").to_owned(),
+                                    )),
+                            )
+                            .on_click(cx.listener(|this, _ev, _window, cx| {
+                                this.toggle_star(cx);
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id("preview-toggle")
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(metrics::SPACE_XS))
+                            .px(px(metrics::SPACE_SM))
+                            .py(px(metrics::SPACE_XS))
+                            .rounded(px(metrics::RADIUS_SM))
+                            .child(
+                                div()
+                                    .text_size(px(crate::metrics::FONT_UI))
+                                    .text_color(if self.preview_open { accent } else { muted_fg })
+                                    .child(SharedString::from(self.i18n.t(if self.preview_open {
+                                        "mode.preview"
+                                    } else {
+                                        "mode.edit"
+                                    }))),
+                            )
+                            .on_click(cx.listener(|this, _ev, _window, cx| {
+                                this.preview_open = !this.preview_open;
+                                cx.notify();
+                            })),
+                    ),
+            );
 
         let mut main_col = div()
             .flex_1()
@@ -1074,6 +1178,13 @@ impl Render for EditorView {
             }))
             .on_action(cx.listener(|this, _: &ToggleStar, _window, cx| {
                 this.toggle_star(cx);
+            }))
+            .on_action(cx.listener(|this, _: &TogglePreview, _window, cx| {
+                this.preview_open = !this.preview_open;
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &SaveDocument, window, cx| {
+                this.save_document(window, cx);
             }))
             .on_action(cx.listener(|this, _: &AcceptCompletion, window, cx| {
                 if this.open {
