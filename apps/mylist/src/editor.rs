@@ -291,9 +291,7 @@ impl EditorView {
     /// ระหว่างนั้นแสดงว่ากำลังโหลด หน้าจอไม่ค้างแม้ vault ใหญ่; ผลของรอบที่ถูกแทนด้วยรอบใหม่ถูกทิ้ง
     /// เหตุที่โหลดไม่ได้อยู่ใน `table_note` — ไม่แสดงตารางว่างเงียบ ๆ
     fn load_view(&mut self, cx: &mut Context<Self>) {
-        if let Some(view) = self.view.take() {
-            self.cards_width = view.cards_width.get();
-        }
+        self.cards_width = carried_cards_width(self.view.take().as_deref(), self.cards_width);
         self.table_note = Some(self.i18n.t("view.loading").to_owned());
         let load = self.table_loads.start();
         let request = ViewRequest {
@@ -532,6 +530,12 @@ struct LoadedView {
 }
 
 /// โหลดวิวทั้งก้อนด้วยฟังก์ชันที่ไม่แตะสถานะหน้าจอ จึงรันบน thread เบื้องหลังได้
+/// ความกว้างพื้นที่การ์ดที่ส่งให้การโหลดวิวครั้งถัดไป: ค่าที่หน้าจอวัดได้ในวิว `view` ที่โหลดอยู่
+/// หรือ `last` ที่จำไว้เมื่อยังไม่มีวิว
+fn carried_cards_width(view: Option<&ViewModel>, last: f32) -> f32 {
+    view.map_or(last, |view| view.cards_width.get())
+}
+
 fn load_view_data(request: ViewRequest) -> LoadedView {
     let mut view_names = Vec::new();
     let mut view_index = request.view_index;
@@ -1573,7 +1577,10 @@ impl ScreenError {
 
 #[cfg(test)]
 mod tests {
-    use super::{load_view_data, replace_all_allowed, ScreenError, TableLoads, ViewRequest};
+    use super::{
+        carried_cards_width, load_view_data, replace_all_allowed, ScreenError, TableLoads,
+        ViewRequest,
+    };
     use base_view::card::{CardCover, CardImage, CardImageOrigin};
 
     // โหลดวิวทั้งก้อน (อ่านไฟล์ตาราง + หารูปของทุกช่อง) จบได้บน thread อื่นที่ไม่ใช่
@@ -1669,22 +1676,29 @@ mod tests {
         assert!(model.cards_with_cover);
     }
 
-    // ความกว้างพื้นที่การ์ดที่วัดได้จากการโหลดครั้งก่อนติดไปกับการโหลดครั้งใหม่
-    // frame แรกของวิวที่โหลดใหม่จึงใช้ความกว้างจริง ไม่กระโดดจากค่าเดา
+    // ความกว้างพื้นที่การ์ดที่หน้าจอวัดได้ในวิวที่โหลดอยู่ ติดไปกับการโหลดครั้งใหม่:
+    // โหลดครั้งแรกด้วยค่าเดา หน้าจอวัดได้ 640 แล้วโหลดใหม่ วิวใหม่เริ่มที่ 640 ไม่กระโดดกลับไปค่าเดา
+    // และถ้ายังไม่มีวิวเก่า ใช้ความกว้างล่าสุดที่จำไว้
     #[test]
     fn measured_cards_width_carries_over_to_the_next_load() {
         let vault = tempfile::tempdir().unwrap();
         std::fs::write(vault.path().join("table.csv"), "name\nA\n").unwrap();
-        let request = ViewRequest {
+        let request = |cards_width| ViewRequest {
             root: Some(vault.path().to_path_buf()),
             relative: Some("table.csv".into()),
             view_index: 0,
             hidden_label: String::new(),
             linked_label: String::new(),
-            cards_width: 500.0,
+            cards_width,
         };
-        let (model, _) = load_view_data(request).view.unwrap();
-        assert_eq!(model.cards_width.get(), 500.0);
+        let (first, _) = load_view_data(request(crate::views::DEFAULT_CARDS_WIDTH))
+            .view
+            .unwrap();
+        first.cards_width.set(640.0);
+        let carried = carried_cards_width(Some(&first), crate::views::DEFAULT_CARDS_WIDTH);
+        let (second, _) = load_view_data(request(carried)).view.unwrap();
+        assert_eq!(second.cards_width.get(), 640.0);
+        assert_eq!(carried_cards_width(None, 500.0), 500.0);
     }
 
     // kanban ที่ค่า groupBy ต่างกันทุกโน้ต (60 คอลัมน์): แอปสร้างไม่เกิน MAX_KANBAN_COLUMNS คอลัมน์
