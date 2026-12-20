@@ -25,11 +25,15 @@ pub const MAX_SVG_BYTES: u64 = 8 * 1024 * 1024;
 ///
 /// # Arguments
 ///
-/// ไม่มี (ได้จาก [`AssetIndex::resolve_image`] และ [`check_pixels`])
+/// * `NotFound` - ไม่มีไฟล์นี้ใน vault หรือไม่ใช่ไฟล์ธรรมดา
+/// * `OutsideVault` - path หรือ symlink ชี้ออกนอก vault
+/// * `TooLarge` - ขนาดรูป `width` x `height` เกิน [`MAX_IMAGE_PIXELS`]
+/// * `Unreadable` - อ่านหรือเข้าใจเนื้อไฟล์ไม่ได้ พร้อมเหตุผล
+/// * `ExternalReference` - SVG อ้างไฟล์หรือ URL ภายนอก
 ///
 /// # Returns
 ///
-/// ไม่มี; ข้อความของแต่ละแบบ (`to_string`) เป็นภาษาไทยพร้อมแสดงให้ผู้ใช้
+/// ข้อความภาษาไทยของแต่ละแบบ (`to_string`) พร้อมแสดงให้ผู้ใช้แทนรูป
 ///
 /// # Examples
 ///
@@ -55,11 +59,11 @@ pub enum AssetError {
 ///
 /// # Arguments
 ///
-/// ไม่มี (สร้างได้จาก [`AssetIndex::resolve_image`] เท่านั้น)
+/// * `path` - path ของไฟล์ใน vault (อ่านด้วย [`VaultImage::path`]) สร้างได้จาก [`AssetIndex::resolve_image`] เท่านั้น
 ///
 /// # Returns
 ///
-/// ไม่มี; อ่าน path ของไฟล์ด้วย [`VaultImage::path`]
+/// รูปที่ผู้เรียกเปิดใช้ได้โดยไม่ต้องตรวจซ้ำ
 ///
 /// # Examples
 ///
@@ -81,11 +85,11 @@ pub struct VaultImage {
 ///
 /// # Arguments
 ///
-/// ไม่มี (สร้างด้วย [`AssetIndex::new`])
+/// * `root` - โฟลเดอร์ vault ที่ส่งให้ [`AssetIndex::new`]
 ///
 /// # Returns
 ///
-/// ไม่มี; หารูปด้วย [`AssetIndex::resolve_image`]
+/// ตัวหารูปที่ใช้ซ้ำได้ตลอดการโหลดหนึ่งครั้ง หารูปด้วย [`AssetIndex::resolve_image`]
 ///
 /// # Examples
 ///
