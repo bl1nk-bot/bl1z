@@ -625,8 +625,15 @@ impl Render for EditorView {
         } = Palette::from(cx);
 
         let starred = self.markers.is_starred();
-        // chrome ใช้ outline เสมอ — สถานะ "ปักดาว" สื่อด้วยสี ไม่ใช่ไอคอนทึบ
-        let star = icons::AppIcon::Star.icon();
+        // ไอคอนตามนโยบาย: ติดดาว = สถานะ Active (auto → filled)
+        let star = icons::AppIcon::Star.icon(
+            if starred {
+                icons::IconState::Active
+            } else {
+                icons::IconState::Idle
+            },
+            self.settings.icons.style,
+        );
         let star_color = if starred { accent } else { muted_fg };
 
         // รายการ autocomplete
@@ -990,9 +997,13 @@ impl Render for EditorView {
                     .items_center()
                     .gap(px(metrics::SPACE_SM))
                     .child(
-                        icons::in_app(icons::AppIcon::Document)
-                            .size(px(16.))
-                            .text_color(muted_fg),
+                        icons::in_app(
+                            icons::AppIcon::Document,
+                            icons::IconState::Idle,
+                            self.settings.icons.style,
+                        )
+                        .size(px(16.))
+                        .text_color(muted_fg),
                     )
                     .child(
                         div()
@@ -1015,9 +1026,13 @@ impl Render for EditorView {
                             .py(px(metrics::SPACE_XS))
                             .rounded(px(metrics::RADIUS_SM))
                             .child(
-                                icons::in_app(icons::AppIcon::Search)
-                                    .size(px(16.))
-                                    .text_color(muted_fg),
+                                icons::in_app(
+                                    icons::AppIcon::Search,
+                                    icons::IconState::Idle,
+                                    self.settings.icons.style,
+                                )
+                                .size(px(16.))
+                                .text_color(muted_fg),
                             )
                             .on_click(cx.listener(|this, _ev, _window, cx| {
                                 this.search_open = !this.search_open;
@@ -1035,9 +1050,13 @@ impl Render for EditorView {
                             .py(px(metrics::SPACE_XS))
                             .rounded(px(metrics::RADIUS_SM))
                             .child(
-                                icons::in_app(icons::AppIcon::Theme)
-                                    .size(px(16.))
-                                    .text_color(muted_fg),
+                                icons::in_app(
+                                    icons::AppIcon::Theme,
+                                    icons::IconState::Idle,
+                                    self.settings.icons.style,
+                                )
+                                .size(px(16.))
+                                .text_color(muted_fg),
                             )
                             .child(
                                 div()
@@ -1145,7 +1164,10 @@ impl Render for EditorView {
                                     .rounded(px(metrics::RADIUS_SM))
                                     .child(
                                         icons::AppIcon::Star
-                                            .icon()
+                                            .icon(
+                                                icons::IconState::Active,
+                                                self.settings.icons.style,
+                                            )
                                             .size(px(14.))
                                             .text_color(accent),
                                     )
@@ -1309,6 +1331,7 @@ impl Render for EditorView {
                         icons::AppIcon::Search,
                         self.i18n.t("nav.search"),
                         self.search_open,
+                        self.settings.icons.style,
                         (sidebar_fg, selection),
                         cx.listener(|this, _ev, _window, cx| {
                             this.search_open = !this.search_open;
@@ -1320,6 +1343,7 @@ impl Render for EditorView {
                         icons::AppIcon::Agent,
                         self.i18n.t("nav.agent"),
                         self.side_panel == SidePanel::Agent,
+                        self.settings.icons.style,
                         (sidebar_fg, selection),
                         cx.listener(|this, _ev, _window, cx| {
                             this.toggle_panel(SidePanel::Agent, cx)
@@ -1330,6 +1354,7 @@ impl Render for EditorView {
                         icons::AppIcon::Dashboard,
                         self.i18n.t("nav.dashboard"),
                         self.table_open,
+                        self.settings.icons.style,
                         (sidebar_fg, selection),
                         cx.listener(|this, _ev, window, cx| this.toggle_table(window, cx)),
                     ))
@@ -1338,6 +1363,7 @@ impl Render for EditorView {
                         icons::AppIcon::Star,
                         self.i18n.t("nav.starred"),
                         self.side_panel == SidePanel::Starred,
+                        self.settings.icons.style,
                         (sidebar_fg, selection),
                         cx.listener(|this, _ev, _window, cx| {
                             this.toggle_panel(SidePanel::Starred, cx)
@@ -1402,6 +1428,7 @@ fn nav_item(
     icon: icons::AppIcon,
     label: &str,
     active: bool,
+    policy: crate::settings::IconStyleSetting,
     (fg, selection): (Hsla, Hsla),
     on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
 ) -> impl IntoElement {
@@ -1415,7 +1442,19 @@ fn nav_item(
         .py(px(metrics::SPACE_XS))
         .rounded(px(metrics::RADIUS_SM))
         .when(active, |item| item.bg(selection))
-        .child(icons::in_app(icon).size(px(16.)).text_color(fg))
+        .child(
+            icons::in_app(
+                icon,
+                if active {
+                    icons::IconState::Active
+                } else {
+                    icons::IconState::Idle
+                },
+                policy,
+            )
+            .size(px(metrics::icon_px(crate::metrics::FONT_UI)))
+            .text_color(fg),
+        )
         .child(
             div()
                 .text_size(px(crate::metrics::FONT_UI))
@@ -2231,6 +2270,7 @@ impl EditorView {
                         icons::AppIcon::CheckboxUnchecked
                     },
                     colors,
+                    self.settings.icons.style,
                 ))
                 .child(div().flex_1().child(self.preview_spans(
                     spans,
@@ -2328,7 +2368,7 @@ impl EditorView {
                     .flex_row()
                     .items_center()
                     .gap(px(metrics::SPACE_XS))
-                    .child(preview_icon(icon, colors))
+                    .child(preview_icon(icon, colors, self.settings.icons.style))
                     .child(
                         div()
                             .text_size(px(crate::metrics::FONT_CONTENT))
@@ -2403,8 +2443,12 @@ impl EditorView {
 }
 
 /// ไอคอนของ preview — outline เท่านั้น และขนาดอิงตัวอักษรของผู้ใช้
-fn preview_icon(icon: icons::AppIcon, colors: PreviewColors) -> AnyElement {
-    icons::in_app(icon)
+fn preview_icon(
+    icon: icons::AppIcon,
+    colors: PreviewColors,
+    policy: crate::settings::IconStyleSetting,
+) -> AnyElement {
+    icons::in_app(icon, icons::IconState::Idle, policy)
         .size(px(metrics::icon_px(crate::metrics::FONT_CONTENT)))
         .text_color(colors.muted)
         .into_any_element()

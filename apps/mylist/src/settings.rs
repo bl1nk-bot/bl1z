@@ -28,6 +28,9 @@ pub struct Settings {
     /// ฟอนต์ที่แอปใช้ (ค่าตั้ง — ไม่ hardcode ในโค้ดวิดเจ็ต)
     #[serde(default, skip_serializing_if = "is_default_fonts")]
     pub fonts: FontSettings,
+    /// รูปแบบไอคอน UI (ไอคอนหลักไม่สนใจค่านี้ — outline เสมอ)
+    #[serde(default, skip_serializing_if = "is_default_icons")]
+    pub icons: IconSettings,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -35,6 +38,26 @@ pub struct Settings {
 pub struct EditorSettings {
     pub autocomplete: bool,
     pub font_size: f32,
+}
+
+/// นโยบายรูปแบบไอคอน UI — มีผลกับไอคอนที่ไม่ใช่ "ไอคอนหลัก" เท่านั้น
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IconStyleSetting {
+    /// ตามสถานะ: ปิด = outline, เลือก/เปิดอยู่ = filled
+    #[default]
+    Auto,
+    /// เส้นทั้งหมด
+    Outline,
+    /// ทึบทั้งหมด (ยกเว้นไอคอนหลัก)
+    Filled,
+}
+
+/// ค่าตั้งไอคอน
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct IconSettings {
+    pub style: IconStyleSetting,
 }
 
 /// บทบาทของฟอนต์ในแอป — ค่าเริ่มต้นคือฟอนต์ที่ฝังมากับไบนารี
@@ -86,6 +109,7 @@ impl Default for Settings {
             keymap: Vec::new(),
             workspace: WorkspaceSettings::default(),
             fonts: FontSettings::default(),
+            icons: IconSettings::default(),
         }
     }
 }
@@ -131,6 +155,10 @@ fn is_default_workspace(value: &WorkspaceSettings) -> bool {
 
 fn is_default_fonts(value: &FontSettings) -> bool {
     *value == FontSettings::default()
+}
+
+fn is_default_icons(value: &IconSettings) -> bool {
+    *value == IconSettings::default()
 }
 
 impl Settings {
