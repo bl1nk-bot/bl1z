@@ -20,9 +20,10 @@ pub fn apply_sort(table: &mut Table, sort: &[Sort]) {
                 .direction
                 .as_deref()
                 .is_some_and(|direction| direction.eq_ignore_ascii_case("desc"));
+            let property = note_property(&spec.property);
             let ordering = compare(
-                left.cells.get(&spec.property).map(String::as_str),
-                right.cells.get(&spec.property).map(String::as_str),
+                left.cells.get(property).map(String::as_str),
+                right.cells.get(property).map(String::as_str),
                 descending,
             );
             if ordering != Ordering::Equal {

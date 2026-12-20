@@ -268,7 +268,11 @@ fn resolve_order(order: &[String], discovered: &[String]) -> Vec<String> {
     if order.is_empty() {
         return discovered.to_vec();
     }
-    order.to_vec()
+    // `note.status` แบบ Obsidian คือคอลัมน์ `status`
+    order
+        .iter()
+        .map(|name| crate::project::note_property(name).to_owned())
+        .collect()
 }
 
 /// Markdown: YAML frontmatter เป็น property, เติม `file.*` ให้ด้วย

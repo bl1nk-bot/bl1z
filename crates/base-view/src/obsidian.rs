@@ -116,16 +116,19 @@ impl BaseFile {
     }
 
     /// ชื่อคอลัมน์ของ view: `order` ตามลำดับ + displayName จาก `properties`
+    ///
+    /// ชื่อแบบ Obsidian `note.status` เป็นคอลัมน์ `status` (ช่องของแถวไม่มี `note.` นำหน้า)
+    /// displayName หาได้ทั้งจากชื่อที่เขียนและชื่อที่ตัด `note.` แล้ว
     pub fn columns(&self, view: &View) -> Vec<(String, String)> {
         view.order
             .iter()
             .map(|property| {
-                let label = self
-                    .properties
-                    .get(property)
-                    .and_then(|config| config.display_name.clone())
-                    .unwrap_or_else(|| property.clone());
-                (property.clone(), label)
+                let key = crate::project::note_property(property);
+                let label = [property.as_str(), key]
+                    .into_iter()
+                    .find_map(|name| self.properties.get(name)?.display_name.clone())
+                    .unwrap_or_else(|| key.to_owned());
+                (key.to_owned(), label)
             })
             .collect()
     }

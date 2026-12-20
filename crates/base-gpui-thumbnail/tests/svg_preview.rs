@@ -101,13 +101,10 @@ fn narrow_svg_keeps_its_aspect_ratio() {
     assert!(alpha < 64, "ยืดด้านกว้าง: alpha {alpha}");
 }
 
-// SVG ที่ฝังใน data: ผ่านการตรวจเดียวกับไฟล์ SVG: ชั้นในที่ใช้ตัวกรองที่วาดช้า (feMorphology)
-// ไม่ถูกวาด พื้นที่ของรูปซ้อนจึงว่าง ไม่ใช่สีเขียวของรูปชั้นใน
-#[test]
-fn nested_svg_with_a_slow_filter_is_not_drawn() {
+/// สีจุดกลางของ SVG 10x10 ที่ฝัง `inner` แบบ data: (base64) ไว้เต็มพื้นที่ วาดในกรอบ 100x10
+fn nested_pixel(inner: &[u8]) -> [u8; 4] {
     use base64::Engine;
     let vault = tempfile::tempdir().unwrap();
-    let inner = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><filter id="f"><feMorphology radius="1"/></filter><rect width="10" height="10" fill="lime" filter="url(#f)"/></svg>"#;
     let encoded = base64::engine::general_purpose::STANDARD.encode(inner);
     fs::write(
         vault.path().join("nested.svg"),
@@ -116,32 +113,43 @@ fn nested_svg_with_a_slow_filter_is_not_drawn() {
         ),
     )
     .unwrap();
-    assert_eq!(
-        draw(vault.path(), "nested.svg", 100, 10).get_pixel(5, 5).0,
-        [0, 0, 0, 0]
-    );
+    draw(vault.path(), "nested.svg", 100, 10).get_pixel(5, 5).0
+}
+
+/// SVG ชั้นใน: สี่เหลี่ยมเขียวเต็มพื้นที่ ใส่ `filter` (ตัวกรองหนึ่งตัว) ได้
+fn lime_square(filter: Option<&str>) -> String {
+    let (defs, apply) = match filter {
+        Some(filter) => (
+            format!(r#"<filter id="f">{filter}</filter>"#),
+            r#" filter="url(#f)""#,
+        ),
+        None => (String::new(), ""),
+    };
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">{defs}<rect width="10" height="10" fill="lime"{apply}/></svg>"#
+    )
+}
+
+const LIME: [u8; 4] = [0, 255, 0, 255];
+
+// SVG ที่ฝังใน data: ผ่านการตรวจเดียวกับไฟล์ SVG: ชั้นในที่ใช้ตัวกรองที่วาดช้า (feMorphology)
+// ไม่ถูกวาด พื้นที่ของรูปซ้อนจึงว่าง ส่วนชั้นในแบบเดียวกันที่ไม่มีตัวกรองวาดเป็นสีเขียว
+// (พื้นที่ว่างจึงมาจากตัวตรวจ ไม่ใช่เพราะวาด SVG ซ้อนไม่ได้เลย)
+#[test]
+fn nested_svg_with_a_slow_filter_is_not_drawn() {
+    assert_eq!(nested_pixel(lime_square(None).as_bytes()), LIME);
+    let slow = lime_square(Some(r#"<feMorphology radius="1"/>"#));
+    assert_eq!(nested_pixel(slow.as_bytes()), [0, 0, 0, 0]);
 }
 
 // SVG ที่ฝังใน data: เป็นข้อมูล gzip (svgz) ไม่ถูกคลาย: ขนาดหลังคลายไม่มีเพดาน
-// พื้นที่ของรูปซ้อนจึงว่าง ไม่ใช่สีเขียวของรูปชั้นใน
+// พื้นที่ของรูปซ้อนจึงว่าง ไม่ใช่สีเขียวของรูปชั้นในที่วาดได้เมื่อไม่บีบ
 #[test]
 fn gzip_nested_svg_is_not_expanded() {
-    use base64::Engine;
     use std::io::Write;
-    let vault = tempfile::tempdir().unwrap();
-    let inner = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="lime"/></svg>"#;
+    let inner = lime_square(None);
+    assert_eq!(nested_pixel(inner.as_bytes()), LIME);
     let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     gzip.write_all(inner.as_bytes()).unwrap();
-    let encoded = base64::engine::general_purpose::STANDARD.encode(gzip.finish().unwrap());
-    fs::write(
-        vault.path().join("nested.svg"),
-        format!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><image href="data:image/svg+xml;base64,{encoded}" width="10" height="10"/></svg>"#
-        ),
-    )
-    .unwrap();
-    assert_eq!(
-        draw(vault.path(), "nested.svg", 100, 10).get_pixel(5, 5).0,
-        [0, 0, 0, 0]
-    );
+    assert_eq!(nested_pixel(&gzip.finish().unwrap()), [0, 0, 0, 0]);
 }

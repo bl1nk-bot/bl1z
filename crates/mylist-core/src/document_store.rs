@@ -94,6 +94,38 @@ impl DocumentStore {
         Self { root: root.into() }
     }
 
+    /// มีไฟล์ `relative` ที่ [`DocumentStore::read`] เปิดได้ใน workspace หรือไม่ (ใช้กฎกัน path เดียวกัน)
+    ///
+    /// # Arguments
+    ///
+    /// * `relative` - path ของไฟล์จากราก workspace
+    ///
+    /// # Returns
+    ///
+    /// `true` เมื่อเป็นไฟล์ที่อยู่ใน workspace จริง; `false` เมื่อไม่มี เป็นโฟลเดอร์
+    /// หรือ path ออกนอก workspace (`../`, path เต็ม, symlink ที่ชี้ออกไป)
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mylist_core::DocumentStore;
+    /// use std::path::Path;
+    ///
+    /// let dir = std::env::temp_dir().join(format!("has-file-doc-{}", std::process::id()));
+    /// std::fs::create_dir_all(dir.join("vault")).unwrap();
+    /// std::fs::write(dir.join("vault/a.md"), "").unwrap();
+    /// std::fs::write(dir.join("outside.md"), "").unwrap();
+    /// let store = DocumentStore::new(dir.join("vault"));
+    /// assert!(store.has_file(Path::new("a.md")));
+    /// assert!(!store.has_file(Path::new("../outside.md")));
+    /// assert!(!store.has_file(Path::new("missing.md")));
+    /// std::fs::remove_dir_all(&dir).unwrap();
+    /// ```
+    pub fn has_file(&self, relative: &Path) -> bool {
+        self.checked_existing_path(relative)
+            .is_ok_and(|path| path.is_file())
+    }
+
     pub fn read(&self, relative: &Path) -> Result<Document, DocumentStoreError> {
         self.validate_relative_path(relative)?;
         let safe = self.checked_existing_path(relative)?;
