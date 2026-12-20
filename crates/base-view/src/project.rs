@@ -64,6 +64,11 @@ pub struct RowGroup {
     pub rows: Vec<Row>,
 }
 
+/// ชื่อ property ในช่องของแถวจากชื่อที่ `.base` เขียน: `note.status` (แบบ Obsidian) คือ `status`
+pub(crate) fn note_property(name: &str) -> &str {
+    name.strip_prefix("note.").unwrap_or(name)
+}
+
 /// จัดกลุ่มแถวตาม `groupBy`; มี `group_order` = คืนเฉพาะกลุ่มที่ระบุ เรียงตามลำดับนั้น
 /// (กลุ่มค่าว่างอยู่ตรงไหนก็ได้ตามที่ระบุ); ไม่มี `group_order` = เรียงตาม direction
 /// (ค่าเริ่มต้น asc) และกลุ่มค่าว่างอยู่ท้ายเสมอ
@@ -104,7 +109,7 @@ pub fn group_rows(
     for row in &table.rows {
         let key = row
             .cells
-            .get(&group_by.property)
+            .get(note_property(&group_by.property))
             .map(|value| value.trim().to_owned())
             .unwrap_or_default();
         match index.get(&key) {

@@ -98,3 +98,13 @@ fn fuzzy_query_with_accented_letters_matches() {
     let hits = search(&data, "cfé", 10);
     assert_eq!(hits.len(), 1);
 }
+
+// คำค้นไม่มีเครื่องหมาย ("cafe") เจอโน้ตที่ชื่อมีเครื่องหมาย ("café") ในไฟล์ที่ path และชื่อไฟล์
+// ไม่มีตัวอักษร c a f e เรียงกัน: เจอได้ทางเดียวคือเทียบตัวอักษรแบบตัดเครื่องหมาย
+#[test]
+fn query_without_accents_matches_accented_title() {
+    let data = Dataset {
+        documents: vec![doc("notes/n1.md", "", Some("café"))],
+    };
+    assert_eq!(search(&data, "cafe", 10).len(), 1);
+}

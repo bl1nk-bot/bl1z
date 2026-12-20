@@ -236,9 +236,13 @@ fn render_row(model: &ViewModel, row: &Row, position: usize, colors: TableColors
         .columns
         .iter()
         .map(|column| {
-            let value = row.cells.get(column).cloned().unwrap_or_default();
+            let value = row
+                .cells
+                .get(column)
+                .map(String::as_str)
+                .unwrap_or_default();
             let empty = value.is_empty();
-            let numeric = base_view::property_type::is_numeric_text(&value);
+            let numeric = base_view::property_type::is_numeric_text(value);
             let content: AnyElement = if empty {
                 SharedString::from("—").into_any_element()
             } else {
@@ -307,8 +311,8 @@ pub(crate) fn cell_display(column: &str, value: &str, assets: Option<&AssetIndex
 
 /// element ของช่องตาม [`cell_display`]: ลิงก์ขีดเส้นใต้ ข้อความ หรือคำเตือนของรูปที่ใช้ไม่ได้
 /// (ไม่มีรูป: ตารางและรายละเอียดของการ์ดแสดงรูปเป็นชื่อไฟล์ รูปอยู่ที่หน้าการ์ด)
-pub(crate) fn cell_content(column: &str, value: String, assets: Option<&AssetIndex>) -> AnyElement {
-    match cell_display(column, &value, assets) {
+pub(crate) fn cell_content(column: &str, value: &str, assets: Option<&AssetIndex>) -> AnyElement {
+    match cell_display(column, value, assets) {
         CellContent::Warning(text) | CellContent::Text(text) => {
             SharedString::from(text).into_any_element()
         }

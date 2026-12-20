@@ -79,9 +79,9 @@ fn nested_svg_cannot_load_files_outside() {
         ),
     )
     .unwrap();
-    assert_ne!(
+    assert_eq!(
         draw(&root, "nested.svg", 100, 10).get_pixel(5, 5).0,
-        [0, 255, 0, 255]
+        [0, 0, 0, 0]
     );
 }
 
@@ -99,4 +99,25 @@ fn narrow_svg_keeps_its_aspect_ratio() {
     assert_eq!(drawn.dimensions(), (1, 10));
     let alpha = drawn.get_pixel(0, 5).0[3];
     assert!(alpha < 64, "ยืดด้านกว้าง: alpha {alpha}");
+}
+
+// SVG ที่ฝังใน data: ผ่านการตรวจเดียวกับไฟล์ SVG: ชั้นในที่ใช้ตัวกรองที่วาดช้า (feMorphology)
+// ไม่ถูกวาด พื้นที่ของรูปซ้อนจึงว่าง ไม่ใช่สีเขียวของรูปชั้นใน
+#[test]
+fn nested_svg_with_a_slow_filter_is_not_drawn() {
+    use base64::Engine;
+    let vault = tempfile::tempdir().unwrap();
+    let inner = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><filter id="f"><feMorphology radius="1"/></filter><rect width="10" height="10" fill="lime" filter="url(#f)"/></svg>"#;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(inner);
+    fs::write(
+        vault.path().join("nested.svg"),
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><image href="data:image/svg+xml;base64,{encoded}" width="10" height="10"/></svg>"#
+        ),
+    )
+    .unwrap();
+    assert_eq!(
+        draw(vault.path(), "nested.svg", 100, 10).get_pixel(5, 5).0,
+        [0, 0, 0, 0]
+    );
 }

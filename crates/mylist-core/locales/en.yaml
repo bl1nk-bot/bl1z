@@ -34,7 +34,7 @@ nav:
   starred: Starred
   marks: Marks
 agent:
-  none: No agent connected. Agents connect to Mylist from outside over ACP.
+  none: No agent connected.
 starred:
   empty: No starred notes yet. Press Star on a note to add it here.
   star: Star
