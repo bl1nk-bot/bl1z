@@ -9,14 +9,13 @@ use gpui::{
 use gpui_platform::current_headless_renderer;
 use gpui_wgpu::CosmicTextSystem;
 use image::RgbaImage;
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// ความสูงของรูปในช่องตาราง (จุดของ layout ก่อนคูณ scale)
 const CELL_IMAGE_H: f32 = 24.0;
-
-/// รูปที่ถอดแล้วของแต่ละ href ในภาพย่อ หรือเหตุที่ใช้ไม่ได้
-type CellImages = HashMap<String, Result<Arc<RenderImage>, AssetError>>;
 
 /// ข้อความ error เมื่อ host ไม่มี headless renderer (ใช้แยกกรณี skip)
 ///
@@ -100,14 +99,13 @@ fn capture_frame(plan: &RenderPlan, dimensions: ThumbnailSize) -> Result<RgbaIma
         current_headless_renderer()
     });
     let scale = render_scale(dimensions);
-    let images = decode_cell_images(plan, dimensions, scale);
     let view_plan = plan.clone();
     let window = cx.open_window(
         size(px(dimensions.width as f32), px(dimensions.height as f32)),
         move |_window, app: &mut App| {
             app.new(|_| ThumbnailView {
+                images: CellImages::new(view_plan.asset_root.clone(), dimensions, scale),
                 plan: view_plan,
-                images,
             })
         },
     )?;
@@ -122,39 +120,53 @@ fn capture_frame(plan: &RenderPlan, dimensions: ThumbnailSize) -> Result<RgbaIma
     Ok(image)
 }
 
-/// ถอดรูปทุกช่องที่ภาพย่อแสดงครั้งเดียวก่อนวาด ด้วยตัวถอดของ vault ที่แอปใช้
+/// รูปที่ถอดแล้วของหนึ่ง (href, ความสูงเป็น pixel จริง) หรือเหตุที่ใช้ไม่ได้
+type DecodedImages = HashMap<(String, u32), Result<Arc<RenderImage>, AssetError>>;
+
+/// รูปในช่องของภาพย่อ ถอดด้วยตัวถอดของ vault ที่แอปใช้ ครั้งเดียวต่อ (href, ความสูง)
 ///
-/// ได้เฟรมเดียว (GIF เคลื่อนไหวไม่ถือทุกเฟรม) ย่อเหลือความสูงของช่องคูณ `scale`
-/// และไม่กว้างเกินภาพย่อ ไม่ใช้ `img(path)` ที่ถือรูปเต็มขนาดทุกเฟรมและอ่านไฟล์เองนอกการกัน vault
-fn decode_cell_images(plan: &RenderPlan, dimensions: ThumbnailSize, scale: f32) -> CellImages {
-    let assets = AssetIndex::new(plan.asset_root.clone());
-    let max_width = (dimensions.width as f32 * scale).ceil() as u32;
-    let max_height = (CELL_IMAGE_H * scale).ceil() as u32;
-    let mut images = CellImages::new();
-    for row in &plan.rows {
-        for column in &plan.columns {
-            let Some(value) = row.cells.get(&column.key) else {
-                continue;
-            };
-            let shown = display_property_value(&column.key, value, DisplayContext::preview());
-            if let DisplayValue::Image { source } = shown {
-                images.entry(source.clone()).or_insert_with(|| {
-                    let mut pixels = assets
-                        .resolve_image(&source)?
-                        .decode_preview(max_width, max_height)?;
-                    // RenderImage ของ GPUI วาด pixel แบบ BGRA
-                    base_view::asset::swap_red_blue(&mut pixels);
-                    Ok(Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))
-                });
-            }
+/// ได้เฟรมเดียว (GIF เคลื่อนไหวไม่ถือทุกเฟรม) ย่อเหลือความสูงที่แสดงคูณ scale และไม่กว้างเกินภาพย่อ
+/// ไม่ใช้ `img(path)` ที่ถือรูปเต็มขนาดทุกเฟรมและอ่านไฟล์เองนอกการกัน vault
+struct CellImages {
+    /// หารูปครั้งเดียวต่อ href และสร้างสารบัญชื่อไฟล์ครั้งเดียวต่อภาพย่อ
+    assets: AssetIndex,
+    scale: f32,
+    max_width: u32,
+    /// การวาดอ่าน view แบบยืม (`&self`) จึงเก็บผลถอดผ่าน RefCell (view อยู่ thread เดียว)
+    decoded: RefCell<DecodedImages>,
+}
+
+impl CellImages {
+    fn new(asset_root: PathBuf, dimensions: ThumbnailSize, scale: f32) -> Self {
+        Self {
+            assets: AssetIndex::new(asset_root),
+            scale,
+            max_width: (dimensions.width as f32 * scale).ceil() as u32,
+            decoded: RefCell::new(HashMap::new()),
         }
     }
-    images
+
+    /// รูปของ `source` สูง `image_h` จุด (ถอดครั้งแรกที่ขอ ครั้งต่อไปคืนรูปเดิม)
+    fn image(&self, source: &str, image_h: f32) -> Result<Arc<RenderImage>, AssetError> {
+        let max_height = (image_h * self.scale).ceil().max(1.0) as u32;
+        self.decoded
+            .borrow_mut()
+            .entry((source.to_owned(), max_height))
+            .or_insert_with(|| {
+                let mut pixels = self
+                    .assets
+                    .resolve_image(source)?
+                    .decode_preview(self.max_width, max_height)?;
+                // RenderImage ของ GPUI วาด pixel แบบ BGRA
+                base_view::asset::swap_red_blue(&mut pixels);
+                Ok(Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))
+            })
+            .clone()
+    }
 }
 
 struct ThumbnailView {
     plan: RenderPlan,
-    /// รูปที่ถอดไว้แล้ว การวาดแต่ละ frame จึงไม่อ่านดิสก์
     images: CellImages,
 }
 
@@ -237,20 +249,13 @@ fn render_row(row: &RenderRow, columns: &[RenderColumn], images: &CellImages) ->
             .text_xs()
             .text_color(rgb(0xd7dce5));
         let content: AnyElement = match display {
-            DisplayValue::Image { source } => {
-                // ทุกรูปที่แถวแสดงถูกถอดไว้ใน decode_cell_images แล้ว
-                match images
-                    .get(&source)
-                    .cloned()
-                    .unwrap_or(Err(AssetError::NotFound))
-                {
-                    Ok(image) => img(ImageSource::Render(image))
-                        .h(px(CELL_IMAGE_H))
-                        .into_any_element(),
-                    // ใช้รูปไม่ได้ (รวมถอดรหัสไม่ได้) = บอก path และเหตุผลพร้อมสีเตือน ไม่ใช่ช่องว่างเงียบ ๆ
-                    Err(error) => warning(format!("{source}: {error}")),
-                }
-            }
+            DisplayValue::Image { source } => match images.image(&source, CELL_IMAGE_H) {
+                Ok(image) => img(ImageSource::Render(image))
+                    .h(px(CELL_IMAGE_H))
+                    .into_any_element(),
+                // ใช้รูปไม่ได้ (รวมถอดรหัสไม่ได้) = บอก path และเหตุผลพร้อมสีเตือน ไม่ใช่ช่องว่างเงียบ ๆ
+                Err(error) => warning(format!("{source}: {error}")),
+            },
             DisplayValue::Text(text) | DisplayValue::Source(text) => text.into_any_element(),
             DisplayValue::UnderlinedUrl { label, .. } => {
                 div().underline().child(label).into_any_element()
@@ -306,9 +311,9 @@ mod tests {
         }
     }
 
-    // รูปในช่องถูกถอดครั้งเดียวตอนสร้างภาพย่อ ด้วยตัวถอดของ vault: PNG 400x200 ในแถวสูง
-    // CELL_IMAGE_H จุดที่ scale 2 ได้รูปสูง CELL_IMAGE_H*2 ตามสัดส่วน และ GIF เคลื่อนไหว
-    // 2 เฟรมเหลือเฟรมเดียว (ไม่ถือทุกเฟรมเต็มขนาดไว้เหมือน img(path))
+    // รูปในช่องถูกถอดครั้งเดียวต่อ (href, ความสูง) ด้วยตัวถอดของ vault: PNG 400x200 ในช่องสูง
+    // CELL_IMAGE_H จุดที่ scale 2 ได้รูปสูง CELL_IMAGE_H*2 ตามสัดส่วน, GIF เคลื่อนไหว
+    // 2 เฟรมเหลือเฟรมเดียว (ไม่ถือทุกเฟรมเต็มขนาดไว้เหมือน img(path)) และขอซ้ำได้รูปเดิม
     #[test]
     fn cell_images_are_decoded_once_as_one_small_frame() {
         let vault = tempfile::tempdir().unwrap();
@@ -321,26 +326,21 @@ mod tests {
             .encode_frames([frame.clone(), frame])
             .unwrap();
         std::fs::write(vault.path().join("moving.gif"), gif).unwrap();
-        let mut plan = plan();
-        plan.asset_root = vault.path().to_path_buf();
-        plan.columns = vec![RenderColumn {
-            key: "cover".into(),
-            label: "Cover".into(),
-        }];
-        plan.rows = ["cover.png", "moving.gif"]
-            .into_iter()
-            .map(|file| RenderRow {
-                path: "a.md".into(),
-                cells: [("cover".to_owned(), format!("[[{file}]]"))].into(),
-            })
-            .collect();
-        let images = decode_cell_images(&plan, ThumbnailSize::new(320, 180), 2.0);
-        let height = (CELL_IMAGE_H * 2.0) as u32;
+        let images = CellImages::new(
+            vault.path().to_path_buf(),
+            ThumbnailSize::new(320, 180),
+            2.0,
+        );
+        let height = (CELL_IMAGE_H * 2.0) as i32;
         for file in ["cover.png", "moving.gif"] {
-            let image = images[file].as_ref().unwrap();
+            let image = images.image(file, CELL_IMAGE_H).unwrap();
+            assert!(
+                Arc::ptr_eq(&image, &images.image(file, CELL_IMAGE_H).unwrap()),
+                "{file}"
+            );
             assert_eq!(image.frame_count(), 1, "{file}");
-            assert_eq!(image.size(0).height.0 as u32, height, "{file}");
-            assert_eq!(image.size(0).width.0 as u32, height * 2, "{file}");
+            assert_eq!(image.size(0).height.0, height, "{file}");
+            assert_eq!(image.size(0).width.0, height * 2, "{file}");
         }
     }
 
