@@ -41,3 +41,4 @@ starred:
   needs_file: เปิดโน้ตก่อนจึงติดดาวได้
 view:
   hidden: โน้ตที่ไม่ได้แสดง
+  loading: กำลังโหลดวิว…
