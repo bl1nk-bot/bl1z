@@ -137,6 +137,34 @@ fn strip_indent(line: &str, level: usize) -> &str {
 /// จน stack เกิน (superagent P2) จึงต้องมีเพดานตายตัว
 const MAX_NEST_DEPTH: usize = 32;
 
+/// เก็บบรรทัดลูกที่ลึกกว่าระดับปัจจุบัน แล้วแปลงเป็น block
+///
+/// ทุกบล็อกที่มีลูก (heading toggle, task, bullet, ordered, quote) ใช้ทางเดียวกัน
+/// เพื่อให้การจัดการบรรทัดว่าง/indent ไม่แตกเป็นหลายสำนวน
+fn take_indented_children(
+    lines: &[&str],
+    idx: &mut usize,
+    indent: usize,
+    depth: usize,
+) -> Vec<UniversalBlock> {
+    let mut child_lines: Vec<&str> = Vec::new();
+    while *idx < lines.len() {
+        let next_line = lines[*idx];
+        if next_line.trim().is_empty() {
+            *idx += 1;
+            continue;
+        }
+        if get_indent_level(next_line) > indent {
+            child_lines.push(next_line);
+            *idx += 1;
+        } else {
+            break;
+        }
+    }
+    let mut c_idx = 0;
+    parse_blocks_at_indent(&child_lines, &mut c_idx, indent + 1, depth + 1)
+}
+
 fn parse_blocks_at_indent(
     lines: &[&str],
     idx: &mut usize,
@@ -446,24 +474,7 @@ fn parse_blocks_at_indent(
                 *idx += 1;
 
                 if is_toggle {
-                    let mut child_lines = Vec::new();
-                    while *idx < lines.len() {
-                        let next_line = lines[*idx];
-                        let next_indent = get_indent_level(next_line);
-                        if next_line.trim().is_empty() {
-                            *idx += 1;
-                            continue;
-                        }
-                        if next_indent > indent {
-                            child_lines.push(next_line);
-                            *idx += 1;
-                        } else {
-                            break;
-                        }
-                    }
-                    let mut c_idx = 0;
-                    let children =
-                        parse_blocks_at_indent(&child_lines, &mut c_idx, indent + 1, depth + 1);
+                    let children = take_indented_children(lines, idx, indent, depth);
                     blocks.push(UniversalBlock::Toggle {
                         summary: inlines,
                         content: children,
@@ -490,32 +501,11 @@ fn parse_blocks_at_indent(
                 let inlines = parse_inline_rich_text(text);
                 *idx += 1;
 
-                let mut child_lines = Vec::new();
-                while *idx < lines.len() {
-                    let next_line = lines[*idx];
-                    let next_indent = get_indent_level(next_line);
-                    if next_line.trim().is_empty() {
-                        *idx += 1;
-                        continue;
-                    }
-                    if next_indent > indent {
-                        child_lines.push(next_line);
-                        *idx += 1;
-                    } else {
-                        break;
-                    }
-                }
-                let mut c_idx = 0;
                 let mut children = vec![UniversalBlock::Paragraph {
                     content: inlines,
                     style: color.clone().map(StyleRef::new),
                 }];
-                children.extend(parse_blocks_at_indent(
-                    &child_lines,
-                    &mut c_idx,
-                    indent + 1,
-                    depth + 1,
-                ));
+                children.extend(take_indented_children(lines, idx, indent, depth));
 
                 items.push(TaskItem {
                     content: children,
@@ -549,32 +539,11 @@ fn parse_blocks_at_indent(
             let inlines = parse_inline_rich_text(text);
             *idx += 1;
 
-            let mut child_lines = Vec::new();
-            while *idx < lines.len() {
-                let next_line = lines[*idx];
-                let next_indent = get_indent_level(next_line);
-                if next_line.trim().is_empty() {
-                    *idx += 1;
-                    continue;
-                }
-                if next_indent > indent {
-                    child_lines.push(next_line);
-                    *idx += 1;
-                } else {
-                    break;
-                }
-            }
-            let mut c_idx = 0;
             let mut children = vec![UniversalBlock::Paragraph {
                 content: inlines,
                 style: color.clone().map(StyleRef::new),
             }];
-            children.extend(parse_blocks_at_indent(
-                &child_lines,
-                &mut c_idx,
-                indent + 1,
-                depth + 1,
-            ));
+            children.extend(take_indented_children(lines, idx, indent, depth));
 
             blocks.push(UniversalBlock::BulletList {
                 items: vec![ListItem {
@@ -594,32 +563,11 @@ fn parse_blocks_at_indent(
                 let inlines = parse_inline_rich_text(text);
                 *idx += 1;
 
-                let mut child_lines = Vec::new();
-                while *idx < lines.len() {
-                    let next_line = lines[*idx];
-                    let next_indent = get_indent_level(next_line);
-                    if next_line.trim().is_empty() {
-                        *idx += 1;
-                        continue;
-                    }
-                    if next_indent > indent {
-                        child_lines.push(next_line);
-                        *idx += 1;
-                    } else {
-                        break;
-                    }
-                }
-                let mut c_idx = 0;
                 let mut children = vec![UniversalBlock::Paragraph {
                     content: inlines,
                     style: color.clone().map(StyleRef::new),
                 }];
-                children.extend(parse_blocks_at_indent(
-                    &child_lines,
-                    &mut c_idx,
-                    indent + 1,
-                    depth + 1,
-                ));
+                children.extend(take_indented_children(lines, idx, indent, depth));
 
                 items.push(ListItem {
                     content: children,
@@ -653,32 +601,11 @@ fn parse_blocks_at_indent(
             let inlines = parse_inline_rich_text(text);
             *idx += 1;
 
-            let mut child_lines = Vec::new();
-            while *idx < lines.len() {
-                let next_line = lines[*idx];
-                let next_indent = get_indent_level(next_line);
-                if next_line.trim().is_empty() {
-                    *idx += 1;
-                    continue;
-                }
-                if next_indent > indent {
-                    child_lines.push(next_line);
-                    *idx += 1;
-                } else {
-                    break;
-                }
-            }
-            let mut c_idx = 0;
             let mut children = vec![UniversalBlock::Paragraph {
                 content: inlines,
                 style: color.clone().map(StyleRef::new),
             }];
-            children.extend(parse_blocks_at_indent(
-                &child_lines,
-                &mut c_idx,
-                indent + 1,
-                depth + 1,
-            ));
+            children.extend(take_indented_children(lines, idx, indent, depth));
 
             blocks.push(UniversalBlock::Quote {
                 content: children,

@@ -1085,7 +1085,10 @@ fn normalize(path: &Path) -> PathBuf {
 ///
 /// เขียนกลับด้วยการประกอบ YAML ใหม่จาก BTreeMap จะเสีย comment และลำดับ key
 /// ของผู้ใช้ จึงใช้บล็อกเดิมเมื่อค่าที่อ่านได้ยังเท่ากับค่าที่จะเขียน
-fn raw_frontmatter_block(raw: &str) -> Option<&str> {
+/// ขอบเขตของบล็อก frontmatter: (จุดเริ่ม yaml, จุดเริ่ม body, จุดจบทั้งบล็อกรวม delimiter)
+///
+/// ที่เดียวที่รู้กฎ `---` / `...` และ CRLF — ตัวอ่านกับตัวเขียนบล็อกดิบใช้ร่วมกัน
+fn frontmatter_bounds(raw: &str) -> Option<(usize, usize, usize)> {
     let prefix_len = if raw.starts_with("---\n") {
         4
     } else if raw.starts_with("---\r\n") {
@@ -1098,41 +1101,34 @@ fn raw_frontmatter_block(raw: &str) -> Option<&str> {
     for line in after.split_inclusive(['\n']) {
         let clean = line.trim_end_matches(['\r', '\n']);
         if clean == "---" || clean == "..." {
-            return Some(&raw[..prefix_len + cursor + line.len()]);
+            let yaml_end = prefix_len + cursor;
+            let block_end = yaml_end + line.len();
+            return Some((prefix_len, yaml_end, block_end));
         }
         cursor += line.len();
     }
     None
 }
 
+fn raw_frontmatter_block(raw: &str) -> Option<&str> {
+    let (_, _, block_end) = frontmatter_bounds(raw)?;
+    Some(&raw[..block_end])
+}
+
 fn parse_markdown(
     path: &Path,
     raw: &str,
 ) -> Result<(BTreeMap<String, PropertyValue>, String), DocumentStoreError> {
-    let (after, prefix_len) = if let Some(x) = raw.strip_prefix("---\n") {
-        (x, 4)
-    } else if let Some(x) = raw.strip_prefix("---\r\n") {
-        (x, 5)
-    } else {
+    let Some((yaml_start, yaml_end, body_start)) = frontmatter_bounds(raw) else {
+        if raw.starts_with("---") {
+            return Err(DocumentStoreError::Corrupt {
+                path: path.to_path_buf(),
+                reason: "frontmatter has no closing delimiter".into(),
+            });
+        }
         return Ok((BTreeMap::new(), raw.to_owned()));
     };
-    let mut cursor = 0;
-    let mut closing = None;
-    for line in after.split_inclusive(['\n']) {
-        let clean = line.trim_end_matches(['\r', '\n']);
-        if clean == "---" || clean == "..." {
-            closing = Some((cursor, cursor + line.len()));
-            break;
-        }
-        cursor += line.len();
-    }
-    let Some((yaml_end, body_start)) = closing else {
-        return Err(DocumentStoreError::Corrupt {
-            path: path.to_path_buf(),
-            reason: "frontmatter has no closing delimiter".into(),
-        });
-    };
-    let yaml = &after[..yaml_end];
+    let yaml = &raw[yaml_start..yaml_end];
     let value = if yaml.trim().is_empty() {
         serde_yaml::Value::Mapping(serde_yaml::Mapping::new())
     } else {
@@ -1155,6 +1151,5 @@ fn parse_markdown(
         })?;
         frontmatter.insert(key.to_owned(), value.clone());
     }
-    let _ = prefix_len;
-    Ok((frontmatter, after[body_start..].to_owned()))
+    Ok((frontmatter, raw[body_start..].to_owned()))
 }
