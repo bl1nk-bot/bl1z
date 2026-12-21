@@ -14,9 +14,10 @@ pub mod search;
 pub mod symbols;
 
 pub use complete::{CompletionEngine, Symbol, SymbolKind};
+pub mod preview;
 pub use document_store::{
-    CleanupStatus, Dataset, Document, DocumentStore, DocumentStoreError, Link, PropertyValue,
-    RestoreReceipt, SourceSpec,
+    CleanupStatus, Dataset, Document, DocumentStore, DocumentStoreError, Fingerprint, Link,
+    PropertyValue, RestoreReceipt, SourceSpec,
 };
 pub use i18n::{I18n, I18nError};
 pub use markers::{MarkerFile, MarkerFileError, MarkerKind, MarkerStore, Markers};

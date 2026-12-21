@@ -58,6 +58,13 @@ notice:
   markers_save_failed: บันทึกบุ๊กมาร์กไม่ได้ ดูรายละเอียดใน log
   settings_save_failed: บันทึกการตั้งค่าไม่ได้ ดูรายละเอียดใน log
   open_failed: "เปิด {file} ไม่ได้ ดูรายละเอียดใน log"
+  save_failed: "บันทึก {file} ไม่ได้ ดูรายละเอียดใน log"
+  save_no_file: บันทึกไม่ได้ ยังไม่ได้เปิดโน้ต
+  link_missing: "หาโน้ต {file} ไม่เจอ"
+  save_conflict: "{file} ถูกแก้จากที่อื่น — ไม่เขียนทับ เปิดใหม่เพื่อดูทั้งสองเวอร์ชัน"
+mode:
+  edit: แก้ไข
+  preview: ดูตัวอย่าง
 table:
   empty: ยังไม่มีตาราง ตั้ง workspace.table เป็นไฟล์ .base, .csv หรือ .tsv
   not_configured: ตั้ง workspace.root และ workspace.table ในการตั้งค่าเพื่อแสดงตาราง

@@ -2,8 +2,9 @@
 //! + theme picker + document search (fuzzy/literal จาก mylist-core)
 
 use crate::actions::{
-    AcceptCompletion, AcceptOrIndent, AcceptOrNewline, NextBookmark, PrevBookmark, SelectNext,
-    SelectPrev, ToggleBookmark, ToggleBreakpoint, ToggleFind, ToggleStar, ToggleTable,
+    AcceptCompletion, AcceptOrIndent, AcceptOrNewline, NextBookmark, PrevBookmark, SaveDocument,
+    SelectNext, SelectPrev, ToggleBookmark, ToggleBreakpoint, ToggleFind, TogglePreview,
+    ToggleStar, ToggleTable,
 };
 use crate::palette::Palette;
 use crate::settings::Settings;
@@ -74,11 +75,25 @@ pub struct EditorView {
     table_loads: TableLoads,
     /// ข้อความแจ้งที่รอแสดงเป็น notification มุมจอ (ส่งออกตอน render ถัดไป)
     pending_notices: Vec<String>,
+    /// โหมดอ่านอย่างเดียว: markdown ที่แปลงจากข้อความใน EditorState ปัจจุบัน
+    preview_open: bool,
+    /// ผลแปลง IR ของข้อความที่กำลังแสดง (cache ตามข้อความ — ไม่ parse ซ้ำทุกเฟรม)
+    preview_doc: Option<(String, Result<Vec<mylist_core::preview::Line>, String>)>,
+    /// frontmatter ของเอกสารที่เปิดอยู่ — เขียนกลับทั้งบล็อกตอน save
+    current_frontmatter: std::collections::BTreeMap<String, mylist_core::PropertyValue>,
     table_focus: FocusHandle,
+    /// focus ของหน้า preview — สลับไปแล้วคีย์ลัดระดับ Editor ยังใช้ได้
+    preview_focus: FocusHandle,
     markers: Markers,
     /// markers.json — ไฟล์เสียจะถูกล็อกไม่ให้บันทึกทับ
     marker_file: MarkerFile,
     current_path: Option<String>,
+    /// มีการแก้ที่ยังไม่ถูกเขียนลงดิสก์
+    dirty: bool,
+    /// ลายนิ้วมือของไฟล์ตอนเปิด/หลังเขียนสำเร็จ — กันเขียนทับงานที่คนอื่นแก้
+    saved_fingerprint: Option<mylist_core::Fingerprint>,
+    /// รอบของ autosave (ทิ้งรอบเก่าเมื่อมีการแก้ใหม่)
+    autosave_tick: u64,
     settings: Settings,
     i18n: I18n,
     _sub: Subscription,
@@ -107,6 +122,8 @@ impl EditorView {
         }
         let sub = cx.subscribe(&editor, |this, _input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
+                this.dirty = true;
+                this.schedule_autosave(cx);
                 this.refresh(cx);
             }
         });
@@ -144,10 +161,17 @@ impl EditorView {
             table_note: None,
             table_loads: TableLoads::default(),
             pending_notices: Vec::new(),
+            preview_open: false,
+            preview_doc: None,
+            current_frontmatter: Default::default(),
             table_focus: cx.focus_handle(),
+            preview_focus: cx.focus_handle(),
             markers: Markers::default(),
             marker_file,
             current_path: None,
+            dirty: false,
+            saved_fingerprint: None,
+            autosave_tick: 0,
             i18n,
             settings,
             _sub: sub,
@@ -269,6 +293,103 @@ impl EditorView {
         }
     }
 
+    /// บันทึกเอกสารปัจจุบัน: ข้อความใน EditorState คือ source of truth
+    ///
+    /// ไม่ผ่าน doc IR โดยตั้งใจ — ข้อความต้นฉบับต้องกลับไปเหมือนเดิมทุก byte
+    /// (frontmatter ส่งกลับทั้งบล็อก store จึงคง comment/ลำดับ key ของผู้ใช้)
+    fn save_document(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.write_current(cx);
+    }
+
+    /// ตัวเขียนจริง — autosave เรียกได้โดยไม่ต้องมี Window
+    fn write_current(&mut self, cx: &mut Context<Self>) {
+        let Some(relative) = self.current_path.clone() else {
+            let message = logged(&self.i18n, "notice.save_no_file", &[], &"no note is open");
+            self.pending_notices.push(message);
+            cx.notify();
+            return;
+        };
+        let Some(root) = self.settings.workspace.root.clone() else {
+            let message = logged(
+                &self.i18n,
+                "notice.save_failed",
+                &[("file", &relative)],
+                &"workspace.root is not set",
+            );
+            self.pending_notices.push(message);
+            cx.notify();
+            return;
+        };
+        let path = std::path::PathBuf::from(&relative);
+        let Some(filename) = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(str::to_owned)
+        else {
+            let message = logged(
+                &self.i18n,
+                "notice.save_failed",
+                &[("file", &relative)],
+                &"path has no valid file name",
+            );
+            self.pending_notices.push(message);
+            cx.notify();
+            return;
+        };
+        let document = mylist_core::Document {
+            path,
+            filename,
+            body: self.editor.read(cx).value().to_string(),
+            frontmatter: self.current_frontmatter.clone(),
+            // store อ่าน links ตอนเปิดไฟล์เท่านั้น ไม่ได้ใช้ตอนเขียน
+            links: Vec::new(),
+        };
+        let store = DocumentStore::new(root);
+        match store.write_checked(&document, self.saved_fingerprint) {
+            Ok(()) => {
+                self.saved_fingerprint = store.fingerprint(&document.path);
+                self.dirty = false;
+            }
+            Err(mylist_core::DocumentStoreError::Conflict { .. }) => {
+                self.report_failure(
+                    "notice.save_conflict",
+                    &[("file", &relative)],
+                    &"file changed on disk",
+                );
+            }
+            Err(error) => {
+                self.report_failure("notice.save_failed", &[("file", &relative)], &error);
+            }
+        }
+        cx.notify();
+    }
+
+    /// นัด autosave หลังหยุดพิมพ์ — รอบใหม่ทับรอบเก่า (แก้รัว ๆ ไม่เขียนถี่)
+    fn schedule_autosave(&mut self, cx: &mut Context<Self>) {
+        if self.current_path.is_none() {
+            return;
+        }
+        self.autosave_tick = self.autosave_tick.wrapping_add(1);
+        let tick = self.autosave_tick;
+        let delay = std::time::Duration::from_millis(AUTOSAVE_IDLE_MS);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(delay).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.autosave_tick == tick && this.dirty {
+                    this.flush(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// เขียนสิ่งที่แก้ลงดิสก์ (autosave และ Ctrl+S ใช้ทางเดียวกัน)
+    fn flush(&mut self, cx: &mut Context<Self>) {
+        if self.current_path.is_some() {
+            self.write_current(cx);
+        }
+    }
+
     /// บรรทัดปัจจุบัน (0-based)
     fn current_line(&self, cx: &Context<Self>) -> u32 {
         self.editor.read(cx).cursor_position().line
@@ -341,6 +462,19 @@ impl EditorView {
     }
 
     /// เปิด/ปิดหน้าตาราง (Ctrl+T และปุ่ม Dashboard)
+    /// สลับโหมดแก้/อ่าน — เปิด preview แล้วย้าย focus ไปที่นั่น
+    /// (ไม่ย้าย = คีย์ลัดที่ผูกกับ context `Editor` เช่น Ctrl+S หยุดทำงานจนกว่าจะคลิก)
+    fn toggle_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.preview_open = !self.preview_open;
+        if self.preview_open {
+            let preview_focus = self.preview_focus.clone();
+            window.defer(cx, move |window, cx| {
+                preview_focus.focus(window, cx);
+            });
+        }
+        cx.notify();
+    }
+
     fn toggle_table(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.table_open = !self.table_open;
         if !self.table_open {
@@ -494,6 +628,10 @@ impl EditorView {
         };
         let store = DocumentStore::new(root);
         self.persist_markers();
+        // สลับโน้ต = เขียนของเดิมก่อน ไม่งั้นงานที่แก้ค้างไว้ (ยังไม่ครบ autosave debounce) หาย
+        if self.dirty {
+            self.flush(cx);
+        }
         let document = match store.read(path) {
             Ok(document) => document,
             Err(error) => {
@@ -504,6 +642,7 @@ impl EditorView {
             }
         };
         let body = document.body;
+        self.current_frontmatter = document.frontmatter;
         self.editor.update(cx, |state, cx| {
             state.set_value(body, window, cx);
             state.set_cursor_position(Position::new(0, 0), window, cx);
@@ -516,6 +655,9 @@ impl EditorView {
             .cloned()
             .unwrap_or_default();
         self.current_path = Some(key);
+        self.saved_fingerprint = store.fingerprint(path);
+        self.dirty = false;
+        self.autosave_tick = self.autosave_tick.wrapping_add(1);
         self.table_open = false;
         self.table_loads.cancel();
         self.view = None;
@@ -562,11 +704,15 @@ impl Render for EditorView {
         } = Palette::from(cx);
 
         let starred = self.markers.is_starred();
-        let star = if starred {
-            icons::AppIcon::Star.icon(icons::IconStyle::Filled)
-        } else {
-            icons::AppIcon::Star.icon(icons::IconStyle::Regular)
-        };
+        // ไอคอนตามนโยบาย: ติดดาว = สถานะ Active (auto → filled)
+        let star = icons::AppIcon::Star.icon(
+            if starred {
+                icons::IconState::Active
+            } else {
+                icons::IconState::Idle
+            },
+            self.settings.icons.style,
+        );
         let star_color = if starred { accent } else { muted_fg };
 
         // รายการ autocomplete
@@ -814,6 +960,53 @@ impl Render for EditorView {
             table_area
                 .child(div().flex_1().min_h_0().child(view_body))
                 .into_any_element()
+        } else if self.preview_open {
+            // ต้นทางคือข้อความใน EditorState ปัจจุบัน (ไม่ใช่ไฟล์ที่ save แล้ว)
+            // แปลงผ่าน IR ของ crate `doc` (ผู้ใช้จริง) เพื่อคุม callout/ตาราง/task เอง
+            let source = self.editor.read(cx).value().to_string();
+            let stale = self
+                .preview_doc
+                .as_ref()
+                .map(|(cached, _)| cached != &source)
+                .unwrap_or(true);
+            if stale {
+                let parsed = mylist_core::preview::lines(&source);
+                self.preview_doc = Some((source.clone(), parsed));
+            }
+            let blocks: Vec<AnyElement> = match self.preview_doc.as_ref() {
+                Some((_, Ok(lines))) => {
+                    let colors = PreviewColors {
+                        text: fg,
+                        muted: muted_fg,
+                        accent,
+                        border,
+                        surface: popover,
+                    };
+                    let this = &*self;
+                    lines
+                        .iter()
+                        .map(|line| this.preview_block(line, cx, colors))
+                        .collect()
+                }
+                Some((_, Err(error))) => vec![div()
+                    .text_size(px(crate::metrics::FONT_UI))
+                    .text_color(accent)
+                    .child(SharedString::from(format!("อ่าน markdown ไม่ได้: {error}")))
+                    .into_any_element()],
+                None => Vec::new(),
+            };
+            div()
+                .id("preview-area")
+                .key_context("Editor")
+                .track_focus(&self.preview_focus)
+                .h_full()
+                .overflow_y_scroll()
+                .p(px(metrics::SPACE_LG))
+                .flex()
+                .flex_col()
+                .gap(px(metrics::SPACE_SM))
+                .children(blocks)
+                .into_any_element()
         } else {
             Editor::new(&self.editor).h_full().into_any_element()
         };
@@ -869,102 +1062,141 @@ impl Render for EditorView {
             editor_area = editor_area.child(popup);
         }
 
-        let header =
-            div()
-                .h(px(48.))
-                .px(px(metrics::SPACE_MD))
-                .bg(bg)
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(metrics::SPACE_SM))
-                        .child(
-                            icons::in_app(icons::AppIcon::Document)
+        let header = div()
+            .h(px(48.))
+            .px(px(metrics::SPACE_MD))
+            .bg(bg)
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(metrics::SPACE_SM))
+                    .child(
+                        icons::in_app(
+                            icons::AppIcon::Document,
+                            icons::IconState::Idle,
+                            self.settings.icons.style,
+                        )
+                        .size(px(16.))
+                        .text_color(muted_fg),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(crate::metrics::FONT_UI))
+                            .child(SharedString::from(
+                                self.i18n.t("editor.untitled").to_owned(),
+                            )),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(metrics::SPACE_SM))
+                    .child(
+                        div()
+                            .id("search-toggle")
+                            .px(px(metrics::SPACE_SM))
+                            .py(px(metrics::SPACE_XS))
+                            .rounded(px(metrics::RADIUS_SM))
+                            .child(
+                                icons::in_app(
+                                    icons::AppIcon::Search,
+                                    icons::IconState::Idle,
+                                    self.settings.icons.style,
+                                )
                                 .size(px(16.))
                                 .text_color(muted_fg),
-                        )
-                        .child(div().text_size(px(crate::metrics::FONT_UI)).child(
-                            SharedString::from(self.i18n.t("editor.untitled").to_owned()),
-                        )),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(metrics::SPACE_SM))
-                        .child(
-                            div()
-                                .id("search-toggle")
-                                .px(px(metrics::SPACE_SM))
-                                .py(px(metrics::SPACE_XS))
-                                .rounded(px(metrics::RADIUS_SM))
-                                .child(
-                                    icons::in_app(icons::AppIcon::Search)
-                                        .size(px(16.))
-                                        .text_color(muted_fg),
+                            )
+                            .on_click(cx.listener(|this, _ev, _window, cx| {
+                                this.search_open = !this.search_open;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id("theme-toggle")
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(metrics::SPACE_XS))
+                            .px(px(metrics::SPACE_SM))
+                            .py(px(metrics::SPACE_XS))
+                            .rounded(px(metrics::RADIUS_SM))
+                            .child(
+                                icons::in_app(
+                                    icons::AppIcon::Theme,
+                                    icons::IconState::Idle,
+                                    self.settings.icons.style,
                                 )
-                                .on_click(cx.listener(|this, _ev, _window, cx| {
-                                    this.search_open = !this.search_open;
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            div()
-                                .id("theme-toggle")
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(metrics::SPACE_XS))
-                                .px(px(metrics::SPACE_SM))
-                                .py(px(metrics::SPACE_XS))
-                                .rounded(px(metrics::RADIUS_SM))
-                                .child(
-                                    icons::in_app(icons::AppIcon::Theme)
-                                        .size(px(16.))
-                                        .text_color(muted_fg),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(crate::metrics::FONT_UI))
-                                        .text_color(muted_fg)
-                                        .child(current_theme),
-                                )
-                                .on_click(cx.listener(|this, _ev, _window, cx| {
-                                    this.theme_open = !this.theme_open;
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            div()
-                                .id("star-toggle")
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(metrics::SPACE_XS))
-                                .px(px(metrics::SPACE_SM))
-                                .py(px(metrics::SPACE_XS))
-                                .rounded(px(metrics::RADIUS_SM))
-                                .child(star.size(px(18.)).text_color(star_color))
-                                .child(
-                                    div()
-                                        .text_size(px(crate::metrics::FONT_UI))
-                                        .text_color(muted_fg)
-                                        .child(SharedString::from(
-                                            self.i18n.t("starred.star").to_owned(),
-                                        )),
-                                )
-                                .on_click(cx.listener(|this, _ev, _window, cx| {
-                                    this.toggle_star(cx);
-                                })),
-                        ),
-                );
+                                .size(px(16.))
+                                .text_color(muted_fg),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(crate::metrics::FONT_UI))
+                                    .text_color(muted_fg)
+                                    .child(current_theme),
+                            )
+                            .on_click(cx.listener(|this, _ev, _window, cx| {
+                                this.theme_open = !this.theme_open;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id("star-toggle")
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(metrics::SPACE_XS))
+                            .px(px(metrics::SPACE_SM))
+                            .py(px(metrics::SPACE_XS))
+                            .rounded(px(metrics::RADIUS_SM))
+                            .child(star.size(px(18.)).text_color(star_color))
+                            .child(
+                                div()
+                                    .text_size(px(crate::metrics::FONT_UI))
+                                    .text_color(muted_fg)
+                                    .child(SharedString::from(
+                                        self.i18n.t("starred.star").to_owned(),
+                                    )),
+                            )
+                            .on_click(cx.listener(|this, _ev, _window, cx| {
+                                this.toggle_star(cx);
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id("preview-toggle")
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(metrics::SPACE_XS))
+                            .px(px(metrics::SPACE_SM))
+                            .py(px(metrics::SPACE_XS))
+                            .rounded(px(metrics::RADIUS_SM))
+                            .child(
+                                div()
+                                    .text_size(px(crate::metrics::FONT_UI))
+                                    .text_color(if self.preview_open { accent } else { muted_fg })
+                                    .child(SharedString::from(self.i18n.t(if self.preview_open {
+                                        "mode.preview"
+                                    } else {
+                                        "mode.edit"
+                                    }))),
+                            )
+                            .on_click(cx.listener(|this, _ev, window, cx| {
+                                this.toggle_preview(window, cx);
+                            })),
+                    ),
+            );
 
         let mut main_col = div()
             .flex_1()
@@ -1011,7 +1243,10 @@ impl Render for EditorView {
                                     .rounded(px(metrics::RADIUS_SM))
                                     .child(
                                         icons::AppIcon::Star
-                                            .icon(icons::IconStyle::Filled)
+                                            .icon(
+                                                icons::IconState::Active,
+                                                self.settings.icons.style,
+                                            )
                                             .size(px(14.))
                                             .text_color(accent),
                                     )
@@ -1074,6 +1309,12 @@ impl Render for EditorView {
             }))
             .on_action(cx.listener(|this, _: &ToggleStar, _window, cx| {
                 this.toggle_star(cx);
+            }))
+            .on_action(cx.listener(|this, _: &TogglePreview, window, cx| {
+                this.toggle_preview(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SaveDocument, window, cx| {
+                this.save_document(window, cx);
             }))
             .on_action(cx.listener(|this, _: &AcceptCompletion, window, cx| {
                 if this.open {
@@ -1168,6 +1409,7 @@ impl Render for EditorView {
                         icons::AppIcon::Search,
                         self.i18n.t("nav.search"),
                         self.search_open,
+                        self.settings.icons.style,
                         (sidebar_fg, selection),
                         cx.listener(|this, _ev, _window, cx| {
                             this.search_open = !this.search_open;
@@ -1179,6 +1421,7 @@ impl Render for EditorView {
                         icons::AppIcon::Agent,
                         self.i18n.t("nav.agent"),
                         self.side_panel == SidePanel::Agent,
+                        self.settings.icons.style,
                         (sidebar_fg, selection),
                         cx.listener(|this, _ev, _window, cx| {
                             this.toggle_panel(SidePanel::Agent, cx)
@@ -1189,6 +1432,7 @@ impl Render for EditorView {
                         icons::AppIcon::Dashboard,
                         self.i18n.t("nav.dashboard"),
                         self.table_open,
+                        self.settings.icons.style,
                         (sidebar_fg, selection),
                         cx.listener(|this, _ev, window, cx| this.toggle_table(window, cx)),
                     ))
@@ -1197,6 +1441,7 @@ impl Render for EditorView {
                         icons::AppIcon::Star,
                         self.i18n.t("nav.starred"),
                         self.side_panel == SidePanel::Starred,
+                        self.settings.icons.style,
                         (sidebar_fg, selection),
                         cx.listener(|this, _ev, _window, cx| {
                             this.toggle_panel(SidePanel::Starred, cx)
@@ -1261,6 +1506,7 @@ fn nav_item(
     icon: icons::AppIcon,
     label: &str,
     active: bool,
+    policy: crate::settings::IconStyleSetting,
     (fg, selection): (Hsla, Hsla),
     on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
 ) -> impl IntoElement {
@@ -1274,7 +1520,19 @@ fn nav_item(
         .py(px(metrics::SPACE_XS))
         .rounded(px(metrics::RADIUS_SM))
         .when(active, |item| item.bg(selection))
-        .child(icons::in_app(icon).size(px(16.)).text_color(fg))
+        .child(
+            icons::in_app(
+                icon,
+                if active {
+                    icons::IconState::Active
+                } else {
+                    icons::IconState::Idle
+                },
+                policy,
+            )
+            .size(px(metrics::icon_px(crate::metrics::FONT_UI)))
+            .text_color(fg),
+        )
         .child(
             div()
                 .text_size(px(crate::metrics::FONT_UI))
@@ -1975,5 +2233,464 @@ mod tests {
         assert_eq!(lines.len(), 21, "{}", lines.len());
         assert!(lines.iter().all(|line| line.chars().count() <= 1_000));
         assert!(lines[20].contains("2980"), "{}", lines[20]);
+    }
+}
+
+/// สีที่หน้า preview ใช้ (Copy — ยืมเข้า closure ของ element ได้)
+#[derive(Clone, Copy)]
+struct PreviewColors {
+    text: Hsla,
+    muted: Hsla,
+    accent: Hsla,
+    border: Hsla,
+    surface: Hsla,
+}
+
+impl EditorView {
+    /// เปิดโน้ตที่ wikilink อ้างถึง (`[[โน้ต]]`) — หาไฟล์ใน vault จากชื่อ
+    ///
+    /// ไม่เจอ = แจ้งบนหน้าจอ ไม่เงียบ (และไม่เปิดเอกสารอื่นแทน)
+    fn open_by_name(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(root) = self.settings.workspace.root.clone() else {
+            return;
+        };
+        let store = DocumentStore::new(root);
+        let Ok(dataset) = store.list(&SourceSpec::Vault) else {
+            return;
+        };
+        let wanted = name.trim().trim_end_matches(".md").to_owned();
+        let found = dataset.documents.iter().find(|document| {
+            let stem = document
+                .path
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or_default();
+            let full = document.path.to_string_lossy().to_string();
+            stem == wanted || full.trim_end_matches(".md") == wanted
+        });
+        match found.map(|document| document.path.clone()) {
+            Some(path) => self.open_document(&path, window, cx),
+            None => self.report_failure(
+                "notice.link_missing",
+                &[("file", &wanted)],
+                &"wikilink target not found",
+            ),
+        }
+    }
+
+    /// วาดหนึ่งบรรทัดของ preview จาก IR
+    fn preview_block(
+        &self,
+        line: &mylist_core::preview::Line,
+        cx: &mut Context<Self>,
+        colors: PreviewColors,
+    ) -> AnyElement {
+        use mylist_core::preview::Line;
+
+        match line {
+            Line::Heading { level, spans } => {
+                let size = match level {
+                    1 => 24.,
+                    2 => 20.,
+                    3 => 17.,
+                    4 => 15.,
+                    _ => 13.,
+                };
+                div()
+                    .mt(px(metrics::SPACE_MD))
+                    .child(self.preview_spans(spans, size, true, cx, colors))
+                    .into_any_element()
+            }
+            Line::Paragraph(spans) => {
+                self.preview_spans(spans, crate::metrics::FONT_CONTENT, false, cx, colors)
+            }
+            Line::Bullet { depth, spans } => div()
+                .flex()
+                .flex_row()
+                .items_start()
+                .pl(px(*depth as f32 * metrics::SPACE_MD))
+                .child(marker("•", colors.accent))
+                .child(div().flex_1().child(self.preview_spans(
+                    spans,
+                    crate::metrics::FONT_CONTENT,
+                    false,
+                    cx,
+                    colors,
+                )))
+                .into_any_element(),
+            Line::Ordered {
+                depth,
+                number,
+                spans,
+            } => div()
+                .flex()
+                .flex_row()
+                .items_start()
+                .pl(px(*depth as f32 * metrics::SPACE_MD))
+                .child(marker(&format!("{number}."), colors.accent))
+                .child(div().flex_1().child(self.preview_spans(
+                    spans,
+                    crate::metrics::FONT_CONTENT,
+                    false,
+                    cx,
+                    colors,
+                )))
+                .into_any_element(),
+            Line::Task { checked, spans } => div()
+                .flex()
+                .flex_row()
+                .items_start()
+                .gap(px(metrics::SPACE_XS))
+                .child(preview_icon(
+                    if *checked {
+                        icons::AppIcon::CheckboxChecked
+                    } else {
+                        icons::AppIcon::CheckboxUnchecked
+                    },
+                    colors,
+                    self.settings.icons.style,
+                ))
+                .child(div().flex_1().child(self.preview_spans(
+                    spans,
+                    crate::metrics::FONT_CONTENT,
+                    false,
+                    cx,
+                    colors,
+                )))
+                .into_any_element(),
+            Line::Code { language, text } => {
+                let mut block = div()
+                    .p(px(metrics::SPACE_SM))
+                    .rounded(px(metrics::RADIUS_SM))
+                    .border_1()
+                    .border_color(colors.border)
+                    .bg(colors.surface)
+                    .font_family(self.settings.fonts.mono.clone())
+                    .text_size(px(crate::metrics::FONT_CONTENT))
+                    .text_color(colors.text)
+                    .child(SharedString::from(text.clone()));
+                if let Some(language) = language {
+                    block = block.child(
+                        div()
+                            .mt(px(metrics::SPACE_XS))
+                            .text_size(px(crate::metrics::FONT_UI))
+                            .text_color(colors.muted)
+                            .child(SharedString::from(language.clone())),
+                    );
+                }
+                block.into_any_element()
+            }
+            Line::Quote(spans) => div()
+                .pl(px(metrics::SPACE_MD))
+                .border_l_2()
+                .border_color(colors.border)
+                .child(self.preview_spans(
+                    spans,
+                    crate::metrics::FONT_CONTENT,
+                    false,
+                    cx,
+                    PreviewColors {
+                        text: colors.muted,
+                        ..colors
+                    },
+                ))
+                .into_any_element(),
+            Line::Table { header, rows } => {
+                let mut column = div().flex().flex_col().w_full();
+                if !header.is_empty() {
+                    column = column.child(table_row(header, true, colors));
+                }
+                for row in rows {
+                    column = column.child(table_row(row, false, colors));
+                }
+                column.into_any_element()
+            }
+            Line::Callout { icon, color, lines } => {
+                let mut inner = div().flex().flex_col().gap(px(metrics::SPACE_XS)).flex_1();
+                for line in lines {
+                    inner = inner.child(self.preview_block(line, cx, colors));
+                }
+                // สีของ callout (yellow_bg/red_bg/...) ต้องเห็นต่างกันจริง
+                let tint = color.as_deref().and_then(callout_tint);
+                let mut card = div()
+                    .flex()
+                    .flex_row()
+                    .items_start()
+                    .gap(px(metrics::SPACE_SM))
+                    .p(px(metrics::SPACE_SM))
+                    .rounded(px(metrics::RADIUS_MD))
+                    .border_1()
+                    .border_color(tint.map_or(colors.border, |tint| tint.opacity(0.45)))
+                    .bg(tint.map_or(colors.surface, |tint| tint.opacity(0.12)));
+                if let Some(icon) = icon {
+                    card = card.child(
+                        div()
+                            .flex_shrink_0()
+                            .text_size(px(crate::metrics::FONT_CONTENT))
+                            .child(SharedString::from(icon.clone())),
+                    );
+                }
+                card.child(inner).into_any_element()
+            }
+            Line::Media { kind, label } => {
+                let icon = match kind {
+                    mylist_core::preview::MediaKind::Image => icons::AppIcon::Image,
+                    mylist_core::preview::MediaKind::File => icons::AppIcon::Attach,
+                    mylist_core::preview::MediaKind::Video => icons::AppIcon::Video,
+                    mylist_core::preview::MediaKind::Link => icons::AppIcon::ExternalLink,
+                };
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(metrics::SPACE_XS))
+                    .child(preview_icon(icon, colors, self.settings.icons.style))
+                    .child(
+                        div()
+                            .text_size(px(crate::metrics::FONT_CONTENT))
+                            .text_color(colors.muted)
+                            .child(SharedString::from(label.clone())),
+                    )
+                    .into_any_element()
+            }
+            Line::Rule => div()
+                .h(px(1.))
+                .w_full()
+                .my(px(metrics::SPACE_SM))
+                .bg(colors.border)
+                .into_any_element(),
+        }
+    }
+
+    /// วาด span หลายชิ้นในบรรทัดเดียว — wikilink กดได้ เปิดโน้ตปลายทาง
+    fn preview_spans(
+        &self,
+        items: &[mylist_core::preview::Span],
+        size: f32,
+        bold: bool,
+        cx: &mut Context<Self>,
+        colors: PreviewColors,
+    ) -> AnyElement {
+        let mut row = div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_baseline()
+            .gap(px(1.));
+        for (index, span) in items.iter().enumerate() {
+            // ให้ id ตั้งแต่ต้น: ปุ่มที่กดได้ต้องเป็น Stateful element
+            let mut piece = div()
+                .id(SharedString::from(format!("span:{index}:{}", span.text)))
+                .text_size(px(size))
+                .text_color(colors.text)
+                .child(SharedString::from(span.text.clone()));
+            if bold || span.bold {
+                piece = piece.font_weight(gpui::FontWeight::BOLD);
+            }
+            if span.italic {
+                piece = piece.italic();
+            }
+            if span.strike {
+                piece = piece.line_through();
+            }
+            if span.code {
+                piece = piece
+                    .font_family(self.settings.fonts.mono.clone())
+                    .px(px(metrics::SPACE_XS))
+                    .rounded(px(metrics::RADIUS_SM))
+                    .bg(colors.surface);
+            }
+            if span.link.is_some() {
+                piece = piece.text_color(colors.accent).underline();
+            }
+            if let Some(target) = span.wiki_target.clone() {
+                piece = piece
+                    .text_color(colors.accent)
+                    .underline()
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _event, window, cx| {
+                        this.open_by_name(&target, window, cx);
+                    }));
+            }
+            row = row.child(piece);
+        }
+        row.into_any_element()
+    }
+}
+
+/// ไอคอนของ preview — outline เท่านั้น และขนาดอิงตัวอักษรของผู้ใช้
+fn preview_icon(
+    icon: icons::AppIcon,
+    colors: PreviewColors,
+    policy: crate::settings::IconStyleSetting,
+) -> AnyElement {
+    icons::in_app(icon, icons::IconState::Idle, policy)
+        .size(px(metrics::icon_px(crate::metrics::FONT_CONTENT)))
+        .text_color(colors.muted)
+        .into_any_element()
+}
+
+/// หลังหยุดพิมพ์นานเท่านี้ (มิลลิวินาที) จึงเขียนลงดิสก์
+const AUTOSAVE_IDLE_MS: u64 = 1200;
+
+/// สีของการ์ด callout จากชื่อสีใน IR (`yellow_bg`, `red_bg`, `blue_bg`, …)
+fn callout_tint(name: &str) -> Option<Hsla> {
+    let name = name.to_ascii_lowercase();
+    let hue = if name.contains("red") {
+        4.
+    } else if name.contains("orange") {
+        28.
+    } else if name.contains("yellow") {
+        48.
+    } else if name.contains("green") {
+        142.
+    } else if name.contains("blue") {
+        212.
+    } else if name.contains("purple") || name.contains("violet") {
+        268.
+    } else if name.contains("pink") {
+        330.
+    } else {
+        // default/gray หรือชื่อที่ไม่รู้จัก → ใช้สีการ์ดปกติ
+        return None;
+    };
+    Some(gpui::hsla(hue / 360., 0.55, 0.55, 1.))
+}
+
+fn marker(symbol: &str, accent: Hsla) -> AnyElement {
+    div()
+        .flex_shrink_0()
+        .w(px(18.))
+        .text_size(px(crate::metrics::FONT_CONTENT))
+        .text_color(accent)
+        .child(SharedString::from(symbol.to_owned()))
+        .into_any_element()
+}
+
+fn table_row(cells: &[String], bold: bool, colors: PreviewColors) -> AnyElement {
+    let mut row = div()
+        .flex()
+        .flex_row()
+        .items_start()
+        .gap(px(metrics::SPACE_SM))
+        .py(px(2.))
+        .border_b_1()
+        .border_color(colors.border);
+    if bold {
+        row = row.bg(colors.surface);
+    }
+    for cell in cells {
+        let mut piece = div()
+            .flex_1()
+            .text_size(px(crate::metrics::FONT_CONTENT))
+            .text_color(colors.text)
+            .child(SharedString::from(cell.clone()));
+        if bold {
+            piece = piece.font_weight(gpui::FontWeight::BOLD);
+        }
+        row = row.child(piece);
+    }
+    row.into_any_element()
+}
+
+#[cfg(all(test, feature = "desktop-test"))]
+mod screenshot_tests {
+    use super::{EditorView, Settings};
+    use gpui::AppContext;
+
+    /// ถ่ายภาพหน้าจอของแอปจริงแบบ headless (ไม่ต้องมีจอ/X server)
+    ///
+    /// ใช้เมื่อตั้ง `MYLIST_SCREENSHOT=<ไฟล์.ppm>` และ `MYLIST_SHOT_VAULT=<vault>`
+    /// (ไม่ตั้ง = ข้าม เพื่อไม่ให้ CI ปกติต้องมี GPU adapter)
+    #[test]
+    fn screenshot_writes_ppm_when_asked() {
+        let Some(out) = std::env::var_os("MYLIST_SCREENSHOT") else {
+            return;
+        };
+        let vault = std::env::var("MYLIST_SHOT_VAULT").expect("MYLIST_SHOT_VAULT");
+        let note = std::env::var("MYLIST_SHOT_NOTE").unwrap_or_else(|_| "โน้ต.md".to_owned());
+        let preview = std::env::var("MYLIST_SHOT_PREVIEW").is_ok();
+        // ใช้ทำภาพโปรโมต: ธีม/ภาษา/ความละเอียด เลือกได้จาก env
+        let locale = std::env::var("MYLIST_SHOT_LOCALE").unwrap_or_else(|_| "th".to_owned());
+        let mode = std::env::var("MYLIST_SHOT_MODE").unwrap_or_else(|_| "dark".to_owned());
+        let theme =
+            std::env::var("MYLIST_SHOT_THEME").unwrap_or_else(|_| "Default Dark".to_owned());
+        let scale: f32 = std::env::var("MYLIST_SHOT_SCALE")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(1.0);
+        let width: f32 = std::env::var("MYLIST_SHOT_WIDTH")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(1240.0);
+        let height: f32 = std::env::var("MYLIST_SHOT_HEIGHT")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(820.0);
+
+        let document = mylist_core::DocumentStore::new(vault.clone())
+            .read(std::path::Path::new(&note))
+            .expect("อ่านโน้ตตัวอย่างได้");
+        let (body, frontmatter) = (document.body, document.frontmatter);
+
+        let text_system = std::sync::Arc::new(gpui_wgpu::CosmicTextSystem::new("sans-serif"));
+        let mut headless =
+            gpui::HeadlessAppContext::with_platform(text_system, std::sync::Arc::new(()), || {
+                gpui_platform::current_headless_renderer()
+            });
+        // ลงทะเบียนฟอนต์ชุดเดียวกับแอปจริง (Geist/Geist Mono/Noto Sans Thai)
+        // ไม่งั้นภาพที่ได้จะไม่เหมือน production — และไทย/emoji จะเป็นกล่อง
+        let shot_settings = Settings {
+            locale: locale.clone(),
+            ..Default::default()
+        };
+        headless.update(|cx| {
+            gpui::component::init(cx);
+            crate::fonts::install(cx, &shot_settings);
+        });
+
+        let settings = Settings {
+            locale,
+            mode,
+            theme,
+            workspace: crate::settings::WorkspaceSettings {
+                root: Some(vault.clone()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let note_key = note.clone();
+
+        let window = headless
+            .open_window(
+                gpui::size(gpui::px(width), gpui::px(height)),
+                move |window, app| {
+                    app.new(|cx| {
+                        let mut view = EditorView::new(window, cx, settings);
+                        view.preview_open = preview;
+                        view.current_path = Some(note_key);
+                        view.current_frontmatter = frontmatter;
+                        let editor = view.editor.clone();
+                        editor.update(cx, |state, cx| state.set_value(body, window, cx));
+                        view
+                    })
+                },
+            )
+            .expect("เปิดหน้าต่าง headless ได้");
+        if (scale - 1.0).abs() > f32::EPSILON {
+            headless.simulate_window_scale_factor_change(window.into(), scale);
+        }
+        headless.run_until_parked();
+
+        let image = headless
+            .capture_screenshot(window.into())
+            .expect("capture screenshot (ต้องมี GPU adapter ที่ทำ headless ได้)");
+        let (width, height) = (image.width(), image.height());
+        let mut ppm = format!("P6\n{width} {height}\n255\n").into_bytes();
+        let raw = image.as_raw();
+        for start in (0..raw.len()).step_by(4) {
+            ppm.extend_from_slice(&raw[start..start + 3]);
+        }
+        std::fs::write(&out, ppm).expect("เขียนไฟล์ภาพได้");
     }
 }

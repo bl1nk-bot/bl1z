@@ -1,0 +1,178 @@
+version: 2.1
+
+# ⚠️ ใช้ทั้ง 3 แพลตฟอร์ม (ตั้งใจ) — แบ่งงานให้ตรงจุดแข็ง ไม่ให้ซ้ำ (ดู docs/CI.md)
+#   Buildkite    = gate หนักฝั่ง Linux (agent ของเรา → ไม่กินนาทีใคร)
+#   CircleCI     = (1) Windows exe ตอน tag  (2) รายสัปดาห์: full test + coverage
+#                  — ใช้นาทีฟรีของเขาแทนนาที GitHub ที่มีเพดาน
+#   GitHub Actions = CodeQL / dependency-review / publish crate / Linux image
+#
+# ต้องตั้งใน CircleCI project settings:
+#   GH_TOKEN = fine-grained PAT (contents: write) สำหรับแนบไฟล์เข้า Release
+
+jobs:
+  # รายสัปดาห์: full workspace test + coverage (ใช้โควตาฟรี CircleCI ไม่แตะนาที GitHub)
+  linux-coverage:
+    docker:
+      # official image (ไม่ต้อง sudo, มี rustup/cargo มาให้)
+      - image: rust:1-bookworm
+    resource_class: medium
+    steps:
+      - checkout
+
+      - run:
+          name: ติดตั้ง system lib ของ GPUI
+          command: |
+            apt-get update
+            apt-get install -y --no-install-recommends \
+              pkg-config clang cmake libfontconfig1-dev libfreetype6-dev \
+              libxkbcommon-dev libxkbcommon-x11-dev libx11-dev libxcb1-dev \
+              libxcb-randr0-dev libxcb-xfixes0-dev libxcb-shape0-dev libxcb-xkb-dev \
+              libxcb-render0-dev libxcb-shm0-dev libxcb-sync-dev \
+              libwayland-dev libgl1-mesa-dev libegl1-mesa-dev libvulkan-dev \
+              libasound2-dev libssl-dev
+
+      - restore_cache:
+          keys:
+            - cargo-linux-{{ checksum "Cargo.lock" }}
+            - cargo-linux-
+
+      - run:
+          name: เตรียม cargo-llvm-cov (cache ไว้ในเครื่อง runner)
+          command: |
+            rustup component add llvm-tools-preview
+            # pin version: เครื่องมือวัด coverage เปลี่ยนพฤติกรรมได้ถ้าปล่อยลอย
+            command -v cargo-llvm-cov >/dev/null || cargo install cargo-llvm-cov --version 0.9.4 --locked
+
+      - run:
+          name: Full workspace test
+          command: cargo test --workspace --all-features
+
+      - run:
+          name: Coverage (lcov)
+          command: cargo llvm-cov --workspace --all-features --lcov --output-path lcov.info
+
+      - run:
+          name: Codecov (ไม่บังคับ — ไม่ทำให้ job ล้ม)
+          command: |
+            # ไม่มี job เพิ่ม = ไม่มีนาที CI เพิ่ม (อัปจาก job ที่สร้าง lcov อยู่แล้ว)
+            # ห้ามให้ step นี้ทำให้ build แดง: set +e ทั้งบล็อก
+            set +eo pipefail
+            if [ -z "${CODECOV_TOKEN:-}" ]; then
+              echo "ไม่มี CODECOV_TOKEN → ข้าม upload (lcov ถูกเก็บเป็น artifact แล้ว)"
+              exit 0
+            fi
+            # CLI ใหม่ (uploader.codecov.io เก่าเลิกใช้แล้ว → เดิม curl 404 ทำให้ job ล้ม)
+            if ! curl -fsSL -o codecov https://cli.codecov.io/latest/linux/codecov; then
+              echo "โหลด Codecov CLI ไม่ได้ → ข้าม (ไม่ทำให้ job ล้ม)"
+              exit 0
+            fi
+            chmod +x codecov
+            if ./codecov upload-process -f lcov.info -F unittests -t "$CODECOV_TOKEN" --verbose; then
+              echo "อัป coverage สำเร็จ"
+            else
+              echo "อัป Codecov ไม่สำเร็จ — ดูสาเหตุด้านบน (token/repo ยังไม่เปิดใน codecov.io/slug) แล้วข้าม"
+            fi
+            exit 0
+
+      - store_artifacts:
+          path: lcov.info
+          destination: coverage
+
+      - save_cache:
+          key: cargo-linux-{{ checksum "Cargo.lock" }}
+          paths:
+            - ~/.cargo/registry
+            - ~/.cargo/git
+            - target
+
+  windows-exe:
+    # machine image ระบุชัดแทน orb → ไม่มี orb version ที่ลอยได้
+    machine:
+      image: windows-server-2022-gui:current
+    resource_class: windows.medium
+    steps:
+      - checkout
+
+      - run:
+          name: ติดตั้ง Rust (stable)
+          shell: bash.exe
+          command: |
+            curl -sSf -o rustup-init.exe https://win.rustup.rs/x86_64
+            ./rustup-init.exe -y --profile minimal --default-toolchain stable
+            # gh CLI ใช้แนบไฟล์เข้า Release (มีใน choco; ไม่ต้องพึ่ง action ของ GitHub)
+            choco install gh -y --no-progress >/dev/null 2>&1 || true
+
+      - restore_cache:
+          keys:
+            - cargo-win-{{ checksum "Cargo.lock" }}
+            - cargo-win-
+
+      - run:
+          name: Build mylist.exe
+          shell: bash.exe
+          command: |
+            export PATH="$USERPROFILE/.cargo/bin:$PATH"
+            cargo build --release --locked -p mylist --features desktop
+
+      - save_cache:
+          key: cargo-win-{{ checksum "Cargo.lock" }}
+          paths:
+            - ~/.cargo/registry
+            - ~/.cargo/git
+            - target
+
+      - run:
+          name: Zip + sha256
+          shell: bash.exe
+          command: |
+            set -euo pipefail
+            mkdir -p dist
+            cp target/release/mylist.exe dist/
+            cd dist
+            7z a mylist-windows-amd64.zip mylist.exe >/dev/null
+            sha256sum mylist-windows-amd64.zip > mylist-windows-amd64.zip.sha256
+
+      - store_artifacts:
+          path: dist
+          destination: windows
+
+      - run:
+          name: แนบเข้า GitHub Release (tag app-v* เท่านั้น)
+          shell: bash.exe
+          command: |
+            set -euo pipefail
+            export PATH="/c/Program Files/GitHub CLI:$PATH"
+            : "${GH_TOKEN:?ต้องตั้ง GH_TOKEN ใน CircleCI project settings}" 
+            if [ -z "${CIRCLE_TAG:-}" ]; then
+              echo "ไม่ใช่ tag — ข้ามการแนบรีลีส"
+              exit 0
+            fi
+            VERSION="${CIRCLE_TAG#app-v}"
+            TAG="$CIRCLE_TAG"
+            gh release view "$TAG" >/dev/null 2>&1 || \
+              gh release create "$TAG" --title "mylist $VERSION" --generate-notes
+            gh release upload "$TAG" \
+              "dist/mylist-windows-amd64.zip" \
+              "dist/mylist-windows-amd64.zip.sha256" --clobber
+
+workflows:
+  windows-exe:
+    jobs:
+      - windows-exe:
+          filters:
+            tags:
+              only: /^app-v.*/
+            branches:
+              ignore: /.*/
+
+  # รายสัปดาห์ (ไม่ใช่ทุก push): ใช้โควตาฟรีของ CircleCI ให้คุ้ม
+  # ตรวจ full workspace + coverage — สองอย่างที่ Buildkite/GitHub ยังไม่ได้ทำ
+  weekly-coverage:
+    triggers:
+      - schedule:
+          cron: "0 4 * * 1"   # จันทร์ 04:00 UTC
+          filters:
+            branches:
+              only: [main]
+    jobs:
+      - linux-coverage

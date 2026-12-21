@@ -58,6 +58,13 @@ notice:
   markers_save_failed: Couldn't save bookmarks. See the log for details.
   settings_save_failed: Couldn't save settings. See the log for details.
   open_failed: "Couldn't open {file}. See the log for details."
+  save_failed: "Couldn't save {file}. See the log for details."
+  save_no_file: "Couldn't save: no note is open."
+  link_missing: "Couldn't find the note {file}."
+  save_conflict: "{file} changed on disk — not overwritten. Open it again to keep both versions."
+mode:
+  edit: Edit
+  preview: Preview
 table:
   empty: No table yet. Set workspace.table to a .base, .csv or .tsv file.
   not_configured: Set workspace.root and workspace.table in settings to show a table.

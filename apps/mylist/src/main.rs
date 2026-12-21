@@ -13,6 +13,8 @@ mod autocomplete;
 #[cfg(feature = "desktop")]
 mod editor;
 #[cfg(feature = "desktop")]
+mod fonts;
+#[cfg(feature = "desktop")]
 mod icons;
 #[cfg(feature = "desktop")]
 mod keymap;
@@ -68,6 +70,8 @@ mod gui {
             .run(move |cx| {
                 // ธีมทั้งหมดมาจาก JSON ตาม settings.theme; ภาษาตาม settings.locale
                 gpui::component::init(cx);
+                // ฟอนต์: ฝังมากับไบนารีและลงทะเบียนตรงนี้ — ไม่พึ่ง fontconfig ของเครื่อง
+                crate::fonts::install(cx, &settings);
                 crate::themes::init(cx, &settings);
                 crate::keymap::bind(cx, &settings);
 

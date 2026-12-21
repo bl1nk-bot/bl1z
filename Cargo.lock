@@ -772,7 +772,6 @@ dependencies = [
  "image",
  "imagesize",
  "resvg",
- "serde_yaml",
  "tempfile",
  "thiserror 2.0.21",
 ]
@@ -1144,6 +1143,7 @@ dependencies = [
  "iana-time-zone",
  "js-sys",
  "num-traits",
+ "serde",
  "wasm-bindgen",
  "windows-link 0.2.1",
 ]
@@ -1695,6 +1695,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ab8ecd87370524b461f8557c119c405552c396ed91fc0a8eec68679eab26f94a"
 dependencies = [
  "libloading",
+]
+
+[[package]]
+name = "doc"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -4659,6 +4669,7 @@ dependencies = [
  "base-view",
  "gpui-kit",
  "gpui_platform",
+ "gpui_renderer_wgpu",
  "image",
  "mylist-core",
  "rust-embed",
@@ -4672,6 +4683,7 @@ name = "mylist-core"
 version = "0.1.0"
 dependencies = [
  "bl1z",
+ "doc",
  "nucleo-matcher",
  "serde",
  "serde_json",

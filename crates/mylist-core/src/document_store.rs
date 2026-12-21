@@ -30,6 +30,13 @@ pub enum SourceSpec {
 pub struct Dataset {
     pub documents: Vec<Document>,
 }
+/// หลักฐานว่าไฟล์บนดิสก์เป็นเวอร์ชันเดียวกับที่เราเปิดมา
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fingerprint {
+    pub modified: Option<std::time::SystemTime>,
+    pub len: u64,
+}
+
 #[derive(Debug)]
 pub enum DocumentStoreError {
     Missing {
@@ -50,6 +57,10 @@ pub enum DocumentStoreError {
         path: PathBuf,
         source: std::io::Error,
     },
+    /// ไฟล์บนดิสก์เปลี่ยนไปหลังเปิด (มีคน/เครื่องมืออื่นแก้) — ไม่เขียนทับ
+    Conflict {
+        path: PathBuf,
+    },
 }
 impl fmt::Display for DocumentStoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -65,6 +76,11 @@ impl fmt::Display for DocumentStoreError {
                 write!(f, "restore destination already exists: {}", path.display())
             }
             Self::Io { path, source } => write!(f, "I/O error ({}): {source}", path.display()),
+            Self::Conflict { path } => write!(
+                f,
+                "document changed on disk since it was opened: {}",
+                path.display()
+            ),
         }
     }
 }
@@ -167,6 +183,34 @@ impl DocumentStore {
             .map(|documents| Dataset { documents })
     }
 
+    /// ลายนิ้วมือของไฟล์บนดิสก์ — ใช้ตรวจว่าไฟล์ถูกแก้จากข้างนอกก่อนเขียนทับ
+    pub fn fingerprint(&self, relative: &Path) -> Option<Fingerprint> {
+        let metadata = fs::metadata(self.root.join(relative)).ok()?;
+        Some(Fingerprint {
+            modified: metadata.modified().ok(),
+            len: metadata.len(),
+        })
+    }
+
+    /// เขียนโดยยืนยันว่าไฟล์บนดิสก์ยังเหมือนตอนเปิด (`expected`)
+    ///
+    /// `None` = ไม่ตรวจ (ใช้ตอนสร้างไฟล์ใหม่หรือผู้เรียกไม่ได้เปิดมาก่อน)
+    pub fn write_checked(
+        &self,
+        document: &Document,
+        expected: Option<Fingerprint>,
+    ) -> Result<(), DocumentStoreError> {
+        if let Some(expected) = expected {
+            let current = self.fingerprint(&document.path);
+            if current != Some(expected) {
+                return Err(DocumentStoreError::Conflict {
+                    path: document.path.clone(),
+                });
+            }
+        }
+        self.write(document)
+    }
+
     pub fn write(&self, document: &Document) -> Result<(), DocumentStoreError> {
         self.validate_relative_path(&document.path)?;
         if document
@@ -178,21 +222,27 @@ impl DocumentStore {
             return Err(self.unsafe_path(&document.path, "filename is not valid UTF-8"));
         }
         let path = self.root.join(&document.path);
-        match fs::symlink_metadata(&path) {
+        let existing_frontmatter = match fs::symlink_metadata(&path) {
             // ไฟล์เดิมต้องผ่านการตรวจความปลอดภัยและอ่านได้ก่อนถูกเขียนทับ
             // (สิทธิ์ไฟล์เดิมคงไว้โดย atomic_file)
             Ok(_) => {
-                self.checked_existing_path(&document.path)?;
+                let safe = self.checked_existing_path(&document.path)?;
                 self.read(&document.path)?;
+                let raw = fs::read_to_string(&safe).map_err(|source| DocumentStoreError::Io {
+                    path: document.path.clone(),
+                    source,
+                })?;
+                let (parsed, _) = parse_markdown(&document.path, &raw)?;
+                raw_frontmatter_block(&raw).map(|block| (block.to_owned(), parsed))
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(source) => {
                 return Err(DocumentStoreError::Io {
                     path: document.path.clone(),
                     source,
                 });
             }
-        }
+        };
         let parent = self.checked_parent_for_create(&document.path)?;
         fs::create_dir_all(&parent).map_err(|source| DocumentStoreError::Io {
             path: document.path.clone(),
@@ -210,11 +260,18 @@ impl DocumentStore {
                     reason: source.to_string(),
                 }
             })?;
-        let contents = if document.frontmatter.is_empty() {
-            document.body.clone()
-        } else {
-            format!("---\n{yaml}---\n{}", document.body)
+        let yaml_block = match &existing_frontmatter {
+            // ค่า property ไม่เปลี่ยน → คงบล็อกเดิมเป๊ะ (comment + ลำดับ key อยู่ครบ)
+            Some((block, parsed)) if *parsed == document.frontmatter => block.clone(),
+            _ if document.frontmatter.is_empty() => String::new(),
+            _ => format!("---\n{yaml}---\n"),
         };
+        // บล็อกเดิมอาจไม่มี \n ปิดท้าย (ไฟล์ที่จบที่ delimiter) — ต้องกันไม่ให้ไปติดกับ body
+        let mut contents = yaml_block;
+        if !contents.is_empty() && !contents.ends_with('\n') {
+            contents.push('\n');
+        }
+        contents.push_str(&document.body);
         crate::atomic_file::replace(&path, contents.as_bytes()).map_err(|source| {
             DocumentStoreError::Io {
                 path: document.path.clone(),
@@ -1024,34 +1081,54 @@ fn normalize(path: &Path) -> PathBuf {
     out
 }
 
+/// บล็อก frontmatter ดิบของไฟล์เดิม (รวม `---` เปิด/ปิด) — ใช้คงรูปแบบเดิมตอนเขียนกลับ
+///
+/// เขียนกลับด้วยการประกอบ YAML ใหม่จาก BTreeMap จะเสีย comment และลำดับ key
+/// ของผู้ใช้ จึงใช้บล็อกเดิมเมื่อค่าที่อ่านได้ยังเท่ากับค่าที่จะเขียน
+/// ขอบเขตของบล็อก frontmatter: (จุดเริ่ม yaml, จุดเริ่ม body, จุดจบทั้งบล็อกรวม delimiter)
+///
+/// ที่เดียวที่รู้กฎ `---` / `...` และ CRLF — ตัวอ่านกับตัวเขียนบล็อกดิบใช้ร่วมกัน
+fn frontmatter_bounds(raw: &str) -> Option<(usize, usize, usize)> {
+    let prefix_len = if raw.starts_with("---\n") {
+        4
+    } else if raw.starts_with("---\r\n") {
+        5
+    } else {
+        return None;
+    };
+    let after = &raw[prefix_len..];
+    let mut cursor = 0;
+    for line in after.split_inclusive(['\n']) {
+        let clean = line.trim_end_matches(['\r', '\n']);
+        if clean == "---" || clean == "..." {
+            let yaml_end = prefix_len + cursor;
+            let block_end = yaml_end + line.len();
+            return Some((prefix_len, yaml_end, block_end));
+        }
+        cursor += line.len();
+    }
+    None
+}
+
+fn raw_frontmatter_block(raw: &str) -> Option<&str> {
+    let (_, _, block_end) = frontmatter_bounds(raw)?;
+    Some(&raw[..block_end])
+}
+
 fn parse_markdown(
     path: &Path,
     raw: &str,
 ) -> Result<(BTreeMap<String, PropertyValue>, String), DocumentStoreError> {
-    let (after, prefix_len) = if let Some(x) = raw.strip_prefix("---\n") {
-        (x, 4)
-    } else if let Some(x) = raw.strip_prefix("---\r\n") {
-        (x, 5)
-    } else {
+    let Some((yaml_start, yaml_end, body_start)) = frontmatter_bounds(raw) else {
+        if raw.starts_with("---") {
+            return Err(DocumentStoreError::Corrupt {
+                path: path.to_path_buf(),
+                reason: "frontmatter has no closing delimiter".into(),
+            });
+        }
         return Ok((BTreeMap::new(), raw.to_owned()));
     };
-    let mut cursor = 0;
-    let mut closing = None;
-    for line in after.split_inclusive(['\n']) {
-        let clean = line.trim_end_matches(['\r', '\n']);
-        if clean == "---" || clean == "..." {
-            closing = Some((cursor, cursor + line.len()));
-            break;
-        }
-        cursor += line.len();
-    }
-    let Some((yaml_end, body_start)) = closing else {
-        return Err(DocumentStoreError::Corrupt {
-            path: path.to_path_buf(),
-            reason: "frontmatter has no closing delimiter".into(),
-        });
-    };
-    let yaml = &after[..yaml_end];
+    let yaml = &raw[yaml_start..yaml_end];
     let value = if yaml.trim().is_empty() {
         serde_yaml::Value::Mapping(serde_yaml::Mapping::new())
     } else {
@@ -1074,6 +1151,5 @@ fn parse_markdown(
         })?;
         frontmatter.insert(key.to_owned(), value.clone());
     }
-    let _ = prefix_len;
-    Ok((frontmatter, after[body_start..].to_owned()))
+    Ok((frontmatter, raw[body_start..].to_owned()))
 }

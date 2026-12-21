@@ -1,6 +1,6 @@
 # Rust build artifacts
+# (Cargo.lock ถูก commit — workspace นี้มี binary/app และ CI ใช้ --locked)
 target/
-Cargo.lock
 
 # Node.js / npm
 node_modules/

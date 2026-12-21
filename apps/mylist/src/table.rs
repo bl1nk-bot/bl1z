@@ -92,10 +92,14 @@ pub fn render(model: Rc<ViewModel>, cx: &App) -> AnyElement {
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 // ไอคอนไม่หดเมื่อชื่อคอลัมน์ยาว; ชื่อที่ยาวเกินถูกตัดด้วย …
                 .child(
-                    crate::icons::in_app(icon_for(kind))
-                        .size(px(12.))
-                        .flex_shrink_0()
-                        .text_color(colors.muted),
+                    crate::icons::in_app(
+                        icon_for(kind),
+                        crate::icons::IconState::Idle,
+                        crate::settings::IconStyleSetting::Auto,
+                    )
+                    .size(px(12.))
+                    .flex_shrink_0()
+                    .text_color(colors.muted),
                 )
                 .child(div().min_w_0().truncate().child(SharedString::from(label)))
                 .border_color(colors.table_line)

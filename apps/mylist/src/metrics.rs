@@ -9,6 +9,14 @@ pub const FONT_UI: f32 = 12.0;
 /// ตัวอักษรเนื้อหา (ค่าในตาราง/เนื้อหาเอกสาร)
 pub const FONT_CONTENT: f32 = 10.0;
 
+/// ขนาดไอคอนตามขนาดตัวอักษรที่ผู้ใช้ตั้งไว้ (ไม่ฝังค่าตายตัว)
+///
+/// ไอคอน Fluent 20px ออกแบบมาที่น้ำหนักเส้น 1.5 — ขยาย/ย่อตามตัวอักษร
+/// เพื่อให้ยัง "พอดีตา" เมื่อผู้ใช้เปลี่ยนขนาดฟอนต์ใน settings
+pub fn icon_px(font_px: f32) -> f32 {
+    (font_px * 1.25).round().clamp(14.0, 30.0)
+}
+
 pub const RADIUS_SM: f32 = 4.0;
 pub const RADIUS_MD: f32 = 8.0;
 pub const RADIUS_LG: f32 = 12.0;

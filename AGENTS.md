@@ -35,6 +35,8 @@
 - host แบบ headless เปิดหน้าต่าง GUI ไม่ได้ — ให้บอกคำสั่ง `cargo run -p mylist --features desktop` แทนการอ้างว่าตรวจด้วยตา
 - `scripts/verify.sh` ข้าม render probe เองเมื่อไม่มี `/dev/dri` และไม่มี `DISPLAY`/`WAYLAND_DISPLAY` จึงไม่ต้องใส่ `--no-render` บนเครื่องที่ไม่มี GPU
 - `.claude/settings.json` ของ repo มี hook ที่รัน `scripts/verify.sh --no-render` ก่อนทุก `git commit` (timeout 1200 วินาที เพราะ cold test ราว 10 นาที) ถ้าไม่ผ่านจะบล็อก commit
+- ก่อนลบ/รวมเอกสารหรือคอมเมนต์: `python3 tools/doc_inventory.py` แล้วอ่าน `dist/inventory.md` (~50 บรรทัด) แทนการเปิดอ่านทุกไฟล์; `dist/inventory.json` คือของให้เอไอเจาะต่อ
+- ก่อน `git rm` เอกสารทุกครั้ง: `python3 tools/doc_inventory.py --check <ไฟล์>` — `safe: true` เท่านั้นจึงลบ; `safe: false` แปลว่ายังมี refs ให้แก้/ย้ายก่อน
 
 ## กติกาแก้ไข
 ข้อตกลงตามที่นิยามไว้ต้นไฟล์ต้องถูกเขียนไว้ในไฟล์นี้; ถ้าโค้ดไม่ตรงกับข้อตกลง ให้แก้โค้ดหรืออัปเดตไฟล์นี้ทันที
