@@ -628,6 +628,10 @@ impl EditorView {
         };
         let store = DocumentStore::new(root);
         self.persist_markers();
+        // สลับโน้ต = เขียนของเดิมก่อน ไม่งั้นงานที่แก้ค้างไว้ (ยังไม่ครบ autosave debounce) หาย
+        if self.dirty {
+            self.flush(cx);
+        }
         let document = match store.read(path) {
             Ok(document) => document,
             Err(error) => {
