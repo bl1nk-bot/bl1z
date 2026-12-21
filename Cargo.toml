@@ -12,6 +12,8 @@ members = [
     "crates/doc",
     "crates/mylist-core",
 ]
+# vendor/ คือ crate ต้นทางที่ patch ไว้ ไม่ใช่สมาชิก workspace
+exclude = ["vendor"]
 
 # บิ้วระหว่างพัฒนา (cargo build/test/run -p <แพ็คเกจ>) ตั้งตามแบบ Zed
 # debug = "limited": เก็บแค่ข้อมูลบรรทัดพอให้ backtrace อ่านได้ ลดงาน codegen และลิงก์ของ GPUI
@@ -41,3 +43,40 @@ opt-level = 3
 opt-level = 3
 lto = true
 codegen-units = 1
+
+# crate ต้นทางที่แก้ dependency ให้ทั้ง workspace ใช้เวอร์ชันเดียว (ไม่คอมไพล์ซ้ำ)
+[patch.crates-io]
+gpui = { path = "vendor/gpui" }
+gpui_scheduler = { path = "vendor/gpui_scheduler" }
+gpui-base = { path = "vendor/gpui-base" }
+gpui-component = { path = "vendor/gpui-component" }
+gpui-kit = { path = "vendor/gpui-kit" }
+gpui-kit-assets = { path = "vendor/gpui-kit-assets" }
+proptest-macro = { path = "vendor/proptest-macro" }
+oo7 = { path = "vendor/oo7" }
+futures-macro = { path = "vendor/futures-macro" }
+a2ui-image = { path = "vendor/a2ui-image" }
+rusty-fork = { path = "vendor/rusty-fork" }
+av-scenechange = { path = "vendor/av-scenechange" }
+derive_more-impl = { path = "vendor/derive_more-impl" }
+postage = { path = "vendor/postage" }
+filedescriptor = { path = "vendor/filedescriptor" }
+flume = { path = "vendor/flume" }
+zed-xim = { path = "vendor/zed-xim" }
+accesskit_consumer = { path = "vendor/accesskit_consumer" }
+gpu-allocator = { path = "vendor/gpu-allocator" }
+naga = { path = "vendor/naga" }
+wgpu-core = { path = "vendor/wgpu-core" }
+naga-types = { path = "vendor/naga-types" }
+rust-i18n = { path = "vendor/rust-i18n" }
+rust-i18n-support = { path = "vendor/rust-i18n-support" }
+num-bigint-dig = { path = "vendor/num-bigint-dig" }
+markup5ever = { path = "vendor/markup5ever" }
+string_cache = { path = "vendor/string_cache" }
+string_cache_codegen = { path = "vendor/string_cache_codegen" }
+lsp-types = { path = "vendor/lsp-types" }
+fluent-uri = { path = "vendor/fluent-uri" }
+ring = { path = "vendor/ring" }
+cosmic-text = { path = "vendor/cosmic-text" }
+criterion = { path = "vendor/criterion" }
+criterion-plot = { path = "vendor/criterion-plot" }
