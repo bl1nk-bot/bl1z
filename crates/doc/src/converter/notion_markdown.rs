@@ -1330,6 +1330,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn html_table_is_written_back_as_html_not_gfm() {
+        // ไฟล์ที่ผู้ใช้ import มาจาก HTML/Lark ต้องกลับไปเป็นสำเนียงเดิม ไม่ถูกยัดเป็น GFM
+        let source = "<table>\n\t<tr>\n\t\t<td>ชื่อ</td>\n\t\t<td>จำนวน</td>\n\t</tr>\n\t<tr>\n\t\t<td>หนึ่ง</td>\n\t\t<td>1</td>\n\t</tr>\n</table>\n";
+        let document = NotionMarkdownConverter::from_platform(source.to_owned()).expect("parse");
+        let rendered = NotionMarkdownConverter::from_universal(&document).expect("render");
+        assert!(rendered.contains("<table>"), "ต้องคงสำเนียง HTML: {rendered}");
+        assert!(
+            !rendered.contains("| --- |"),
+            "ต้องไม่ถูกแปลงเป็น GFM: {rendered}"
+        );
+        assert!(
+            rendered.contains("ชื่อ") && rendered.contains("จำนวน"),
+            "หัวตารางต้องอยู่ครบ"
+        );
+    }
+
+    #[test]
     fn unclosed_openers_do_not_rescan_the_whole_line() {
         // '[' ค้าง 20k ตัว: ก่อนมี guard ตัวนี้จะสแกนซ้ำจนเป็น O(n²) (ค้างเป็นนาที)
         let input = "[".repeat(20_000);

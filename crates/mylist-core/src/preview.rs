@@ -243,10 +243,14 @@ fn push_blocks(blocks: &[UniversalBlock], depth: usize, out: &mut Vec<Line>) {
                     out.extend(rest);
                 }
             }
-            UniversalBlock::Table { rows, header, .. } => out.push(Line::Table {
-                header: header.as_deref().map(cells).unwrap_or_default(),
-                rows: rows.iter().map(cells_of_row).collect(),
-            }),
+            UniversalBlock::Table { rows, header, .. } => {
+                // รับทั้งสองสำเนียง: GFM เก็บหัวใน `header`, HTML/Lark เก็บเป็นแถว Header
+                let (header_cells, body) = doc::ir::table::split_header(rows, header);
+                out.push(Line::Table {
+                    header: cells(&header_cells),
+                    rows: body.iter().map(cells_of_row).collect(),
+                })
+            }
             UniversalBlock::Callout {
                 icon,
                 color,
@@ -571,6 +575,26 @@ mod tests {
             panic!("ต้องเป็นย่อหน้า: {parsed:?}");
         };
         assert!(spans.iter().any(|span| span.wiki_target.is_some()));
+    }
+
+    #[test]
+    fn html_table_keeps_its_header_row() {
+        // ตารางจาก HTML/Lark: หัวอยู่ในแถวแรก (row_type = Header) ไม่ใช่ field `header`
+        let source = "<table>\n\t<tr>\n\t\t<td>ชื่อ</td>\n\t\t<td>จำนวน</td>\n\t</tr>\n\t<tr>\n\t\t<td>หนึ่ง</td>\n\t\t<td>1</td>\n\t</tr>\n</table>\n";
+        let parsed = lines(source).expect("parse");
+        let table = parsed
+            .iter()
+            .find_map(|line| match line {
+                Line::Table { header, rows } => Some((header.clone(), rows.clone())),
+                _ => None,
+            })
+            .expect("ต้องได้ตาราง");
+        assert_eq!(
+            table.0,
+            vec!["ชื่อ".to_owned(), "จำนวน".to_owned()],
+            "หัวตารางต้องไม่หาย"
+        );
+        assert_eq!(table.1.len(), 1, "แถวหัวต้องไม่ถูกนับเป็นข้อมูล: {table:?}");
     }
 
     #[test]
