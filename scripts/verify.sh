@@ -20,13 +20,16 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 cargo fmt --all -- --check
-cargo check --workspace --all-features
+# check ทุก target แล้วกันไม่ให้ crate ไหนคอมไพล์ซ้ำ (ซ้ำแล้วบิ้วช้าลง)
+cargo check --workspace --all-targets --all-features --message-format=json-diagnostic-rendered-ansi \
+    | python3 tools/check_duplicate_crates.py
 # vendored GPUI crates ไม่อยู่ใน workspace members (ดู root Cargo.toml)
 # จึงถูกตรวจผ่าน dependency path จริงเท่านั้น
 cargo test --workspace --all-features
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 # เครื่องมือ release (python): ตรวจว่า bump-versions.sh ยังปฏิเสธ mapping ที่ผิดรูปแบบ
 python3 tools/test_bump_versions.py
+python3 tools/test_check_duplicate_crates.py
 # กัน drift: actions ต้องเป็น SHA, docker ต้องมี digest, toolchain/gpui ต้อง exact
 python3 tools/check_pinning.py
 if [ "$run_render" = 1 ]; then
