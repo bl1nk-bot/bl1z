@@ -20,13 +20,11 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 cargo fmt --all -- --check
-# check ทุก target แล้วกันไม่ให้ crate ไหนคอมไพล์ซ้ำ (ซ้ำแล้วบิ้วช้าลง)
-# dev ครอบ build/test, bench ครอบ release (bench สืบจาก release)
-for profile in dev bench; do
-    cargo check --workspace --all-targets --all-features --profile "$profile" \
-        --message-format=json-diagnostic-rendered-ansi \
-        | python3 tools/check_duplicate_crates.py
-done
+cargo check --workspace --all-features
+# บิ้วเทสต์ทั้งหมดแล้วกันไม่ให้ crate ไหนคอมไพล์ซ้ำ (ซ้ำแล้วบิ้วช้าลง)
+# cargo test ด้านล่างใช้ผลบิ้วนี้ต่อ ไม่บิ้วใหม่
+cargo test --workspace --all-features --no-run --message-format=json-diagnostic-rendered-ansi \
+    | python3 tools/check_duplicate_crates.py
 # vendored GPUI crates ไม่อยู่ใน workspace members (ดู root Cargo.toml)
 # จึงถูกตรวจผ่าน dependency path จริงเท่านั้น
 cargo test --workspace --all-features

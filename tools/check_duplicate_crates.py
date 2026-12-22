@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
-"""กันไม่ให้ crate ถูกคอมไพล์ซ้ำ (สองเวอร์ชัน หรือเวอร์ชันเดียวแต่ feature/profile ต่างกัน)
+"""กันไม่ให้ crate ถูกคอมไพล์ซ้ำ
 
-อ่าน JSON จาก `cargo ... --message-format=json-diagnostic-rendered-ansi` ทาง stdin
-พิมพ์ข้อความของ compiler ออก stderr ตามปกติ และ exit 1 เมื่อพบ crate ที่คอมไพล์ซ้ำ
+cargo ตั้ง hash ในชื่อไฟล์ผลลัพธ์ (`lib<ชื่อ>-<hash>.rlib`) ต่อหน่วยคอมไพล์หนึ่งหน่วย
+hash ต่างกันเมื่อเวอร์ชัน แหล่ง feature หรือ profile ต่างกัน (รวมค่าที่ JSON ไม่พิมพ์
+เช่น codegen-units, strip, panic) crate เดียวมีหลาย hash = คอมไพล์หลายรอบ
 
-ใช้: cargo check --workspace --all-targets --all-features \
+อ่าน JSON จาก cargo ทาง stdin พิมพ์ข้อความของ compiler ออก stderr ตามปกติ
+และ exit 1 เมื่อพบ crate ที่คอมไพล์ซ้ำ ต้องเป็นผลจากการบิ้วจริง (build/test --no-run)
+ไม่ใช่ `cargo check` เพราะ check บิ้ว proc-macro/build.rs เต็มแต่ check ฝั่งแอป hash จึงต่างเสมอ
+
+ใช้: cargo test --workspace --all-features --no-run \
        --message-format=json-diagnostic-rendered-ansi | python3 tools/check_duplicate_crates.py
 """
 
@@ -12,11 +17,15 @@ from __future__ import annotations
 
 import collections
 import json
+import re
 import sys
+
+# hash 16 ตัวท้ายชื่อไฟล์ lib (rlib/rmeta และ proc-macro .so/.dylib/.dll)
+UNIT_HASH = re.compile(r"-([0-9a-f]{16})\.(?:rlib|rmeta|so|dylib|dll|a|lib)$")
 
 
 def main() -> int:
-    units: dict[str, set[tuple]] = collections.defaultdict(set)
+    units: dict[str, dict[str, str]] = collections.defaultdict(dict)
     for line in sys.stdin:
         try:
             msg = json.loads(line)
@@ -32,31 +41,22 @@ def main() -> int:
         # ชุดทดสอบ, build script และ binary เป็นของคนละหน่วยกับ lib อยู่แล้ว ไม่ใช่การซ้ำ
         if profile.get("test") or set(target["kind"]) & {"custom-build", "bin", "test", "bench", "example"}:
             continue
-        # package_id เต็ม (แหล่ง + เวอร์ชัน) กับทุกค่าของ profile ที่ทำให้ต้องคอมไพล์แยก
-        units[target["name"]].add(
-            (
-                msg["package_id"],
-                tuple(msg["features"]),
-                profile.get("opt_level"),
-                str(profile.get("debuginfo")),
-                profile.get("debug_assertions"),
-                profile.get("overflow_checks"),
-            )
-        )
+        for filename in msg.get("filenames", []):
+            match = UNIT_HASH.search(filename)
+            if match:
+                units[target["name"]][match.group(1)] = (
+                    f'{msg["package_id"]} features={msg["features"]} profile={profile}'
+                )
 
-    dups = {name: sorted(v) for name, v in units.items() if len(v) > 1}
+    dups = {name: found for name, found in units.items() if len(found) > 1}
     if not dups:
         print(f"no duplicate crates: {len(units)} crates compiled once each")
         return 0
     print(f"crate ที่คอมไพล์ซ้ำ {len(dups)} ตัว (ใช้ `cargo tree -d -i <crate>` หาที่มา):", file=sys.stderr)
-    for name, variants in sorted(dups.items()):
+    for name, found in sorted(dups.items()):
         print(f"  {name}:", file=sys.stderr)
-        for package_id, features, opt, debug, assertions, overflow in variants:
-            print(
-                f"    {package_id} features={list(features)} opt={opt} debug={debug}"
-                f" debug_assertions={assertions} overflow_checks={overflow}",
-                file=sys.stderr,
-            )
+        for unit_hash, detail in sorted(found.items()):
+            print(f"    {unit_hash} {detail}", file=sys.stderr)
     return 1
 
 

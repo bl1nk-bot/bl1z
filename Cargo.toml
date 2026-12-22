@@ -34,10 +34,12 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
-# release และ bench (สืบจาก release): proc-macro/build.rs ต้อง opt-level เท่ากัน
-# crate ที่ใช้ทั้งสองฝั่งจึงคอมไพล์ครั้งเดียว
+# release และ bench (สืบจาก release): proc-macro/build.rs ต้องตั้ง opt-level, codegen-units
+# และ strip เท่ากับ release ไม่งั้น crate ที่ใช้ทั้งสองฝั่งถูกคอมไพล์แยกสองรอบ
 [profile.release.build-override]
 opt-level = 3
+codegen-units = 1
+strip = true
 
 [profile.bench]
 opt-level = 3

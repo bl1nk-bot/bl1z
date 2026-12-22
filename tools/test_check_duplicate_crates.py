@@ -9,7 +9,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def artifact(pkg, name="lib", kind=("lib",), features=(), test=False, opt="0",
-             source="registry+https://github.com/rust-lang/crates.io-index"):
+             source="registry+https://github.com/rust-lang/crates.io-index", unit=None):
+    # cargo ตั้ง hash ในชื่อไฟล์ต่อหน่วยคอมไพล์ (สุ่มจากค่าที่ต่างกัน ถ้าไม่ระบุ unit)
+    unit = unit or f"{abs(hash((pkg, name, tuple(kind), tuple(features), test, opt, source))):016x}"[:16]
     return json.dumps({
         "reason": "compiler-artifact",
         "package_id": f"{source}#{pkg}",
@@ -17,6 +19,7 @@ def artifact(pkg, name="lib", kind=("lib",), features=(), test=False, opt="0",
         "features": list(features),
         "profile": {"opt_level": opt, "debuginfo": 1, "debug_assertions": True,
                     "overflow_checks": True, "test": test},
+        "filenames": [f"/t/deps/lib{name}-{unit}.rlib", f"/t/deps/lib{name}-{unit}.rmeta"],
     })
 
 
@@ -52,6 +55,21 @@ result = check(
 assert result.returncode != 0, result
 assert "git+https://github.com/zed-industries/zed" in result.stderr
 
+# ทุกค่าที่ cargo พิมพ์ตรงกัน แต่ hash ของไฟล์ต่างกัน (เช่น codegen-units, strip, panic ต่าง) = ซ้ำ
+result = check(
+    artifact("regex@1.13.2", "regex", unit="b938dc728640c67e"),
+    artifact("regex@1.13.2", "regex", unit="9efd9c98d2c5eed3"),
+)
+assert result.returncode != 0, result
+assert "b938dc728640c67e" in result.stderr and "9efd9c98d2c5eed3" in result.stderr
+
+# ไฟล์ .rlib กับ .rmeta ของหน่วยเดียวกัน (hash เดียวกัน) ส่งมาซ้ำ = ไม่ซ้ำ
+result = check(
+    artifact("regex@1.13.2", "regex", unit="b938dc728640c67e"),
+    artifact("regex@1.13.2", "regex", unit="b938dc728640c67e"),
+)
+assert result.returncode == 0, result
+
 # lib กับชุดทดสอบของมันเอง, build script และ binary ไม่ใช่การซ้ำ
 result = check(
     artifact("bl1z@0.2.16", "bl1z"),
@@ -62,4 +80,4 @@ result = check(
 )
 assert result.returncode == 0, result
 
-print("check_duplicate_crates: จับเวอร์ชัน/feature/profile/แหล่งที่ซ้ำ ไม่จับชุดทดสอบ/build script/binary")
+print("check_duplicate_crates: จับหน่วยคอมไพล์ที่ hash ต่าง (เวอร์ชัน/feature/profile/แหล่ง) ไม่จับชุดทดสอบ/build script/binary")
