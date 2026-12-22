@@ -1,0 +1,15 @@
+# ใช้กับการ build "image แอป" (context = ราก repo) เท่านั้น
+# dev image ใช้ context = docker/ จึงไม่เกี่ยวกับไฟล์นี้
+#
+# ถ้าไม่ตัด target/ ออก build context จะบวมหลาย GB (เครื่อง dev มี target/ 15 GB)
+# ทำให้ docker build อ่าน+ส่ง context นานและเปลืองดิสก์โดยไม่จำเป็น
+target/
+**/target/
+.git/
+dist/
+node_modules/
+**/node_modules/
+demo/
+*.zip
+*.ppm
+*.tar
