@@ -10,9 +10,26 @@ pub type CapturedScope = BTreeMap<String, Value>;
 #[derive(Clone, Debug)]
 pub struct Duration(pub jiff::Span);
 
+impl Duration {
+    /// (เดือนรวม, นาโนวินาทีรวมของหน่วยคงที่) เพื่อให้ `60m` = `1h` และ `1y` = `12 months`
+    /// เดือนกับวันไม่ปนกัน เพราะ 1 เดือนไม่เท่ากับจำนวนวันตายตัว
+    fn key(&self) -> (i128, i128) {
+        let s = &self.0;
+        let months = i128::from(s.get_years()) * 12 + i128::from(s.get_months());
+        let hours = ((i128::from(s.get_weeks()) * 7 + i128::from(s.get_days())) * 24)
+            + i128::from(s.get_hours());
+        let nanos = ((hours * 60 + i128::from(s.get_minutes())) * 60 + i128::from(s.get_seconds()))
+            * 1_000
+            + i128::from(s.get_milliseconds());
+        let nanos = (nanos * 1_000 + i128::from(s.get_microseconds())) * 1_000
+            + i128::from(s.get_nanoseconds());
+        (months, nanos)
+    }
+}
+
 impl PartialEq for Duration {
     fn eq(&self, other: &Self) -> bool {
-        self.0.to_string() == other.0.to_string()
+        self.key() == other.key()
     }
 }
 
@@ -20,7 +37,7 @@ impl Eq for Duration {}
 
 impl std::hash::Hash for Duration {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.0.to_string().hash(state);
+        self.key().hash(state);
     }
 }
 

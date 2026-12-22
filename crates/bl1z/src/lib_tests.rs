@@ -1085,3 +1085,26 @@ fn plugin_script_path_rejects_traversal() {
     }
     let _ = std::fs::remove_file(&tmp);
 }
+
+// ช่วงเวลาเท่ากันต้องเทียบเท่ากันและ hash เท่ากัน ไม่ว่าเขียนด้วยหน่วยไหน (60 นาที = 1 ชั่วโมง, 1 ปี = 12 เดือน)
+#[test]
+fn equal_durations_compare_equal_whatever_the_unit() {
+    use crate::value::Duration;
+    use std::hash::{BuildHasher, RandomState};
+    let span = jiff::Span::new;
+    let pairs = [
+        (span().minutes(60), span().hours(1)),
+        (span().days(1), span().hours(24)),
+        (span().weeks(1), span().days(7)),
+        (span().years(1), span().months(12)),
+        (span().seconds(90), span().milliseconds(90_000)),
+    ];
+    let state = RandomState::new();
+    for (a, b) in pairs {
+        let (a, b) = (Duration(a), Duration(b));
+        assert_eq!(a, b, "{a} != {b}");
+        assert_eq!(state.hash_one(&a), state.hash_one(&b), "{a} hash {b}");
+    }
+    // ต่างกันจริงต้องไม่เท่ากัน: 1 เดือนไม่เท่ากับ 30 วัน
+    assert_ne!(Duration(span().months(1)), Duration(span().days(30)));
+}
