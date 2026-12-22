@@ -190,15 +190,19 @@ impl std::hash::Hash for Value {
             }
             Value::Duration(d) => {
                 8u8.hash(state);
-                d.0.to_string().hash(state);
+                d.hash(state);
             }
             Value::Set(set) => {
                 9u8.hash(state);
-                let mut sorted: Vec<&Value> = set.iter().collect();
-                sorted.sort_by_key(|v| format!("{:?}", v));
-                for v in sorted {
-                    v.hash(state);
-                }
+                // รวม hash ของสมาชิกแบบไม่ขึ้นกับลำดับ ให้ตรงกับ `==` ของ Set
+                // (เรียงตามข้อความ Debug ไม่ได้ เพราะสมาชิกที่เท่ากันอาจมีข้อความต่างกัน เช่น PT1H กับ PT60M)
+                set.len().hash(state);
+                let combined = set.iter().fold(0u64, |acc, v| {
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    v.hash(&mut h);
+                    acc.wrapping_add(std::hash::Hasher::finish(&h))
+                });
+                combined.hash(state);
             }
             Value::Range { start, end, step } => {
                 10u8.hash(state);

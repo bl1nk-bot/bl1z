@@ -1108,3 +1108,36 @@ fn equal_durations_compare_equal_whatever_the_unit() {
     // ต่างกันจริงต้องไม่เท่ากัน: 1 เดือนไม่เท่ากับ 30 วัน
     assert_ne!(Duration(span().months(1)), Duration(span().days(30)));
 }
+
+// ช่วงเวลาเท่ากันที่เขียนคนละหน่วยต้องใช้ใน Set ได้เหมือนเป็นค่าเดียวกัน (set_in, set_intersection, hash ของ Set)
+#[test]
+fn equal_durations_behave_as_one_value_inside_sets() {
+    use crate::value::Duration;
+    use std::collections::HashSet;
+    use std::hash::{BuildHasher, RandomState};
+    let dur = |s: jiff::Span| Value::Duration(Duration(s));
+    let span = jiff::Span::new;
+    let set_of = |items: Vec<Value>| Value::Set(items.into_iter().collect::<HashSet<_>>());
+
+    let mut ctx = Context::new();
+    ctx.set("one_hour", set_of(vec![dur(span().hours(1))]));
+    ctx.set("sixty_min", dur(span().minutes(60)));
+    ctx.set("sixty_min_set", set_of(vec![dur(span().minutes(60))]));
+
+    // set_in: Set ที่มี 1 ชั่วโมง ต้องบอกว่ามี 60 นาที
+    assert_eq!(
+        eval_with_ctx("set_in(sixty_min, one_hour)", &ctx).unwrap(),
+        Value::Bool(true)
+    );
+    // set_intersection: ส่วนที่ซ้อนกันของ {1h} กับ {60m} ต้องมี 1 ตัว
+    match eval_with_ctx("set_intersection(one_hour, sixty_min_set)", &ctx).unwrap() {
+        Value::Set(s) => assert_eq!(s.len(), 1),
+        other => panic!("ต้องได้ Set แต่ได้ {other:?}"),
+    }
+    // Set สองตัวที่เท่ากัน (ลำดับ Debug ของสมาชิกต่างกันได้) ต้อง hash เท่ากัน
+    let a = set_of(vec![dur(span().hours(1)), dur(span().hours(2))]);
+    let b = set_of(vec![dur(span().minutes(60)), dur(span().hours(2))]);
+    assert_eq!(a, b);
+    let state = RandomState::new();
+    assert_eq!(state.hash_one(&a), state.hash_one(&b));
+}
