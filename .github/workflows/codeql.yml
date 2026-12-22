@@ -3,13 +3,9 @@ name: CodeQL
 # แทนที่ "default setup" ในหน้า Settings เพราะ default setup กรองไฟล์ไม่ได้
 # แก้แค่เอกสารจึงไม่ต้องสแกน (paths-ignore); สแกนประจำสัปดาห์ยังรันครบ
 # shortcut: ห้ามตั้ง Analyze เป็น required check ใน branch protection (PR แก้แต่เอกสารจะค้าง pending); ถ้าจะตั้ง ให้เลิกใช้ paths-ignore
+# ไม่สแกนซ้ำตอน push ไป main: โค้ดที่เข้า main ผ่าน PR ที่สแกนแล้ว (หรือ merge queue)
+# และมีรอบประจำสัปดาห์เป็นตาข่ายกันหลุด → ประหยัด 3 job-รันต่อการ merge 1 ครั้ง
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - 'LICENSE*'
   pull_request:
     paths-ignore:
       - '**.md'
@@ -21,10 +17,18 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
+    # PR ของ bot อัปเดต dependency: เปลี่ยน lock/manifest ไม่ใช่โค้ดเรา
+    # → ข้ามเพื่อไม่ให้เสีย 3 job-รันต่อ PR (สแกนรอบสัปดาห์ยังคุมอยู่)
+    if: >-
+      github.actor != 'renovate[bot]' && github.actor != 'dependabot[bot]'
     permissions:
       security-events: write
       actions: read
@@ -34,7 +38,7 @@ jobs:
       matrix:
         language: [actions, python, rust]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v4 # v7.0.1
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}

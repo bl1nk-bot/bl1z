@@ -27,3 +27,58 @@ toolbar:
 status:
   ready: พร้อม
   no_matches: ไม่พบรายการ
+nav:
+  search: ค้นหา
+  agent: เอเจนต์
+  dashboard: แดชบอร์ด
+  starred: ติดดาว
+  marks: เครื่องหมาย
+agent:
+  none: ยังไม่มีเอเจนต์เชื่อมต่อ
+starred:
+  empty: ยังไม่มีโน้ตที่ติดดาว กดติดดาวที่โน้ตเพื่อเพิ่มที่นี่
+  star: ติดดาว
+  needs_file: เปิดโน้ตก่อนจึงติดดาวได้
+view:
+  hidden: โน้ตที่ไม่ได้แสดง
+  loading: กำลังโหลดวิว…
+  linked_from: จาก
+editor:
+  placeholder: เริ่มพิมพ์…
+  untitled: ไม่มีชื่อ
+search:
+  placeholder: ค้นหาเอกสาร…
+find:
+  placeholder: ค้นหา…
+  replace: แทนที่…
+theme:
+  restart: รีสตาร์ทเพื่อโหลดธีมใหม่
+notice:
+  restart_failed: รีสตาร์ท Mylist ไม่ได้ ดูรายละเอียดใน log
+  markers_save_failed: บันทึกบุ๊กมาร์กไม่ได้ ดูรายละเอียดใน log
+  settings_save_failed: บันทึกการตั้งค่าไม่ได้ ดูรายละเอียดใน log
+  open_failed: "เปิด {file} ไม่ได้ ดูรายละเอียดใน log"
+  save_failed: "บันทึก {file} ไม่ได้ ดูรายละเอียดใน log"
+  save_no_file: บันทึกไม่ได้ ยังไม่ได้เปิดโน้ต
+  link_missing: "หาโน้ต {file} ไม่เจอ"
+  save_conflict: "{file} ถูกแก้จากที่อื่น — ไม่เขียนทับ เปิดใหม่เพื่อดูทั้งสองเวอร์ชัน"
+mode:
+  edit: แก้ไข
+  preview: ดูตัวอย่าง
+table:
+  empty: ยังไม่มีตาราง ตั้ง workspace.table เป็นไฟล์ .base, .csv หรือ .tsv
+  not_configured: ตั้ง workspace.root และ workspace.table ในการตั้งค่าเพื่อแสดงตาราง
+  outside_root: workspace.table ต้องเป็น path ภายใน workspace.root
+  root_missing: หาโฟลเดอร์ workspace ไม่เจอ ดูรายละเอียดใน log
+  file_missing: หาไฟล์ตารางไม่เจอ ดูรายละเอียดใน log
+  read_failed: อ่านไฟล์ตารางไม่ได้ ดูรายละเอียดใน log
+  base_invalid: ไฟล์ .base นี้ไม่ถูกต้อง ดูรายละเอียดใน log
+  no_views: ไฟล์ .base นี้ไม่มีวิว
+  view_unsupported: "ยังไม่รองรับวิวชนิด {kind}"
+  vault_failed: อ่าน vault ไม่ได้ ดูรายละเอียดใน log
+  dataset_failed: โหลดโน้ตของวิวนี้ไม่ได้ ดูรายละเอียดใน log
+  formula_failed: สูตรในไฟล์ .base นี้ไม่ถูกต้อง ดูรายละเอียดใน log
+  filter_failed: ใช้ filter ไม่ได้ จึงไม่แสดงแถว ดูรายละเอียดใน log
+  cell_errors: "คำนวณสูตรไม่ได้ {count} ช่อง ดูรายละเอียดใน log"
+  summary_failed: คำนวณสรุปบางคอลัมน์ไม่ได้ ดูรายละเอียดใน log
+  kanban_failed: สร้างคอลัมน์ของบอร์ดไม่ได้ ดูรายละเอียดใน log

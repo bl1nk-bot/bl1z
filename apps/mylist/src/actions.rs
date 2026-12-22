@@ -11,10 +11,12 @@ actions!(
         NextBookmark,
         PrevBookmark,
         SelectNext,
+        SaveDocument,
         SelectPrev,
         ToggleBookmark,
         ToggleBreakpoint,
         ToggleFind,
+        TogglePreview,
         ToggleTable,
         ToggleStar
     ]
