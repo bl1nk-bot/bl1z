@@ -32,9 +32,16 @@ def main() -> int:
         # ชุดทดสอบ, build script และ binary เป็นของคนละหน่วยกับ lib อยู่แล้ว ไม่ใช่การซ้ำ
         if profile.get("test") or set(target["kind"]) & {"custom-build", "bin", "test", "bench", "example"}:
             continue
-        version = msg["package_id"].split("#")[-1].rsplit("@", 1)[-1]
+        # package_id เต็ม (แหล่ง + เวอร์ชัน) กับทุกค่าของ profile ที่ทำให้ต้องคอมไพล์แยก
         units[target["name"]].add(
-            (version, tuple(msg["features"]), profile.get("opt_level"), str(profile.get("debuginfo")))
+            (
+                msg["package_id"],
+                tuple(msg["features"]),
+                profile.get("opt_level"),
+                str(profile.get("debuginfo")),
+                profile.get("debug_assertions"),
+                profile.get("overflow_checks"),
+            )
         )
 
     dups = {name: sorted(v) for name, v in units.items() if len(v) > 1}
@@ -44,8 +51,12 @@ def main() -> int:
     print(f"crate ที่คอมไพล์ซ้ำ {len(dups)} ตัว (ใช้ `cargo tree -d -i <crate>` หาที่มา):", file=sys.stderr)
     for name, variants in sorted(dups.items()):
         print(f"  {name}:", file=sys.stderr)
-        for version, features, opt, debug in variants:
-            print(f"    {version} features={list(features)} opt={opt} debug={debug}", file=sys.stderr)
+        for package_id, features, opt, debug, assertions, overflow in variants:
+            print(
+                f"    {package_id} features={list(features)} opt={opt} debug={debug}"
+                f" debug_assertions={assertions} overflow_checks={overflow}",
+                file=sys.stderr,
+            )
     return 1
 
 

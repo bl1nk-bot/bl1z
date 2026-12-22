@@ -16,8 +16,7 @@ fn main() {
     let mut watched = false;
     let full = match repo_head(&manifest_dir) {
         Some(head) => {
-            // logs/HEAD เปลี่ยนทุกครั้งที่ commit หรือ checkout; HEAD เปลี่ยนเมื่อสลับ branch
-            for path in [&head.git_head, &head.git_log] {
+            for path in &head.watch {
                 // ห้ามสั่งดูไฟล์ที่ไม่มีอยู่ เพราะ cargo จะถือว่าเก่าเสมอและรัน build.rs ทุกครั้ง
                 if path.exists() {
                     println!("cargo:rerun-if-changed={}", path.display());
@@ -36,37 +35,42 @@ fn main() {
 
 struct Head {
     sha: String,
-    git_head: PathBuf,
-    git_log: PathBuf,
+    /// ไฟล์ที่เปลี่ยนเมื่อ commit ขยับ
+    watch: Vec<PathBuf>,
 }
 
 /// commit ของ repo bl1z เท่านั้น: manifest ต้องอยู่ที่ `<toplevel>/crates/bl1z`
 /// กันไม่ให้หยิบ commit ของ repo อื่นที่บังเอิญครอบ registry ของ cargo อยู่
 fn repo_head(manifest_dir: &Path) -> Option<Head> {
     let toplevel = PathBuf::from(git(manifest_dir, &["rev-parse", "--show-toplevel"])?);
-    if toplevel.join("crates").join("bl1z") != manifest_dir {
+    // เทียบ path จริง (ตาม symlink) ไม่งั้น checkout ผ่าน symlink จะไม่ได้ commit
+    let expected = toplevel.join("crates").join("bl1z").canonicalize().ok()?;
+    if expected != manifest_dir.canonicalize().ok()? {
         return None;
     }
     let sha = git(manifest_dir, &["rev-parse", "--short=12", "HEAD"])?;
-    // --git-path ให้ path ถูกต้องทั้ง clone ปกติและ git worktree
-    let git_head = PathBuf::from(git(
-        manifest_dir,
-        &["rev-parse", "--path-format=absolute", "--git-path", "HEAD"],
-    )?);
-    let git_log = PathBuf::from(git(
-        manifest_dir,
-        &[
-            "rev-parse",
-            "--path-format=absolute",
-            "--git-path",
-            "logs/HEAD",
-        ],
-    )?);
-    Some(Head {
-        sha,
-        git_head,
-        git_log,
-    })
+    // HEAD เปลี่ยนเมื่อสลับ branch, logs/HEAD และ ref ของ branch เปลี่ยนเมื่อ commit,
+    // packed-refs เปลี่ยนเมื่อ ref ถูกอัด (logs/HEAD ปิดได้ จึงต้องดู ref ด้วย)
+    let mut names = vec![
+        "HEAD".to_string(),
+        "logs/HEAD".to_string(),
+        "packed-refs".to_string(),
+    ];
+    if let Some(branch) = git(manifest_dir, &["rev-parse", "--symbolic-full-name", "HEAD"]) {
+        // detached HEAD ตอบ "HEAD" ซึ่งมีอยู่แล้ว
+        if branch.starts_with("refs/") {
+            names.push(branch);
+        }
+    }
+    let mut watch = Vec::new();
+    for name in &names {
+        // --git-path ให้ path ถูกต้องทั้ง clone ปกติและ git worktree
+        watch.push(PathBuf::from(git(
+            manifest_dir,
+            &["rev-parse", "--path-format=absolute", "--git-path", name],
+        )?));
+    }
+    Some(Head { sha, watch })
 }
 
 fn git(dir: &Path, args: &[&str]) -> Option<String> {

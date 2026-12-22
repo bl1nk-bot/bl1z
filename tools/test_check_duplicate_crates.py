@@ -8,13 +8,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def artifact(pkg, name="lib", kind=("lib",), features=(), test=False):
+def artifact(pkg, name="lib", kind=("lib",), features=(), test=False, opt="0",
+             source="registry+https://github.com/rust-lang/crates.io-index"):
     return json.dumps({
         "reason": "compiler-artifact",
-        "package_id": f"registry+https://github.com/rust-lang/crates.io-index#{pkg}",
+        "package_id": f"{source}#{pkg}",
         "target": {"name": name, "kind": list(kind)},
         "features": list(features),
-        "profile": {"opt_level": "0", "debuginfo": 1, "test": test},
+        "profile": {"opt_level": opt, "debuginfo": 1, "debug_assertions": True,
+                    "overflow_checks": True, "test": test},
     })
 
 
@@ -37,6 +39,19 @@ result = check(artifact("serde@1.0.228", "serde"), artifact("serde@1.0.228", "se
 assert result.returncode != 0, result
 assert "serde" in result.stderr
 
+# เวอร์ชันและ feature เดียวกัน แต่ profile ต่าง (opt level) = คอมไพล์สองรอบ = ซ้ำ
+result = check(artifact("syn@2.0.119", "syn"), artifact("syn@2.0.119", "syn", opt="3"))
+assert result.returncode != 0, result
+assert "syn" in result.stderr
+
+# ชื่อและเวอร์ชันเดียวกัน แต่มาจากคนละแหล่ง (registry กับ git) = ซ้ำ
+result = check(
+    artifact("gpui@0.3.0", "gpui"),
+    artifact("gpui@0.3.0", "gpui", source="git+https://github.com/zed-industries/zed"),
+)
+assert result.returncode != 0, result
+assert "git+https://github.com/zed-industries/zed" in result.stderr
+
 # lib กับชุดทดสอบของมันเอง, build script และ binary ไม่ใช่การซ้ำ
 result = check(
     artifact("bl1z@0.2.16", "bl1z"),
@@ -47,4 +62,4 @@ result = check(
 )
 assert result.returncode == 0, result
 
-print("check_duplicate_crates: จับเวอร์ชันซ้ำและ feature ซ้ำ ไม่จับชุดทดสอบ/build script/binary")
+print("check_duplicate_crates: จับเวอร์ชัน/feature/profile/แหล่งที่ซ้ำ ไม่จับชุดทดสอบ/build script/binary")

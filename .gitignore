@@ -41,6 +41,8 @@ cobertura.xml
 
 # Criterion benchmark artifacts
 criterion-*
+# crate ต้นทางที่ patch ไว้ ชื่อบังเอิญตรงแพตเทิร์นด้านบน
+!vendor/criterion-plot/
 
 # Backup files
 *~

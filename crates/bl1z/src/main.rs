@@ -18,7 +18,7 @@ const VERSION: &str = env!("BL1Z_VERSION");
 
 const MAIN_HELP: &str = concat!(
     "bl1z ",
-    env!("CARGO_PKG_VERSION"),
+    env!("BL1Z_VERSION"),
     "\nA high-performance, extensible formula evaluation engine for Rust\n\nUSAGE:\n    bl1z [OPTIONS] <COMMAND>\n\nCOMMANDS:\n    eval       Evaluate a formula and print the result\n    repl       Interactive calculator (open with: bl1z)\n    functions  List all available built-in functions\n    plugins    Install, link, list and manage plugins\n    help       Print this message\n\nOPTIONS:\n    -h, --help       Print help\n    -V, --version    Print version\n"
 );
 

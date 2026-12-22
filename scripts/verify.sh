@@ -21,8 +21,12 @@ cd "$ROOT"
 
 cargo fmt --all -- --check
 # check ทุก target แล้วกันไม่ให้ crate ไหนคอมไพล์ซ้ำ (ซ้ำแล้วบิ้วช้าลง)
-cargo check --workspace --all-targets --all-features --message-format=json-diagnostic-rendered-ansi \
-    | python3 tools/check_duplicate_crates.py
+# dev ครอบ build/test, bench ครอบ release (bench สืบจาก release)
+for profile in dev bench; do
+    cargo check --workspace --all-targets --all-features --profile "$profile" \
+        --message-format=json-diagnostic-rendered-ansi \
+        | python3 tools/check_duplicate_crates.py
+done
 # vendored GPUI crates ไม่อยู่ใน workspace members (ดู root Cargo.toml)
 # จึงถูกตรวจผ่าน dependency path จริงเท่านั้น
 cargo test --workspace --all-features
