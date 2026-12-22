@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+- **Breaking**: removed the unused public `bl1z::optimizer` module and `evaluate_optimized()` (also from `base_rs::formula`).
+
 ## [0.3.0] - 2026-12-20
 
 ### Changed

@@ -75,22 +75,6 @@ fn check_deadline(span: Option<Span>) -> Result<(), FormulaError> {
     }
 }
 
-/// Evaluate with AST optimization (constant folding + simplification).
-///
-/// Parses the expression through the optimizer before evaluation.
-/// Prefer this over `evaluate` when the same formula is evaluated once
-/// or when compile-time folding can eliminate work.
-pub fn evaluate_optimized(
-    expr: &SpannedExpr,
-    ctx: &Context,
-    registry: &FunctionRegistry,
-) -> Result<Value, FormulaError> {
-    let config = EngineConfig::default();
-    let optimized = crate::optimizer::optimize(expr.clone());
-    let mut ctx_clone = ctx.clone();
-    evaluate_impl(&optimized, &mut ctx_clone, registry, 0, &config)
-}
-
 /// ประเมินผล SpannedExpr กับ mutable context (สำหรับ UDF registration)
 pub fn evaluate_mut(
     expr: &SpannedExpr,
