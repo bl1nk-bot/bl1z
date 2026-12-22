@@ -388,18 +388,17 @@ fn split_wikilinks_all(spans: Vec<Span>) -> Vec<Span> {
     let mut plain_start = 0usize;
     let mut i = 0usize;
     while i + 1 < chars.len() {
-        if chars[i] == '[' && chars[i + 1] == '[' {
+        // วงเล็บที่อยู่ใน inline code เป็นโค้ด ไม่ใช่ลิงก์
+        let in_code = |at: usize| spans[style_of[at]].code;
+        if chars[i] == '[' && chars[i + 1] == '[' && !in_code(i) && !in_code(i + 1) {
             if let Some(offset) = chars[i + 2..]
                 .windows(2)
                 .position(|pair| pair[0] == ']' && pair[1] == ']')
             {
                 let close = i + 2 + offset;
-                // วงเล็บที่อยู่ใน inline code เป็นโค้ด ไม่ใช่ลิงก์
-                if [i, i + 1, close, close + 1]
-                    .iter()
-                    .any(|&at| spans[style_of[at]].code)
-                {
-                    i += 1;
+                // `[[` ก่อนถึงตรงนี้เจอ `]]` ตัวเดียวกันหมด จึงกระโดดข้ามได้ ไม่ค้นซ้ำ
+                if in_code(close) || in_code(close + 1) {
+                    i = close;
                     continue;
                 }
                 let inner: String = chars[i + 2..close].iter().collect();

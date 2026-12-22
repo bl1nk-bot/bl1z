@@ -423,6 +423,7 @@ impl EditorView {
     /// ระหว่างนั้นแสดงว่ากำลังโหลด หน้าจอไม่ค้างแม้ vault ใหญ่; ผลของรอบที่ถูกแทนด้วยรอบใหม่ถูกทิ้ง
     /// เหตุที่โหลดไม่ได้อยู่ใน `table_note` — ไม่แสดงตารางว่างเงียบ ๆ
     fn load_view(&mut self, cx: &mut Context<Self>) {
+        self.formula_editor = None;
         self.cards_width = carried_cards_width(self.view.take().as_deref(), self.cards_width);
         self.table_note = Some(self.i18n.t("view.loading").to_owned());
         let load = self.table_loads.start();
@@ -491,6 +492,10 @@ impl EditorView {
         let Some(path) = model.base_path.clone() else {
             return;
         };
+        // สูตรที่กล่องบอกว่าใช้ไม่ได้ ห้ามเขียนลงไฟล์ (ข้อความอยู่บนกล่องแล้ว)
+        if editor.check(model, &self.i18n, cx).is_err() {
+            return;
+        }
         let (name, label) = editor.target(cx);
         let expression = editor.expression.read(cx).value().to_string();
         let shown = model.table.columns.clone();
@@ -520,7 +525,7 @@ impl EditorView {
         let model = self.view.as_ref()?;
         let text = |key: &str| SharedString::from(self.i18n.t(key).to_owned());
         let status = editor
-            .check(model, cx)
+            .check(model, &self.i18n, cx)
             .map(|()| text("formula.valid"))
             .map_err(SharedString::from);
         let save = text_button("formula-save", text("formula.save"))

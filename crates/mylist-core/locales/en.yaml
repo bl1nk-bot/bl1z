@@ -66,6 +66,8 @@ mode:
   edit: Edit
   preview: Preview
 formula:
+  name_missing: "Name the column first."
+  name_taken: "A formula with this name already exists."
   name: "Display name"
   expression: "Formula"
   valid: "Valid formula"

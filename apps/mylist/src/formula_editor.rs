@@ -6,6 +6,7 @@ use base_view::Table;
 use gpui::component::input::{Input, InputState};
 use gpui::prelude::*;
 use gpui::{div, px, App, Entity, SharedString};
+use mylist_core::i18n::I18n;
 
 /// จำนวนแถวที่ลองคำนวณระหว่างพิมพ์ (รันบน UI thread จึงต้องเล็ก)
 const PREVIEW_ROWS: usize = 20;
@@ -26,13 +27,32 @@ impl FormulaEditor {
     }
 
     /// `Err` = ข้อความบอกว่าสูตรผิดตรงไหน (ลองกับแถวที่เห็นอยู่จริง)
-    pub fn check(&self, model: &ViewModel, cx: &App) -> Result<(), String> {
+    pub fn check(&self, model: &ViewModel, i18n: &I18n, cx: &App) -> Result<(), String> {
+        let name = self.target(cx).0;
+        if let Some(key) = name_problem(&model.formulas, self.name.is_none(), &name) {
+            return Err(i18n.t(key).to_owned());
+        }
         check(
             &model.table,
             &model.formulas,
-            &self.target(cx).0,
+            &name,
             self.expression.read(cx).value().as_ref(),
         )
+    }
+}
+
+/// คีย์ข้อความเมื่อชื่อใช้ไม่ได้: ว่าง หรือคอลัมน์ใหม่ชื่อซ้ำ (จะทับสูตรเดิม)
+fn name_problem(
+    formulas: &std::collections::BTreeMap<String, String>,
+    new: bool,
+    name: &str,
+) -> Option<&'static str> {
+    if name.is_empty() {
+        Some("formula.name_missing")
+    } else if new && formulas.contains_key(name) {
+        Some("formula.name_taken")
+    } else {
+        None
     }
 }
 
@@ -100,8 +120,22 @@ pub fn panel(
 
 #[cfg(test)]
 mod tests {
-    use super::check;
+    use super::{check, name_problem};
     use base_view::{Row, Table};
+
+    #[test]
+    fn a_new_column_cannot_take_an_existing_name() {
+        let formulas = [("m".to_owned(), "1".to_owned())].into();
+        assert_eq!(
+            name_problem(&formulas, true, "m"),
+            Some("formula.name_taken")
+        );
+        assert_eq!(name_problem(&formulas, false, "m"), None);
+        assert_eq!(
+            name_problem(&formulas, true, ""),
+            Some("formula.name_missing")
+        );
+    }
 
     #[test]
     fn check_reports_runtime_errors_not_only_syntax() {

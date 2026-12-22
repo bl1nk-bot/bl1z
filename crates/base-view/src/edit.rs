@@ -58,7 +58,7 @@ pub fn set_formula(
         .and_then(|views| views.get_mut(view_index))
         .ok_or("view not found")?;
     let order = entry(mapping(view)?, "order");
-    if order.is_null() {
+    if order.is_null() || order.as_sequence().is_some_and(Vec::is_empty) {
         *order = Value::Sequence(shown.iter().map(|key| key.as_str().into()).collect());
     }
     let order = order.as_sequence_mut().ok_or("order must be a list")?;
@@ -66,7 +66,19 @@ pub fn set_formula(
         order.push(column.into());
     }
     let new = serde_yaml::to_string(&root).map_err(|error| error.to_string())?;
-    crate::BaseFile::parse(&new).map_err(|error| error.to_string())?;
+    let base = crate::BaseFile::parse(&new).map_err(|error| error.to_string())?;
+    let mut empty = crate::Table {
+        columns: Vec::new(),
+        rows: Vec::new(),
+    };
+    let budget = crate::formula::TableBudget::new(crate::formula::TABLE_EVAL_LIMIT);
+    let all: Vec<String> = base
+        .formulas
+        .keys()
+        .map(|k| format!("formula.{k}"))
+        .collect();
+    crate::formula::apply(&mut empty, &base.formulas, &all, &budget)
+        .map_err(|error| error.to_string())?;
     Ok(new)
 }
 
@@ -110,9 +122,18 @@ mod tests {
 
     #[test]
     fn view_without_order_keeps_the_columns_on_screen() {
-        let yaml = "views:\n  - type: table\n    name: T\n";
-        let new = set_formula(yaml, 0, "m", "m", "1", &["price".to_owned()]).unwrap();
-        let base = crate::BaseFile::parse(&new).unwrap();
-        assert_eq!(base.views[0].order, ["price", "formula.m"]);
+        for order in ["", "    order: []\n"] {
+            let yaml = format!("views:\n  - type: table\n    name: T\n{order}");
+            let new = set_formula(&yaml, 0, "m", "m", "1", &["price".to_owned()]).unwrap();
+            let base = crate::BaseFile::parse(&new).unwrap();
+            assert_eq!(base.views[0].order, ["price", "formula.m"]);
+        }
+    }
+
+    #[test]
+    fn a_cycle_is_never_written() {
+        let yaml = "formulas:\n  a: formula.b\nviews:\n  - type: table\n    name: T\n";
+        assert!(set_formula(yaml, 0, "m", "m", "formula.m + 1", &[]).is_err());
+        assert!(set_formula(yaml, 0, "b", "b", "formula.a", &[]).is_err());
     }
 }

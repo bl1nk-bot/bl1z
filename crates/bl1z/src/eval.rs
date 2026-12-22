@@ -290,11 +290,16 @@ fn evaluate_impl(
         Expr::FunctionCall { name, args } => {
             // Special handling for short-circuiting 'if' function (Phase 10 / recursion support)
             if name == "if" {
-                if args.len() != 3 {
+                // ไม่ใส่ค่ากรณีเท็จ = null (แบบ Obsidian)
+                if !(2..=3).contains(&args.len()) {
                     return Err(FormulaError::new(
                         ErrorKind::FunctionError,
                         "E503",
-                        &format!("ฟังก์ชัน '{}' ต้องการ 3 อาร์กิวเมนต์ แต่ได้ {}", name, args.len()),
+                        &format!(
+                            "ฟังก์ชัน '{}' ต้องการ 2 หรือ 3 อาร์กิวเมนต์ แต่ได้ {}",
+                            name,
+                            args.len()
+                        ),
                         Some(span),
                     ));
                 }
@@ -304,7 +309,10 @@ fn evaluate_impl(
                 } else {
                     2
                 };
-                return evaluate_impl(&args[branch], ctx, registry, depth + 1, config);
+                return match args.get(branch) {
+                    Some(arg) => evaluate_impl(arg, ctx, registry, depth + 1, config),
+                    None => Ok(Value::Null),
+                };
             }
 
             // Phase 10: Check user-defined functions first
@@ -612,6 +620,7 @@ fn date_part(timestamp: jiff::Timestamp, name: &str) -> Option<Value> {
         "hour" => f64::from(at.hour()),
         "minute" => f64::from(at.minute()),
         "second" => f64::from(at.second()),
+        "millisecond" => f64::from(at.millisecond()),
         _ => return None,
     };
     Some(Value::Number(number))

@@ -66,6 +66,8 @@ mode:
   edit: แก้ไข
   preview: ดูตัวอย่าง
 formula:
+  name_missing: "ตั้งชื่อคอลัมน์ก่อน"
+  name_taken: "มีสูตรชื่อนี้แล้ว"
   name: "ชื่อที่แสดง"
   expression: "สูตร"
   valid: "สูตรใช้ได้"
