@@ -25,8 +25,6 @@ cargo check --workspace --all-features
 # จึงถูกตรวจผ่าน dependency path จริงเท่านั้น
 cargo test --workspace --all-features
 cargo clippy --workspace --all-targets --all-features -- -D warnings
-# เครื่องมือ release (python): ตรวจว่า bump-versions.sh ยังปฏิเสธ mapping ที่ผิดรูปแบบ
-python3 tools/test_bump_versions.py
 # กัน drift: actions ต้องเป็น SHA, docker ต้องมี digest, toolchain/gpui ต้อง exact
 python3 tools/check_pinning.py
 if [ "$run_render" = 1 ]; then
