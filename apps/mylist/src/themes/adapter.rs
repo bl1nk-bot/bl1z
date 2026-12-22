@@ -141,21 +141,24 @@ const COLOR_MAP: &[(&str, &[&str])] = &[
     ),
     // เส้นคั่นแถวและคอลัมน์ของตาราง
     ("table.row.border", &["border.variant", "border"]),
-    // สีโค้ดใน editor (ไลบรารี highlighter)
+    // สีโค้ดใน editor (ไลบรารี highlighter) และสี callout ในหน้า preview
     ("base.red", &["terminal.ansi.red"]),
     ("base.green", &["terminal.ansi.green"]),
     ("base.blue", &["terminal.ansi.blue"]),
     ("base.yellow", &["terminal.ansi.yellow"]),
-    // ยังไม่ใช้ในแอป
+    // สี callout ม่วง ในหน้า preview
     ("base.magenta", &["terminal.ansi.magenta"]),
     // สีโค้ดใน editor (ไลบรารี highlighter)
     ("base.cyan", &["terminal.ansi.cyan"]),
-    // ยังไม่ใช้ในแอป (สีสว่างของ base.*)
+    // สี callout ส้ม ในหน้า preview
     ("base.red.light", &["terminal.ansi.bright_red"]),
+    // ยังไม่ใช้ในแอป (สีสว่างของ base.*)
     ("base.green.light", &["terminal.ansi.bright_green"]),
     ("base.blue.light", &["terminal.ansi.bright_blue"]),
     ("base.yellow.light", &["terminal.ansi.bright_yellow"]),
+    // สี callout ชมพู ในหน้า preview
     ("base.magenta.light", &["terminal.ansi.bright_magenta"]),
+    // ยังไม่ใช้ในแอป (สีสว่างของ base.*)
     ("base.cyan.light", &["terminal.ansi.bright_cyan"]),
 ];
 

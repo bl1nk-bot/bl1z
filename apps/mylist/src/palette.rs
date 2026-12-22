@@ -42,6 +42,54 @@ pub struct Palette {
     pub table_hover: Hsla,
     /// `table.row.border`
     pub table_line: Hsla,
+    /// `base.*` สีพื้นฐานของธีม (สี callout ในหน้า preview)
+    pub base: BaseColors,
+}
+
+/// สีพื้นฐานของธีม (`base.*`) ที่ callout ในหน้า preview ใช้
+#[derive(Clone, Copy)]
+pub struct BaseColors {
+    /// `base.red`
+    pub red: Hsla,
+    /// `base.red.light`
+    pub red_light: Hsla,
+    /// `base.yellow`
+    pub yellow: Hsla,
+    /// `base.green`
+    pub green: Hsla,
+    /// `base.blue`
+    pub blue: Hsla,
+    /// `base.magenta`
+    pub magenta: Hsla,
+    /// `base.magenta.light`
+    pub magenta_light: Hsla,
+}
+
+impl BaseColors {
+    /// สีของ callout จากชื่อสีใน IR (`yellow_bg`, `red_bg`, `blue_bg`, …)
+    ///
+    /// ธีมไม่มีสีส้มและชมพู จึงใช้สีสว่างของแดงและม่วงแดงแทน
+    /// default/gray หรือชื่อที่ไม่รู้จัก → `None` (ใช้สีการ์ดปกติ)
+    pub fn callout(&self, name: &str) -> Option<Hsla> {
+        let name = name.to_ascii_lowercase();
+        if name.contains("red") {
+            Some(self.red)
+        } else if name.contains("orange") {
+            Some(self.red_light)
+        } else if name.contains("yellow") {
+            Some(self.yellow)
+        } else if name.contains("green") {
+            Some(self.green)
+        } else if name.contains("blue") {
+            Some(self.blue)
+        } else if name.contains("purple") || name.contains("violet") {
+            Some(self.magenta)
+        } else if name.contains("pink") {
+            Some(self.magenta_light)
+        } else {
+            None
+        }
+    }
 }
 
 impl Palette {
@@ -66,12 +114,55 @@ impl Palette {
             table_head_text: theme.table_head_foreground,
             table_hover: theme.table_hover,
             table_line: theme.table_row_border,
+            base: BaseColors {
+                red: theme.red,
+                red_light: theme.red_light,
+                yellow: theme.yellow,
+                green: theme.green,
+                blue: theme.blue,
+                magenta: theme.magenta,
+                magenta_light: theme.magenta_light,
+            },
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::BaseColors;
+    use gpui::hsla;
+
+    // ชื่อสี callout จาก IR ได้สีพื้นฐานของธีมตามคู่ที่กำหนด (_bg และตัวพิมพ์ไม่มีผล)
+    // default/gray/ชื่อที่ไม่รู้จัก = None (ใช้สีการ์ดปกติ)
+    #[test]
+    fn callout_names_map_to_theme_base_colors() {
+        let base = BaseColors {
+            red: hsla(0.01, 0.5, 0.5, 1.),
+            red_light: hsla(0.02, 0.5, 0.5, 1.),
+            yellow: hsla(0.03, 0.5, 0.5, 1.),
+            green: hsla(0.04, 0.5, 0.5, 1.),
+            blue: hsla(0.05, 0.5, 0.5, 1.),
+            magenta: hsla(0.06, 0.5, 0.5, 1.),
+            magenta_light: hsla(0.07, 0.5, 0.5, 1.),
+        };
+        for (name, expected) in [
+            ("red", Some(base.red)),
+            ("red_bg", Some(base.red)),
+            ("orange_bg", Some(base.red_light)),
+            ("Yellow_BG", Some(base.yellow)),
+            ("green", Some(base.green)),
+            ("blue_bg", Some(base.blue)),
+            ("purple_bg", Some(base.magenta)),
+            ("violet", Some(base.magenta)),
+            ("pink_bg", Some(base.magenta_light)),
+            ("default", None),
+            ("gray_bg", None),
+            ("teal", None),
+        ] {
+            assert_eq!(base.callout(name), expected, "{name}");
+        }
+    }
+
     // โค้ดวาดหน้าจอของแอปต้องไม่มีสี hardcode: ทุกสีมาจาก Palette (ซึ่งอ่านจากธีม)
     #[test]
     fn drawing_code_has_no_hardcoded_colors() {

@@ -700,6 +700,7 @@ impl Render for EditorView {
             border,
             selection,
             danger,
+            base,
             ..
         } = Palette::from(cx);
 
@@ -981,6 +982,7 @@ impl Render for EditorView {
                         accent,
                         border,
                         surface: popover,
+                        base,
                     };
                     let this = &*self;
                     lines
@@ -2244,6 +2246,7 @@ struct PreviewColors {
     accent: Hsla,
     border: Hsla,
     surface: Hsla,
+    base: crate::palette::BaseColors,
 }
 
 impl EditorView {
@@ -2411,7 +2414,7 @@ impl EditorView {
                     inner = inner.child(self.preview_block(line, cx, colors));
                 }
                 // สีของ callout (yellow_bg/red_bg/...) ต้องเห็นต่างกันจริง
-                let tint = color.as_deref().and_then(callout_tint);
+                let tint = color.as_deref().and_then(|name| colors.base.callout(name));
                 let mut card = div()
                     .flex()
                     .flex_row()
@@ -2532,30 +2535,6 @@ fn preview_icon(
 
 /// หลังหยุดพิมพ์นานเท่านี้ (มิลลิวินาที) จึงเขียนลงดิสก์
 const AUTOSAVE_IDLE_MS: u64 = 1200;
-
-/// สีของการ์ด callout จากชื่อสีใน IR (`yellow_bg`, `red_bg`, `blue_bg`, …)
-fn callout_tint(name: &str) -> Option<Hsla> {
-    let name = name.to_ascii_lowercase();
-    let hue = if name.contains("red") {
-        4.
-    } else if name.contains("orange") {
-        28.
-    } else if name.contains("yellow") {
-        48.
-    } else if name.contains("green") {
-        142.
-    } else if name.contains("blue") {
-        212.
-    } else if name.contains("purple") || name.contains("violet") {
-        268.
-    } else if name.contains("pink") {
-        330.
-    } else {
-        // default/gray หรือชื่อที่ไม่รู้จัก → ใช้สีการ์ดปกติ
-        return None;
-    };
-    Some(gpui::hsla(hue / 360., 0.55, 0.55, 1.))
-}
 
 fn marker(symbol: &str, accent: Hsla) -> AnyElement {
     div()
