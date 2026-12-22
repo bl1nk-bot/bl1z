@@ -1,0 +1,118 @@
+//! แก้ไฟล์ `.base` จากการคลิกในแอป โดยคงคีย์อื่นในไฟล์ไว้
+
+use serde_yaml::{Mapping, Value};
+
+/// เพิ่มหรือแก้คอลัมน์สูตรใน `.base` แล้วคืนข้อความ YAML ใหม่ทั้งไฟล์
+///
+/// shortcut: คอมเมนต์ใน YAML หายเมื่อเขียนกลับ (Obsidian ก็เขียนใหม่ทั้งไฟล์); ถ้าต้องคงไว้
+/// ต้องเปลี่ยนเป็นตัวแก้ YAML ที่เก็บคอมเมนต์
+///
+/// # Arguments
+///
+/// * `source` - เนื้อหา `.base` เดิม
+/// * `view_index` - วิวที่กำลังแสดง
+/// * `name` - ชื่อสูตร (คอลัมน์คือ `formula.<name>`)
+/// * `label` - ชื่อที่แสดง
+/// * `expression` - สูตร
+/// * `shown` - คอลัมน์ที่เห็นอยู่ ใช้ตั้ง `order` เมื่อวิวยังไม่กำหนด
+///
+/// # Returns
+///
+/// YAML ใหม่ หรือเหตุที่แก้ไม่ได้ (ชื่อหรือสูตรว่าง, สูตรผิดไวยากรณ์, ไฟล์ผิดรูป)
+///
+/// # Examples
+///
+/// ```
+/// let yaml = "views:\n  - type: table\n    name: T\n    order: [price]\n";
+/// let new = base_view::edit::set_formula(yaml, 0, "m", "Monthly", "price / 12", &[]).unwrap();
+/// let base = base_view::BaseFile::parse(&new).unwrap();
+/// assert_eq!(base.formulas["m"], "price / 12");
+/// assert_eq!(base.views[0].order, ["price", "formula.m"]);
+/// ```
+pub fn set_formula(
+    source: &str,
+    view_index: usize,
+    name: &str,
+    label: &str,
+    expression: &str,
+    shown: &[String],
+) -> Result<String, String> {
+    if name.trim().is_empty() || expression.trim().is_empty() {
+        return Err("name and formula are required".to_owned());
+    }
+    crate::expr::compile(expression).map_err(|error| error.to_string())?;
+    let mut root: Value = serde_yaml::from_str(source).map_err(|error| error.to_string())?;
+    if root.is_null() {
+        root = Value::Mapping(Mapping::new());
+    }
+    let column = format!("formula.{name}");
+    let top = mapping(&mut root)?;
+    mapping(entry(top, "formulas"))?.insert(name.into(), expression.into());
+    if label != name || top.contains_key("properties") {
+        let property = entry(mapping(entry(top, "properties"))?, &column);
+        mapping(property)?.insert("displayName".into(), label.into());
+    }
+    let view = top
+        .get_mut("views")
+        .and_then(Value::as_sequence_mut)
+        .and_then(|views| views.get_mut(view_index))
+        .ok_or("view not found")?;
+    let order = entry(mapping(view)?, "order");
+    if order.is_null() {
+        *order = Value::Sequence(shown.iter().map(|key| key.as_str().into()).collect());
+    }
+    let order = order.as_sequence_mut().ok_or("order must be a list")?;
+    if !order.iter().any(|item| item.as_str() == Some(&column)) {
+        order.push(column.into());
+    }
+    let new = serde_yaml::to_string(&root).map_err(|error| error.to_string())?;
+    crate::BaseFile::parse(&new).map_err(|error| error.to_string())?;
+    Ok(new)
+}
+
+fn entry<'a>(map: &'a mut Mapping, key: &str) -> &'a mut Value {
+    map.entry(key.into()).or_insert(Value::Null)
+}
+
+fn mapping(value: &mut Value) -> Result<&mut Mapping, String> {
+    if value.is_null() {
+        *value = Value::Mapping(Mapping::new());
+    }
+    value
+        .as_mapping_mut()
+        .ok_or_else(|| "expected a mapping in .base".to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::set_formula;
+
+    #[test]
+    fn editing_keeps_other_keys_and_does_not_duplicate_the_column() {
+        let yaml = "filters: 'price > 0'\nformulas:\n  m: price\nviews:\n  - type: table\n    name: T\n    order: [formula.m]\n    cardSize: 3\n";
+        let new = set_formula(yaml, 0, "m", "Per month", "price / 12", &[]).unwrap();
+        let base = crate::BaseFile::parse(&new).unwrap();
+        assert_eq!(base.formulas["m"], "price / 12");
+        assert_eq!(base.views[0].order, ["formula.m"]);
+        assert!(base.filters.is_some() && base.views[0].extra.contains_key("cardSize"));
+        assert_eq!(
+            base.properties["formula.m"].display_name.as_deref(),
+            Some("Per month")
+        );
+    }
+
+    #[test]
+    fn bad_formula_or_view_changes_nothing() {
+        let yaml = "views:\n  - type: table\n    name: T\n";
+        assert!(set_formula(yaml, 0, "m", "m", "price +", &[]).is_err());
+        assert!(set_formula(yaml, 3, "m", "m", "1", &[]).is_err());
+    }
+
+    #[test]
+    fn view_without_order_keeps_the_columns_on_screen() {
+        let yaml = "views:\n  - type: table\n    name: T\n";
+        let new = set_formula(yaml, 0, "m", "m", "1", &["price".to_owned()]).unwrap();
+        let base = crate::BaseFile::parse(&new).unwrap();
+        assert_eq!(base.views[0].order, ["price", "formula.m"]);
+    }
+}

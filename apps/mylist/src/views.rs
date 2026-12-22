@@ -23,6 +23,9 @@ use std::rc::Rc;
 pub struct ViewModel {
     pub kind: ViewKind,
     pub table: Table,
+    /// สูตรใน `.base` และ path ของไฟล์ (None = เปิดจาก csv/tsv ซึ่งไม่มีที่เก็บสูตร)
+    pub formulas: BTreeMap<String, String>,
+    pub base_path: Option<std::path::PathBuf>,
     /// ตัวหารูปของ vault ที่อ้างใน property (เก็บผลไว้ใช้ซ้ำทุกเฟรมของวิวนี้)
     pub assets: Option<AssetIndex>,
     pub labels: Vec<(String, String)>,
@@ -53,9 +56,9 @@ pub const MAX_MAP_NODES: usize = 200;
 pub const MAX_KANBAN_COLUMNS: usize = 50;
 
 /// วาดวิวตามชนิด
-pub fn render(model: Rc<ViewModel>, cx: &App) -> AnyElement {
+pub fn render(model: Rc<ViewModel>, on_formula: crate::table::OnFormula, cx: &App) -> AnyElement {
     match model.kind {
-        ViewKind::Table => crate::table::render(model, cx),
+        ViewKind::Table => crate::table::render(model, on_formula, cx),
         ViewKind::Cards => render_cards(model, cx),
         ViewKind::List => render_list(model, cx),
         ViewKind::Kanban => render_kanban(model, cx),

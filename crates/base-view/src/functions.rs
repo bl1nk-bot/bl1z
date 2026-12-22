@@ -21,6 +21,29 @@ const VARIADIC: usize = 999;
 ///
 /// ไม่มี (เพิ่มเข้า `registry` โดยตรง)
 pub(crate) fn register(registry: &mut FunctionRegistry) {
+    // แทน date(y, m, d) ของ bl1z เพื่อรับ date("2026-08-15") แบบ Bases ด้วย
+    registry.register(BuiltinFunction {
+        name: "date".to_owned(),
+        arity: VARIADIC,
+        call: |args, registry| match args {
+            [value @ Value::DateTime(_)] => Ok(value.clone()),
+            [text] => {
+                bl1z::builtins::date::parse_timestamp(text_arg("date", text)?).map(Value::DateTime)
+            }
+            [_, _, _] => (bl1z::builtins::date::date().call)(args, registry),
+            _ => Err(FormulaError::new(
+                ErrorKind::FunctionError,
+                "E503",
+                "date ต้องการ 1 หรือ 3 อาร์กิวเมนต์",
+                None,
+            )),
+        },
+    });
+    registry.register(BuiltinFunction {
+        name: "toString".to_owned(),
+        arity: 1,
+        call: |args, _| Ok(Value::String(crate::formula::value_to_cell(&args[0]))),
+    });
     registry.register(BuiltinFunction {
         name: "hasTag".to_owned(),
         // variadic: `file.hasTag("a", "b")` จริงเมื่อมี tag ใดก็ได้ (สเปก Obsidian)

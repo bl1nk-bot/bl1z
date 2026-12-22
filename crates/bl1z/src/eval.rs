@@ -125,6 +125,14 @@ fn evaluate_impl(
                         Some(span),
                     )
                 }),
+                Value::DateTime(timestamp) => date_part(timestamp, property).ok_or_else(|| {
+                    FormulaError::new(
+                        ErrorKind::PropertyNotFound,
+                        "E307",
+                        &format!("วันที่ไม่มี property '{}'", property),
+                        Some(span),
+                    )
+                }),
                 _ => Err(FormulaError::new(
                     ErrorKind::TypeError,
                     "E401",
@@ -291,22 +299,12 @@ fn evaluate_impl(
                     ));
                 }
                 let cond = evaluate_impl(&args[0], ctx, registry, depth + 1, config)?;
-                match cond {
-                    Value::Bool(true) => {
-                        return evaluate_impl(&args[1], ctx, registry, depth + 1, config);
-                    }
-                    Value::Bool(false) => {
-                        return evaluate_impl(&args[2], ctx, registry, depth + 1, config);
-                    }
-                    _ => {
-                        return Err(FormulaError::new(
-                            ErrorKind::FunctionError,
-                            "E501",
-                            "if เงื่อนไขต้องเป็น boolean",
-                            Some(span),
-                        ));
-                    }
-                }
+                let branch = if crate::builtins::higher_order::is_truthy(&cond) {
+                    1
+                } else {
+                    2
+                };
+                return evaluate_impl(&args[branch], ctx, registry, depth + 1, config);
             }
 
             // Phase 10: Check user-defined functions first
@@ -602,4 +600,19 @@ fn logic_or(l: Value, r: Value, span: Span) -> Result<Value, FormulaError> {
             Some(span),
         ))
     }
+}
+
+/// ส่วนของวันที่ตาม UTC (เขียนแบบ Obsidian: `date(x).month`)
+fn date_part(timestamp: jiff::Timestamp, name: &str) -> Option<Value> {
+    let at = timestamp.to_zoned_datetime(jiff::tz::TimeZone::UTC);
+    let number = match name {
+        "year" => f64::from(at.year()),
+        "month" => f64::from(at.month()),
+        "day" => f64::from(at.day()),
+        "hour" => f64::from(at.hour()),
+        "minute" => f64::from(at.minute()),
+        "second" => f64::from(at.second()),
+        _ => return None,
+    };
+    Some(Value::Number(number))
 }

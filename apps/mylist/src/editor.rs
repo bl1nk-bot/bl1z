@@ -13,6 +13,7 @@ use crate::{autocomplete, icons, metrics, themes};
 
 /// จำนวนแถวที่ popup แสดง — navigation ต้องวนไม่เกินนี้
 const POPUP_ROWS: usize = 8;
+use crate::formula_editor::FormulaEditor;
 use base_view::asset::AssetIndex;
 use base_view::card::card_cover;
 use base_view::layout::{self, ViewKind};
@@ -71,6 +72,8 @@ pub struct EditorView {
     view_names: Vec<String>,
     view_index: usize,
     table_note: Option<String>,
+    /// กล่องแก้สูตรที่เปิดอยู่
+    formula_editor: Option<FormulaEditor>,
     /// รอบการโหลดวิวเบื้องหลัง (ทิ้งผลของรอบเก่า)
     table_loads: TableLoads,
     /// ข้อความแจ้งที่รอแสดงเป็น notification มุมจอ (ส่งออกตอน render ถัดไป)
@@ -159,6 +162,7 @@ impl EditorView {
             view_names: Vec::new(),
             view_index: 0,
             table_note: None,
+            formula_editor: None,
             table_loads: TableLoads::default(),
             pending_notices: Vec::new(),
             preview_open: false,
@@ -443,6 +447,98 @@ impl EditorView {
             });
         })
         .detach();
+    }
+
+    /// เปิดกล่องสูตร: `name` = สูตรเดิม, None = คอลัมน์ใหม่
+    fn open_formula(&mut self, name: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(model) = self.view.clone() else {
+            return;
+        };
+        let expression = name
+            .and_then(|name| model.formulas.get(name))
+            .cloned()
+            .unwrap_or_default();
+        let label = name.map_or_else(String::new, |name| {
+            let column = format!("formula.{name}");
+            let shown = model.labels.iter().find(|(key, _)| *key == column);
+            shown
+                .map(|(_, label)| label.as_str())
+                .filter(|label| *label != column)
+                .unwrap_or(name)
+                .to_owned()
+        });
+        let mut input = |value: String, cx: &mut Context<Self>| {
+            let state = cx.new(|cx| InputState::new(window, cx));
+            state.update(cx, |state, cx| state.set_value(value, window, cx));
+            cx.observe(&state, |_, _, cx| cx.notify()).detach();
+            state
+        };
+        let label = input(label, cx);
+        let expression = input(expression, cx);
+        self.formula_editor = Some(FormulaEditor {
+            name: name.map(str::to_owned),
+            label,
+            expression,
+        });
+        cx.notify();
+    }
+
+    /// เขียนสูตรลง `.base` แล้วโหลดวิวใหม่
+    fn save_formula(&mut self, cx: &mut Context<Self>) {
+        let (Some(editor), Some(model)) = (&self.formula_editor, &self.view) else {
+            return;
+        };
+        let Some(path) = model.base_path.clone() else {
+            return;
+        };
+        let (name, label) = editor.target(cx);
+        let expression = editor.expression.read(cx).value().to_string();
+        let shown = model.table.columns.clone();
+        let index = self.view_index;
+        let saved = std::fs::read_to_string(&path)
+            .map_err(|error| error.to_string())
+            .and_then(|source| {
+                base_view::edit::set_formula(&source, index, &name, &label, &expression, &shown)
+            })
+            .and_then(|new| {
+                mylist_core::atomic_file::replace(&path, new.as_bytes())
+                    .map_err(|error| error.to_string())
+            });
+        match saved {
+            Ok(()) => {
+                self.formula_editor = None;
+                self.load_view(cx);
+            }
+            Err(error) => self.report_failure("formula.save_failed", &[], &error),
+        }
+        cx.notify();
+    }
+
+    /// กล่องสูตรพร้อมปุ่ม (None = ไม่ได้เปิด)
+    fn formula_panel(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let editor = self.formula_editor.as_ref()?;
+        let model = self.view.as_ref()?;
+        let text = |key: &str| SharedString::from(self.i18n.t(key).to_owned());
+        let status = editor
+            .check(model, cx)
+            .map(|()| text("formula.valid"))
+            .map_err(SharedString::from);
+        let save = text_button("formula-save", text("formula.save"))
+            .on_click(cx.listener(|this, _, _, cx| this.save_formula(cx)))
+            .into_any_element();
+        let close = text_button("formula-close", text("formula.close"))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.formula_editor = None;
+                cx.notify();
+            }))
+            .into_any_element();
+        Some(crate::formula_editor::panel(
+            editor,
+            status,
+            [text("formula.name"), text("formula.expression")],
+            [save, close],
+            cx,
+        ))
     }
 
     /// วางผลโหลดวิวลงสถานะที่หน้าจออ่าน
@@ -898,8 +994,12 @@ impl Render for EditorView {
             .children(search_rows);
 
         let body: AnyElement = if self.table_open {
+            let editor_entity = cx.entity();
+            let on_formula: crate::table::OnFormula = Rc::new(move |name, window, cx| {
+                editor_entity.update(cx, |this, cx| this.open_formula(Some(name), window, cx));
+            });
             let view_body = match &self.view {
-                Some(model) => crate::views::render(model.clone(), cx),
+                Some(model) => crate::views::render(model.clone(), on_formula, cx),
                 // ระหว่างโหลดมีแค่ข้อความ "กำลังโหลด" ไม่บอกให้ไปแก้ settings ที่อาจถูกอยู่แล้ว
                 None if self.table_loads.is_loading() => div().into_any_element(),
                 None => div()
@@ -958,6 +1058,19 @@ impl Render for EditorView {
                         .child(note.clone()),
                 );
             }
+            let can_add = self
+                .view
+                .as_ref()
+                .is_some_and(|m| m.kind == ViewKind::Table && m.base_path.is_some());
+            if can_add {
+                let label = SharedString::from(self.i18n.t("table.add_formula").to_owned());
+                table_area = table_area.child(div().flex().flex_shrink_0().child(
+                    text_button("add-formula", label).on_click(
+                        cx.listener(|this, _, window, cx| this.open_formula(None, window, cx)),
+                    ),
+                ));
+            }
+            table_area = table_area.children(self.formula_panel(cx));
             table_area
                 .child(div().flex_1().min_h_0().child(view_body))
                 .into_any_element()
@@ -1462,6 +1575,19 @@ impl Render for EditorView {
     }
 }
 
+/// ปุ่มข้อความเล็กของหน้าตาราง
+fn text_button(id: &'static str, label: SharedString) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .px(px(crate::metrics::SPACE_SM))
+        .py(px(crate::metrics::SPACE_XS))
+        .rounded(px(crate::metrics::RADIUS_SM))
+        .border_1()
+        .cursor_pointer()
+        .text_size(px(crate::metrics::FONT_UI))
+        .child(label)
+}
+
 fn marker_store_path() -> PathBuf {
     Settings::config_dir().join("markers.json")
 }
@@ -1777,6 +1903,8 @@ fn prepare_view(
     let labels = base.columns(view);
     let mut model = view_model(request, kind, table, root);
     model.labels = labels;
+    model.formulas = base.formulas.clone();
+    model.base_path = Some(path.clone());
     match kind {
         ViewKind::Table => {
             // groupOrder ซ่อนบางกลุ่มได้: ตัดตารางเหลือแถวที่เห็นก่อน summary จะนับ
@@ -1861,6 +1989,8 @@ fn view_model(
         assets.resolve_table_images(&table);
     }
     ViewModel {
+        formulas: Default::default(),
+        base_path: None,
         kind,
         table,
         assets: Some(assets),
@@ -2640,6 +2770,12 @@ mod screenshot_tests {
             ..Default::default()
         };
         let note_key = note.clone();
+        let table = std::env::var("MYLIST_SHOT_TABLE").ok();
+        let formula = std::env::var("MYLIST_SHOT_FORMULA").ok();
+        let mut settings = settings;
+        settings.workspace.table = table.clone();
+        let opened = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let handle = opened.clone();
 
         let window = headless
             .open_window(
@@ -2652,6 +2788,11 @@ mod screenshot_tests {
                         view.current_frontmatter = frontmatter;
                         let editor = view.editor.clone();
                         editor.update(cx, |state, cx| state.set_value(body, window, cx));
+                        if table.is_some() {
+                            view.table_open = true;
+                            view.load_view(cx);
+                        }
+                        *handle.borrow_mut() = Some(cx.entity());
                         view
                     })
                 },
@@ -2661,6 +2802,15 @@ mod screenshot_tests {
             headless.simulate_window_scale_factor_change(window.into(), scale);
         }
         headless.run_until_parked();
+        if let Some(name) = formula {
+            let entity = opened.borrow().clone().expect("มีวิว");
+            headless
+                .update_window(window.into(), |_, window, cx| {
+                    entity.update(cx, |view, cx| view.open_formula(Some(&name), window, cx));
+                })
+                .expect("หน้าต่างยังอยู่");
+            headless.run_until_parked();
+        }
 
         let image = headless
             .capture_screenshot(window.into())

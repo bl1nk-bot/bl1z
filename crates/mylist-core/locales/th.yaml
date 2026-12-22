@@ -65,7 +65,15 @@ notice:
 mode:
   edit: แก้ไข
   preview: ดูตัวอย่าง
+formula:
+  name: "ชื่อที่แสดง"
+  expression: "สูตร"
+  valid: "สูตรใช้ได้"
+  save: "บันทึก"
+  close: "ปิด"
+  save_failed: "บันทึกสูตรไม่ได้ ดูรายละเอียดใน log"
 table:
+  add_formula: "+ สูตร"
   empty: ยังไม่มีตาราง ตั้ง workspace.table เป็นไฟล์ .base, .csv หรือ .tsv
   not_configured: ตั้ง workspace.root และ workspace.table ในการตั้งค่าเพื่อแสดงตาราง
   outside_root: workspace.table ต้องเป็น path ภายใน workspace.root

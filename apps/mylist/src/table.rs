@@ -13,7 +13,7 @@ use base_view::{
     RowGroup,
 };
 use gpui::prelude::*;
-use gpui::{div, px, uniform_list, AnyElement, App, SharedString};
+use gpui::{div, px, uniform_list, AnyElement, App, SharedString, Window};
 use std::rc::Rc;
 
 /// ความสูงหัวตาราง/แถว และ padding ของ cell
@@ -60,9 +60,12 @@ pub fn table_lines(
     lines
 }
 
+/// เรียกเมื่อคลิกหัวคอลัมน์สูตร พร้อมชื่อสูตร
+pub type OnFormula = Rc<dyn Fn(&str, &mut Window, &mut App)>;
+
 /// วาดตาราง: หัวตารางคงที่ ส่วนแถววาดด้วย uniform_list ซึ่งสร้าง element
 /// เฉพาะบรรทัดที่มองเห็น (ตารางหมื่นแถวไม่สร้างหมื่น element ทุก frame)
-pub fn render(model: Rc<ViewModel>, cx: &App) -> AnyElement {
+pub fn render(model: Rc<ViewModel>, on_formula: OnFormula, cx: &App) -> AnyElement {
     let colors = Palette::from(cx);
     let header: Vec<AnyElement> = model
         .table
@@ -84,7 +87,7 @@ pub fn render(model: Rc<ViewModel>, cx: &App) -> AnyElement {
                     .filter_map(|row| row.cells.get(column))
                     .map(String::as_str),
             );
-            cell()
+            let head = cell()
                 .bg(colors.table_head)
                 .text_color(colors.table_head_text)
                 .text_size(px(crate::metrics::FONT_UI))
@@ -102,8 +105,21 @@ pub fn render(model: Rc<ViewModel>, cx: &App) -> AnyElement {
                     .text_color(colors.muted),
                 )
                 .child(div().min_w_0().truncate().child(SharedString::from(label)))
-                .border_color(colors.table_line)
-                .into_any_element()
+                .border_color(colors.table_line);
+            let formula = column
+                .strip_prefix("formula.")
+                .filter(|_| model.base_path.is_some());
+            match formula {
+                Some(name) => {
+                    let name = name.to_owned();
+                    let on_formula = on_formula.clone();
+                    head.id(SharedString::from(format!("head-{column}")))
+                        .cursor_pointer()
+                        .on_click(move |_, window, cx| on_formula(&name, window, cx))
+                        .into_any_element()
+                }
+                None => head.into_any_element(),
+            }
         })
         .collect();
 
