@@ -69,25 +69,35 @@ impl BaseColors {
     /// สีของ callout จากชื่อสีใน IR (`yellow_bg`, `red_bg`, `blue_bg`, …)
     ///
     /// ธีมไม่มีสีส้มและชมพู จึงใช้สีสว่างของแดงและม่วงแดงแทน
-    /// default/gray หรือชื่อที่ไม่รู้จัก → `None` (ใช้สีการ์ดปกติ)
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - ชื่อสีจาก IR ตรงตัว จะมี `_bg` ต่อท้ายหรือไม่ก็ได้ ไม่สนตัวพิมพ์
+    ///
+    /// # Returns
+    ///
+    /// สีพื้นฐานของธีมที่จับคู่ไว้ หรือ `None` สำหรับ default/gray/ชื่อที่ไม่รู้จัก
+    /// (ผู้เรียกใช้สีการ์ดปกติ)
+    ///
+    /// # Examples
+    ///
+    /// ```ignore
+    /// // mylist เป็น binary crate จึงรัน doc-test ไม่ได้ ตัวอย่างนี้ตรงกับเทสต์ในไฟล์นี้
+    /// let base = Palette::from(cx).base;
+    /// assert_eq!(base.callout("yellow_bg"), Some(base.yellow));
+    /// assert_eq!(base.callout("gray_bg"), None);
+    /// ```
     pub fn callout(&self, name: &str) -> Option<Hsla> {
         let name = name.to_ascii_lowercase();
-        if name.contains("red") {
-            Some(self.red)
-        } else if name.contains("orange") {
-            Some(self.red_light)
-        } else if name.contains("yellow") {
-            Some(self.yellow)
-        } else if name.contains("green") {
-            Some(self.green)
-        } else if name.contains("blue") {
-            Some(self.blue)
-        } else if name.contains("purple") || name.contains("violet") {
-            Some(self.magenta)
-        } else if name.contains("pink") {
-            Some(self.magenta_light)
-        } else {
-            None
+        match name.strip_suffix("_bg").unwrap_or(&name) {
+            "red" => Some(self.red),
+            "orange" => Some(self.red_light),
+            "yellow" => Some(self.yellow),
+            "green" => Some(self.green),
+            "blue" => Some(self.blue),
+            "purple" | "violet" => Some(self.magenta),
+            "pink" => Some(self.magenta_light),
+            _ => None,
         }
     }
 }
@@ -158,6 +168,10 @@ mod tests {
             ("default", None),
             ("gray_bg", None),
             ("teal", None),
+            // ชื่อที่แค่มีคำสีอยู่ข้างใน ไม่ใช่ชื่อสี
+            ("redacted", None),
+            ("not-red", None),
+            ("blue_background", None),
         ] {
             assert_eq!(base.callout(name), expected, "{name}");
         }

@@ -2423,8 +2423,9 @@ impl EditorView {
                     .p(px(metrics::SPACE_SM))
                     .rounded(px(metrics::RADIUS_MD))
                     .border_1()
-                    .border_color(tint.map_or(colors.border, |tint| tint.opacity(0.45)))
-                    .bg(tint.map_or(colors.surface, |tint| tint.opacity(0.12)));
+                    // alpha() ตั้งค่าความทึบตรง ๆ: สีธีมบางชุดโปร่งแสงอยู่แล้ว opacity() จะคูณซ้ำจนจาง
+                    .border_color(tint.map_or(colors.border, |tint| tint.alpha(0.45)))
+                    .bg(tint.map_or(colors.surface, |tint| tint.alpha(0.12)));
                 if let Some(icon) = icon {
                     card = card.child(
                         div()
