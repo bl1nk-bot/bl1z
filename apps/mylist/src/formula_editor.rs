@@ -17,6 +17,8 @@ pub struct FormulaEditor {
     pub label: Entity<InputState>,
     // shortcut: ช่องสูตรบรรทัดเดียว; สูตรยาวค่อยเปลี่ยนเป็น textarea
     pub expression: Entity<InputState>,
+    /// ผลตรวจล่าสุด คิดเมื่อข้อความเปลี่ยน ไม่คิดตอนวาดจอ
+    pub status: Result<(), String>,
 }
 
 impl FormulaEditor {

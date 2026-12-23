@@ -471,7 +471,13 @@ impl EditorView {
         let mut input = |value: String, cx: &mut Context<Self>| {
             let state = cx.new(|cx| InputState::new(window, cx));
             state.update(cx, |state, cx| state.set_value(value, window, cx));
-            cx.observe(&state, |_, _, cx| cx.notify()).detach();
+            // ใช้ event Change ไม่ใช่ observe: เคอร์เซอร์กะพริบก็ notify
+            cx.subscribe(&state, |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.check_formula(cx);
+                }
+            })
+            .detach();
             state
         };
         let label = input(label, cx);
@@ -480,7 +486,15 @@ impl EditorView {
             name: name.map(str::to_owned),
             label,
             expression,
+            status: Ok(()),
         });
+        self.check_formula(cx);
+    }
+
+    fn check_formula(&mut self, cx: &mut Context<Self>) {
+        if let (Some(editor), Some(model)) = (&mut self.formula_editor, &self.view) {
+            editor.status = editor.check(model, &self.i18n, cx);
+        }
         cx.notify();
     }
 
@@ -522,10 +536,10 @@ impl EditorView {
     /// กล่องสูตรพร้อมปุ่ม (None = ไม่ได้เปิด)
     fn formula_panel(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let editor = self.formula_editor.as_ref()?;
-        let model = self.view.as_ref()?;
         let text = |key: &str| SharedString::from(self.i18n.t(key).to_owned());
         let status = editor
-            .check(model, &self.i18n, cx)
+            .status
+            .clone()
             .map(|()| text("formula.valid"))
             .map_err(SharedString::from);
         let save = text_button("formula-save", text("formula.save"))
