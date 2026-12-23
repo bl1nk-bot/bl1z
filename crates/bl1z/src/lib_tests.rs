@@ -203,6 +203,16 @@ fn evaluate_builtin_function_len() {
     assert_eq!(eval_formula("len(\"hello\")"), Ok(Value::Number(5.0)));
 }
 
+// len นับตัวอักษร ไม่ใช่ไบต์ ให้ตรงกับ substring
+#[test]
+fn len_counts_characters_not_bytes() {
+    assert_eq!(eval_formula("len(\"สวัสดี\")"), Ok(Value::Number(6.0)));
+    assert_eq!(
+        eval_formula("len(substring(\"สวัสดี\", 0, 2))"),
+        Ok(Value::Number(2.0))
+    );
+}
+
 #[test]
 fn evaluate_builtin_function_upper() {
     assert_eq!(

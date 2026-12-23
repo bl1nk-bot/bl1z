@@ -633,3 +633,123 @@ fn load_single_rejects_unsupported_extension_before_touching_disk() {
         base_view::dataset::DatasetError::UnsupportedExtension(_)
     ));
 }
+
+// `file.hasLink("notes/b.md")` ต้องจริงเมื่อลิงก์ในเนื้อหาชี้ไปที่ไฟล์นั้น ไม่ว่าจะเขียนเป็น
+// `[[./b]]` (นับจากโฟลเดอร์ต้นทาง) หรือชื่อเปล่า `[[b]]` ที่มีไฟล์ชื่อนั้นไฟล์เดียว
+#[test]
+fn has_link_matches_the_file_a_link_resolves_to() {
+    use base_view::expr::eval_bool;
+    let dir = tempdir().unwrap();
+    write(dir.path(), "notes/a.md", "[[./b]]\n");
+    write(dir.path(), "notes/c.md", "[[b]]\n");
+    write(dir.path(), "notes/b.md", "x\n");
+    let files = vec![PathBuf::from("notes/a.md"), PathBuf::from("notes/c.md")];
+    let table = load(dir.path(), &files, &[]).unwrap();
+    for row in &table.rows {
+        assert!(
+            eval_bool(r#"file.hasLink("notes/b.md")"#, row).unwrap(),
+            "{}",
+            row.path
+        );
+        assert!(!eval_bool(r#"file.hasLink("notes/x.md")"#, row).unwrap());
+    }
+}
+
+// `file.hasLink("b")` แบบชื่อเปล่าต้องจริงเมื่อลิงก์เขียนเป็น `[[./b]]` เช่นเดียวกับ `[[b]]`
+// และโน้ตที่ไม่มีลิงก์ต้องได้ `file.outlink_paths` เป็น list ว่าง ไม่ใช่ไม่มีค่า
+#[test]
+fn has_link_by_bare_name_and_empty_outlink_paths() {
+    use base_view::expr::{compile, eval_bool};
+    let dir = tempdir().unwrap();
+    write(dir.path(), "notes/a.md", "[[./b]]\n");
+    write(dir.path(), "notes/b.md", "x\n");
+    let files = vec![PathBuf::from("notes/a.md"), PathBuf::from("notes/b.md")];
+    let table = load(dir.path(), &files, &[]).unwrap();
+    assert!(eval_bool(r#"file.hasLink("b")"#, &table.rows[0]).unwrap());
+    let empty = compile("file.outlink_paths")
+        .unwrap()
+        .eval_value(&table.rows[1])
+        .unwrap();
+    assert_eq!(empty, bl1z::Value::Array(vec![]));
+}
+
+// `file.hasLink("/b.md")` คือ b.md ที่ root ของคลัง: โน้ตที่ลิงก์ไป notes/b.md อย่างเดียว
+// ต้องได้ false (ชื่อเปล่า "b" ยังจับคู่ชื่อไฟล์ได้ตามเดิม)
+#[test]
+fn rooted_has_link_does_not_match_a_nested_file() {
+    use base_view::expr::eval_bool;
+    let dir = tempdir().unwrap();
+    write(dir.path(), "a.md", "[[notes/b]]\n");
+    write(dir.path(), "notes/b.md", "x\n");
+    write(dir.path(), "b.md", "root\n");
+    let files = vec![PathBuf::from("a.md")];
+    let table = load(dir.path(), &files, &[]).unwrap();
+    assert!(!eval_bool(r#"file.hasLink("/b.md")"#, &table.rows[0]).unwrap());
+    assert!(eval_bool(r#"file.hasLink("b")"#, &table.rows[0]).unwrap());
+}
+
+// frontmatter ที่ใช้ alias ซ้อนขยายเป็นข้อมูลมหาศาลจาก YAML ไม่กี่ KB (YAML bomb):
+// อ่านไม่ผ่านพร้อมเหตุผล (ถ้าขยายจนจบจะได้แถว) ส่วน alias ที่ใช้ซ้ำนิดหน่อยยังอ่านได้
+#[test]
+fn yaml_alias_bomb_in_frontmatter_is_rejected() {
+    let dir = tempdir().unwrap();
+    let items = vec!["x"; 300].join(", ");
+    let aliases = vec!["*a"; 3000].join(", ");
+    write(
+        dir.path(),
+        "bomb.md",
+        &format!("---\nlist: &a [{items}]\nboom: [{aliases}]\n---\n"),
+    );
+    match load(dir.path(), &[PathBuf::from("bomb.md")], &[]) {
+        Ok(_) => panic!("frontmatter ที่ alias ข้อความยาวซ้ำ 2,000 ครั้งต้องอ่านไม่ผ่าน"),
+        Err(error) => assert!(error.to_string().contains("frontmatter"), "{error}"),
+    }
+    write(
+        dir.path(),
+        "small.md",
+        "---\nbase: &b [a, b]\ncopy: *b\nplain: [a, b]\n---\n",
+    );
+    let table = load(dir.path(), &[PathBuf::from("small.md")], &[]).unwrap();
+    let cells = &table.rows[0].cells;
+    assert!(cells.contains_key("copy"));
+    assert_eq!(cells.get("copy"), cells.get("plain"));
+}
+
+// frontmatter ที่มีคีย์ซ้ำ (status สองครั้ง) อ่านไม่ผ่านพร้อมเหตุผล เหมือนตัวอ่าน YAML ปกติ
+// ไม่เงียบแล้วเก็บค่าหลังสุด ผู้ใช้จึงรู้ว่าโน้ตนั้นมีปัญหา
+#[test]
+fn duplicate_frontmatter_key_is_rejected() {
+    let dir = tempdir().unwrap();
+    write(
+        dir.path(),
+        "dup.md",
+        "---\nstatus: todo\nstatus: done\n---\n",
+    );
+    let error = load(dir.path(), &[PathBuf::from("dup.md")], &[]).unwrap_err();
+    assert!(error.to_string().contains("frontmatter"), "{error}");
+}
+
+// ข้อความยาวที่ตั้งชื่อไว้ (`&a`) แล้วเล่นซ้ำด้วย alias หลายครั้ง: ทุกครั้งคัดลอกข้อความทั้งก้อน
+// frontmatter ยาวราว 100 KB จึงขยายเป็นหลายร้อย MB ได้ ต้องอ่านไม่ผ่านพร้อมเหตุผล
+// ส่วนข้อความยาวที่ใช้ซ้ำครั้งเดียวยังอ่านได้
+#[test]
+fn long_text_repeated_by_aliases_is_rejected() {
+    let dir = tempdir().unwrap();
+    let text = "x".repeat(100_000);
+    let aliases = vec!["*a"; 2_000].join(", ");
+    write(
+        dir.path(),
+        "bomb.md",
+        &format!("---\nbig: &a {text}\ncopies: [{aliases}]\n---\n"),
+    );
+    match load(dir.path(), &[PathBuf::from("bomb.md")], &[]) {
+        Ok(_) => panic!("frontmatter ที่ alias ข้อความยาวซ้ำ 2,000 ครั้งต้องอ่านไม่ผ่าน"),
+        Err(error) => assert!(error.to_string().contains("frontmatter"), "{error}"),
+    }
+    write(
+        dir.path(),
+        "once.md",
+        &format!("---\nbig: &a {text}\ncopy: *a\n---\n"),
+    );
+    assert!(load(dir.path(), &[PathBuf::from("once.md")], &[]).is_ok());
+}

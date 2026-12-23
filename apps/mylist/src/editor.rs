@@ -2,16 +2,23 @@
 //! + theme picker + document search (fuzzy/literal จาก mylist-core)
 
 use crate::actions::{
-    AcceptCompletion, AcceptOrIndent, AcceptOrNewline, NextBookmark, PrevBookmark, SelectNext,
-    SelectPrev, ToggleBookmark, ToggleBreakpoint, ToggleFind, ToggleStar, ToggleTable,
+    AcceptCompletion, AcceptOrIndent, AcceptOrNewline, NextBookmark, PrevBookmark, SaveDocument,
+    SelectNext, SelectPrev, ToggleBookmark, ToggleBreakpoint, ToggleFind, TogglePreview,
+    ToggleStar, ToggleTable,
 };
+use crate::palette::Palette;
 use crate::settings::Settings;
+use crate::views::ViewModel;
 use crate::{autocomplete, icons, metrics, themes};
 
 /// จำนวนแถวที่ popup แสดง — navigation ต้องวนไม่เกินนี้
 const POPUP_ROWS: usize = 8;
+use base_view::asset::AssetIndex;
+use base_view::card::card_cover;
+use base_view::layout::{self, ViewKind};
 use gpui::component::input::{Editor, EditorState, Input, InputEvent, InputState, Position};
-use gpui::component::ActiveTheme;
+use gpui::component::notification::Notification;
+use gpui::component::WindowExt;
 use gpui::prelude::*;
 use gpui::{
     div, px, AnyElement, Context, Entity, FocusHandle, Hsla, InteractiveElement, Render,
@@ -20,8 +27,17 @@ use gpui::{
 use mylist_core::complete::{
     cycle_index, token_prefix, word_candidates, CompletionEngine, Symbol, SymbolKind,
 };
-use mylist_core::{DocumentStore, MarkerKind, MarkerStore, Markers, SourceSpec};
-use std::path::PathBuf;
+use mylist_core::{DocumentStore, I18n, MarkerFile, MarkerKind, Markers, SourceSpec};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+/// แผงที่เปิดจากปุ่ม sidebar (เปิดได้ทีละแผง)
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SidePanel {
+    None,
+    Agent,
+    Starred,
+}
 
 #[derive(Clone)]
 struct SearchRow {
@@ -36,7 +52,9 @@ pub struct EditorView {
     suggest: Vec<Symbol>,
     open: bool,
     selected: usize,
-    starred: bool,
+    side_panel: SidePanel,
+    /// รายการในแผงดาว ตรวจไฟล์บนดิสก์ตอนเปิดแผงและตอนติด/ถอดดาว ไม่ใช่ทุกครั้งที่วาด
+    starred: Vec<PathBuf>,
     theme_open: bool,
     search_open: bool,
     search_input: Entity<InputState>,
@@ -45,16 +63,39 @@ pub struct EditorView {
     find_replacement: Entity<InputState>,
     search_results: Vec<SearchRow>,
     table_open: bool,
-    table: Option<base_view::Table>,
-    table_labels: Vec<(String, String)>,
+    /// วิวที่เตรียมแล้ว (table, cards, list, kanban, map) ของไฟล์ใน workspace.table
+    view: Option<Rc<ViewModel>>,
+    /// ความกว้างพื้นที่การ์ดที่วัดได้ล่าสุด ส่งต่อให้การโหลดวิวครั้งถัดไป
+    cards_width: f32,
+    /// ชื่อวิวทั้งหมดใน `.base` สำหรับตัวสลับวิว (ว่าง = ไม่ใช่ `.base`)
+    view_names: Vec<String>,
+    view_index: usize,
     table_note: Option<String>,
-    /// error ล่าสุดที่ต้องเห็นบนหน้าจอ (ไม่ใช่ log เงียบ)
-    error: Option<String>,
+    /// รอบการโหลดวิวเบื้องหลัง (ทิ้งผลของรอบเก่า)
+    table_loads: TableLoads,
+    /// ข้อความแจ้งที่รอแสดงเป็น notification มุมจอ (ส่งออกตอน render ถัดไป)
+    pending_notices: Vec<String>,
+    /// โหมดอ่านอย่างเดียว: markdown ที่แปลงจากข้อความใน EditorState ปัจจุบัน
+    preview_open: bool,
+    /// ผลแปลง IR ของข้อความที่กำลังแสดง (cache ตามข้อความ — ไม่ parse ซ้ำทุกเฟรม)
+    preview_doc: Option<(String, Result<Vec<mylist_core::preview::Line>, String>)>,
+    /// frontmatter ของเอกสารที่เปิดอยู่ — เขียนกลับทั้งบล็อกตอน save
+    current_frontmatter: std::collections::BTreeMap<String, mylist_core::PropertyValue>,
     table_focus: FocusHandle,
+    /// focus ของหน้า preview — สลับไปแล้วคีย์ลัดระดับ Editor ยังใช้ได้
+    preview_focus: FocusHandle,
     markers: Markers,
-    marker_store: MarkerStore,
+    /// markers.json — ไฟล์เสียจะถูกล็อกไม่ให้บันทึกทับ
+    marker_file: MarkerFile,
     current_path: Option<String>,
+    /// มีการแก้ที่ยังไม่ถูกเขียนลงดิสก์
+    dirty: bool,
+    /// ลายนิ้วมือของไฟล์ตอนเปิด/หลังเขียนสำเร็จ — กันเขียนทับงานที่คนอื่นแก้
+    saved_fingerprint: Option<mylist_core::Fingerprint>,
+    /// รอบของ autosave (ทิ้งรอบเก่าเมื่อมีการแก้ใหม่)
+    autosave_tick: u64,
     settings: Settings,
+    i18n: I18n,
     _sub: Subscription,
     _search_sub: Subscription,
     _find_sub: Subscription,
@@ -62,15 +103,27 @@ pub struct EditorView {
 
 impl EditorView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>, settings: Settings) -> Self {
-        let editor = cx.new(|cx| EditorState::new(window, cx).placeholder("Start typing…"));
+        let i18n = I18n::with_builtin(settings.locale.clone());
+        let text = |key: &str| SharedString::from(i18n.t(key).to_owned());
+        let editor =
+            cx.new(|cx| EditorState::new(window, cx).placeholder(text("editor.placeholder")));
         let search_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Search documents…"));
-        let find_input = cx.new(|cx| InputState::new(window, cx).placeholder("Find…"));
-        let find_replacement = cx.new(|cx| InputState::new(window, cx).placeholder("Replace…"));
+            cx.new(|cx| InputState::new(window, cx).placeholder(text("search.placeholder")));
+        let find_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(text("find.placeholder")));
+        let find_replacement =
+            cx.new(|cx| InputState::new(window, cx).placeholder(text("find.replace")));
 
         let engine = CompletionEngine::new(autocomplete::default_symbols());
+        let marker_file = MarkerFile::open(marker_store_path());
+        // ไฟล์ markers เสียตอนเปิด: ลง log เท่านั้น ผู้ใช้เห็นเมื่อการบันทึกครั้งถัดไปไม่สำเร็จ
+        if let Some(error) = marker_file.load_error() {
+            mylist_core::log::write(error);
+        }
         let sub = cx.subscribe(&editor, |this, _input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
+                this.dirty = true;
+                this.schedule_autosave(cx);
                 this.refresh(cx);
             }
         });
@@ -91,7 +144,8 @@ impl EditorView {
             suggest: Vec::new(),
             open: false,
             selected: 0,
-            starred: false,
+            side_panel: SidePanel::None,
+            starred: Vec::new(),
             theme_open: false,
             search_open: false,
             search_input,
@@ -100,14 +154,25 @@ impl EditorView {
             find_replacement,
             search_results: Vec::new(),
             table_open: false,
-            table: None,
-            table_labels: Vec::new(),
+            view: None,
+            cards_width: crate::views::DEFAULT_CARDS_WIDTH,
+            view_names: Vec::new(),
+            view_index: 0,
             table_note: None,
-            error: None,
+            table_loads: TableLoads::default(),
+            pending_notices: Vec::new(),
+            preview_open: false,
+            preview_doc: None,
+            current_frontmatter: Default::default(),
             table_focus: cx.focus_handle(),
+            preview_focus: cx.focus_handle(),
             markers: Markers::default(),
-            marker_store: load_marker_store(),
+            marker_file,
             current_path: None,
+            dirty: false,
+            saved_fingerprint: None,
+            autosave_tick: 0,
+            i18n,
             settings,
             _sub: sub,
             _search_sub: search_sub,
@@ -205,31 +270,123 @@ impl EditorView {
         });
     }
 
-    /// รายงาน error ให้ผู้ใช้เห็น (stderr + แถบแดงในหน้าต่าง) ไม่กลืนเงียบ
-    fn report_error(&mut self, message: String) {
-        eprintln!("mylist: {message}");
-        self.error = Some(message);
+    /// งานที่ผู้ใช้สั่งแล้วไม่สำเร็จ: รายละเอียดลง log และแจ้งผู้ใช้ด้วย notification เล็ก
+    /// ที่มุมจอ (ปิดได้ หายเองได้ ไม่บังพื้นที่ทำงาน) ข้อความมาจากระบบแปล
+    fn report_failure(&mut self, key: &str, args: &[(&str, &str)], detail: &dyn std::fmt::Display) {
+        let message = logged(&self.i18n, key, args, detail);
+        self.pending_notices.push(message);
     }
 
-    /// บันทึก markers ของไฟล์ปัจจุบันลง store + ไฟล์
+    /// บันทึก markers ของไฟล์ปัจจุบันลง store + ไฟล์ (ไฟล์เดิมเสีย = ไม่เขียนทับ และแจ้ง error)
+    /// แล้วรับชุดหลังบันทึกกลับมาเป็นสำเนาของตัวแก้ไข
     fn persist_markers(&mut self) {
-        if let Some(key) = &self.current_path {
-            self.marker_store.set(key.clone(), self.markers.clone());
+        let saved = match &self.current_path {
+            // เก็บชุดที่คืนมา (อาจรวมของเดิมในไฟล์ที่ผู้ใช้เพิ่งแก้) แทนสำเนาเก่า
+            Some(key) => self
+                .marker_file
+                .save_markers(key, self.markers.clone())
+                .map(|markers| self.markers = markers),
+            None => self.marker_file.save(),
+        };
+        if let Err(error) = saved {
+            self.report_failure("notice.markers_save_failed", &[], &error);
         }
-        match self.marker_store.to_json() {
-            Ok(json) => {
-                let path = marker_store_path();
-                if let Some(parent) = path.parent() {
-                    if let Err(error) = std::fs::create_dir_all(parent) {
-                        self.report_error(format!("สร้างโฟลเดอร์ markers ไม่ได้: {error}"));
-                        return;
-                    }
-                }
-                if let Err(error) = std::fs::write(&path, json) {
-                    self.report_error(format!("บันทึก markers ไม่ได้: {error}"));
-                }
+    }
+
+    /// บันทึกเอกสารปัจจุบัน: ข้อความใน EditorState คือ source of truth
+    ///
+    /// ไม่ผ่าน doc IR โดยตั้งใจ — ข้อความต้นฉบับต้องกลับไปเหมือนเดิมทุก byte
+    /// (frontmatter ส่งกลับทั้งบล็อก store จึงคง comment/ลำดับ key ของผู้ใช้)
+    fn save_document(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.write_current(cx);
+    }
+
+    /// ตัวเขียนจริง — autosave เรียกได้โดยไม่ต้องมี Window
+    fn write_current(&mut self, cx: &mut Context<Self>) {
+        let Some(relative) = self.current_path.clone() else {
+            let message = logged(&self.i18n, "notice.save_no_file", &[], &"no note is open");
+            self.pending_notices.push(message);
+            cx.notify();
+            return;
+        };
+        let Some(root) = self.settings.workspace.root.clone() else {
+            let message = logged(
+                &self.i18n,
+                "notice.save_failed",
+                &[("file", &relative)],
+                &"workspace.root is not set",
+            );
+            self.pending_notices.push(message);
+            cx.notify();
+            return;
+        };
+        let path = std::path::PathBuf::from(&relative);
+        let Some(filename) = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(str::to_owned)
+        else {
+            let message = logged(
+                &self.i18n,
+                "notice.save_failed",
+                &[("file", &relative)],
+                &"path has no valid file name",
+            );
+            self.pending_notices.push(message);
+            cx.notify();
+            return;
+        };
+        let document = mylist_core::Document {
+            path,
+            filename,
+            body: self.editor.read(cx).value().to_string(),
+            frontmatter: self.current_frontmatter.clone(),
+            // store อ่าน links ตอนเปิดไฟล์เท่านั้น ไม่ได้ใช้ตอนเขียน
+            links: Vec::new(),
+        };
+        let store = DocumentStore::new(root);
+        match store.write_checked(&document, self.saved_fingerprint) {
+            Ok(()) => {
+                self.saved_fingerprint = store.fingerprint(&document.path);
+                self.dirty = false;
             }
-            Err(error) => self.report_error(format!("แปลง markers เป็น JSON ไม่ได้: {error}")),
+            Err(mylist_core::DocumentStoreError::Conflict { .. }) => {
+                self.report_failure(
+                    "notice.save_conflict",
+                    &[("file", &relative)],
+                    &"file changed on disk",
+                );
+            }
+            Err(error) => {
+                self.report_failure("notice.save_failed", &[("file", &relative)], &error);
+            }
+        }
+        cx.notify();
+    }
+
+    /// นัด autosave หลังหยุดพิมพ์ — รอบใหม่ทับรอบเก่า (แก้รัว ๆ ไม่เขียนถี่)
+    fn schedule_autosave(&mut self, cx: &mut Context<Self>) {
+        if self.current_path.is_none() {
+            return;
+        }
+        self.autosave_tick = self.autosave_tick.wrapping_add(1);
+        let tick = self.autosave_tick;
+        let delay = std::time::Duration::from_millis(AUTOSAVE_IDLE_MS);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(delay).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.autosave_tick == tick && this.dirty {
+                    this.flush(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// เขียนสิ่งที่แก้ลงดิสก์ (autosave และ Ctrl+S ใช้ทางเดียวกัน)
+    fn flush(&mut self, cx: &mut Context<Self>) {
+        if self.current_path.is_some() {
+            self.write_current(cx);
         }
     }
 
@@ -248,7 +405,7 @@ impl EditorView {
     fn pick_theme(&mut self, name: String, cx: &mut Context<Self>) {
         self.settings.theme = name;
         if let Err(error) = self.settings.save() {
-            self.report_error(format!("บันทึก settings ไม่ได้: {error}"));
+            self.report_failure("notice.settings_save_failed", &[], &error);
         }
         let dark = self.settings.is_dark();
         themes::apply_named(cx, &self.settings.theme, dark);
@@ -256,122 +413,119 @@ impl EditorView {
         cx.notify();
     }
 
-    /// โหลดตารางจาก settings: `.base` (view แรก) หรือ `.csv`/`.tsv`
+    /// โหลดวิวจาก settings: `.base` (วิวที่ `view_index`) หรือ `.csv`/`.tsv`
     ///
-    /// เก็บเหตุผลที่โหลดไม่ได้ไว้ใน `table_note` — ไม่แสดงตารางว่างเงียบ ๆ
-    fn load_table(&mut self) {
-        self.table = None;
-        self.table_labels.clear();
-        self.table_note = None;
+    /// อ่านไฟล์ตาราง อ่านโน้ตทั้ง vault คำนวณ และหารูป บน thread เบื้องหลังแล้ววางผลเมื่อเสร็จ
+    /// ระหว่างนั้นแสดงว่ากำลังโหลด หน้าจอไม่ค้างแม้ vault ใหญ่; ผลของรอบที่ถูกแทนด้วยรอบใหม่ถูกทิ้ง
+    /// เหตุที่โหลดไม่ได้อยู่ใน `table_note` — ไม่แสดงตารางว่างเงียบ ๆ
+    fn load_view(&mut self, cx: &mut Context<Self>) {
+        self.cards_width = carried_cards_width(self.view.take().as_deref(), self.cards_width);
+        self.table_note = Some(self.i18n.t("view.loading").to_owned());
+        let load = self.table_loads.start();
+        let request = ViewRequest {
+            root: self.settings.workspace.root.clone().map(PathBuf::from),
+            relative: self.settings.workspace.table.clone(),
+            view_index: self.view_index,
+            i18n: self.i18n.clone(),
+            cards_width: self.cards_width,
+        };
+        let task = cx
+            .background_executor()
+            .spawn(async move { load_view_data(request) });
+        cx.spawn(async move |this, cx| {
+            let loaded = task.await;
+            // หน้าต่างถูกปิดไปแล้ว = ไม่มีที่ให้วาง ทิ้งผลได้
+            let _ = this.update(cx, |this, cx| {
+                if this.table_loads.finish(load) {
+                    this.apply_view(loaded);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
 
-        let (Some(root), Some(relative)) = (
-            self.settings.workspace.root.clone(),
-            self.settings.workspace.table.clone(),
-        ) else {
-            self.table_note = Some("ตั้ง workspace.root และ workspace.table ก่อน".to_owned());
-            return;
-        };
-        let relative_path = PathBuf::from(&relative);
-        if relative_path.is_absolute()
-            || relative_path
-                .components()
-                .any(|component| component == std::path::Component::ParentDir)
-        {
-            self.table_note = Some("workspace.table ต้องเป็น path สัมพัทธ์ภายใน root".to_owned());
-            return;
-        }
-
-        let root = match std::fs::canonicalize(root) {
-            Ok(root) => root,
-            Err(error) => {
-                self.table_note = Some(format!("หา workspace ไม่ได้: {error}"));
-                return;
+    /// วางผลโหลดวิวลงสถานะที่หน้าจออ่าน
+    fn apply_view(&mut self, loaded: LoadedView) {
+        self.view_names = loaded.view_names;
+        self.view_index = loaded.view_index;
+        match loaded.view {
+            Ok((model, note)) => {
+                self.view = Some(Rc::new(model));
+                self.table_note = note;
             }
-        };
-        let path = match std::fs::canonicalize(root.join(&relative_path)) {
-            Ok(path) if path.starts_with(&root) => path,
-            Ok(_) => {
-                self.table_note = Some("workspace.table อยู่นอก workspace root".to_owned());
-                return;
-            }
-            Err(error) => {
-                self.table_note = Some(format!("หาไฟล์ตารางไม่ได้: {error}"));
-                return;
-            }
-        };
-        let is_base = path
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("base"));
-
-        if !is_base {
-            match base_view::dataset::load_single(&path) {
-                Ok(table) => self.table = Some(table),
-                Err(error) => self.table_note = Some(format!("อ่านตารางไม่ได้: {error}")),
-            }
-            return;
-        }
-
-        let source = match std::fs::read_to_string(&path) {
-            Ok(source) => source,
-            Err(error) => {
-                self.table_note = Some(format!("อ่าน .base ไม่ได้: {error}"));
-                return;
-            }
-        };
-        let base = match base_view::BaseFile::parse(&source) {
-            Ok(base) => base,
-            Err(error) => {
-                self.table_note = Some(format!(".base ไม่ถูกต้อง: {error}"));
-                return;
-            }
-        };
-        let Some(view) = base.views.first() else {
-            self.table_note = Some(".base ไม่มี view".to_owned());
-            return;
-        };
-        if view.kind != "table" {
-            self.table_note = Some(format!(
-                "view `{}` เป็นชนิด {} — ยังรองรับเฉพาะ table",
-                view.name, view.kind
-            ));
-            return;
-        }
-
-        let labels = base.columns(view);
-        let files = match base_view::dataset::collect_markdown(&root) {
-            Ok(files) => files,
-            Err(error) => {
-                self.table_note = Some(format!("อ่าน vault ไม่ได้: {error}"));
-                return;
-            }
-        };
-        let table = match base_view::dataset::load(&root, &files, &view.order) {
-            Ok(table) => table,
-            Err(error) => {
-                self.table_note = Some(format!("โหลด dataset ไม่ได้: {error}"));
-                return;
-            }
-        };
-
-        let mut filtered_table = table.clone();
-        for filters in [base.filters.as_ref(), view.filters.as_ref()]
-            .into_iter()
-            .flatten()
-        {
-            if let Err(error) = base_view::filter::apply(&mut filtered_table, filters) {
-                // ฟังก์ชันของ Obsidian ที่ยังไม่รองรับ → แสดงข้อมูลทั้งชุดพร้อมบอกเหตุ
-                self.table_note = Some(format!("filter ใช้ไม่ได้ ({error}) — แสดงข้อมูลทั้งชุด"));
-                self.table = Some(table);
-                self.table_labels = labels;
-                return;
+            Err(note) => {
+                self.view = None;
+                self.table_note = Some(note);
             }
         }
-        base_view::apply_sort(&mut filtered_table, &view.sort);
-        base_view::apply_limit(&mut filtered_table, view.limit);
+    }
 
-        self.table = Some(filtered_table);
-        self.table_labels = labels;
+    /// เปิด/ปิดหน้าตาราง (Ctrl+T และปุ่ม Dashboard)
+    /// สลับโหมดแก้/อ่าน — เปิด preview แล้วย้าย focus ไปที่นั่น
+    /// (ไม่ย้าย = คีย์ลัดที่ผูกกับ context `Editor` เช่น Ctrl+S หยุดทำงานจนกว่าจะคลิก)
+    fn toggle_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.preview_open = !self.preview_open;
+        if self.preview_open {
+            let preview_focus = self.preview_focus.clone();
+            window.defer(cx, move |window, cx| {
+                preview_focus.focus(window, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    fn toggle_table(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.table_open = !self.table_open;
+        if !self.table_open {
+            self.table_loads.cancel();
+        }
+        if self.table_open {
+            self.find_open = false;
+            self.editor.update(cx, |state, cx| state.close_search(cx));
+            self.open = false;
+            self.suggest.clear();
+            self.load_view(cx);
+            let table_focus = self.table_focus.clone();
+            window.defer(cx, move |window, cx| {
+                table_focus.focus(window, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    /// ติด/ถอดดาวไฟล์ที่เปิดอยู่ และบันทึกลง markers.json
+    fn toggle_star(&mut self, cx: &mut Context<Self>) {
+        if self.current_path.is_none() {
+            let message = self.i18n.t("starred.needs_file").to_owned();
+            self.pending_notices.push(message);
+        } else {
+            let starred = !self.markers.is_starred();
+            self.markers.set_starred(starred);
+            self.persist_markers();
+            self.refresh_starred();
+        }
+        cx.notify();
+    }
+
+    fn toggle_panel(&mut self, panel: SidePanel, cx: &mut Context<Self>) {
+        self.side_panel = if self.side_panel == panel {
+            SidePanel::None
+        } else {
+            panel
+        };
+        self.refresh_starred();
+        cx.notify();
+    }
+
+    /// ตรวจรายการในแผงดาวใหม่จาก markers และดิสก์ เมื่อแผงดาวเปิดอยู่
+    fn refresh_starred(&mut self) {
+        if self.side_panel == SidePanel::Starred {
+            self.starred = starred_files(
+                self.marker_file.store(),
+                self.settings.workspace.root.as_deref().map(Path::new),
+            );
+        }
     }
 
     /// เปิด/ปิด find bar (Ctrl+F)
@@ -464,27 +618,52 @@ impl EditorView {
         let Some(row) = self.search_results.get(index).cloned() else {
             return;
         };
+        self.open_document(&row.path, window, cx);
+    }
+
+    /// เปิดเอกสารเข้า editor และโหลด markers ของมัน (อ่านไม่ได้ = แจ้ง error ไม่เปลี่ยนเอกสาร)
+    fn open_document(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let Some(root) = self.settings.workspace.root.clone() else {
             return;
         };
         let store = DocumentStore::new(root);
         self.persist_markers();
-        let Ok(document) = store.read(&row.path) else {
-            return; // อ่านไม่ได้ = ไม่เปลี่ยนเอกสาร/identity
+        // สลับโน้ต = เขียนของเดิมก่อน ไม่งั้นงานที่แก้ค้างไว้ (ยังไม่ครบ autosave debounce) หาย
+        if self.dirty {
+            self.flush(cx);
+        }
+        let document = match store.read(path) {
+            Ok(document) => document,
+            Err(error) => {
+                let file = path.display().to_string();
+                self.report_failure("notice.open_failed", &[("file", &file)], &error);
+                cx.notify();
+                return;
+            }
         };
         let body = document.body;
+        self.current_frontmatter = document.frontmatter;
         self.editor.update(cx, |state, cx| {
             state.set_value(body, window, cx);
             state.set_cursor_position(Position::new(0, 0), window, cx);
         });
-        let key = row.path.to_string_lossy().to_string();
-        self.markers = self.marker_store.get(&key).cloned().unwrap_or_default();
+        let key = path.to_string_lossy().to_string();
+        self.markers = self
+            .marker_file
+            .store()
+            .get(&key)
+            .cloned()
+            .unwrap_or_default();
         self.current_path = Some(key);
+        self.saved_fingerprint = store.fingerprint(path);
+        self.dirty = false;
+        self.autosave_tick = self.autosave_tick.wrapping_add(1);
         self.table_open = false;
-        self.table = None;
-        self.table_labels.clear();
+        self.table_loads.cancel();
+        self.view = None;
         self.table_note = None;
         self.search_open = false;
+        self.side_panel = SidePanel::None;
         self.search_results.clear();
         cx.notify();
     }
@@ -499,42 +678,42 @@ fn position_at(text: &str, byte: usize) -> Position {
 }
 
 impl Render for EditorView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (
-            bg,
-            fg,
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // notification อยู่ใน Root ของหน้าต่าง ต้องส่งหลัง render รอบนี้จบ
+        if !self.pending_notices.is_empty() {
+            let notices = std::mem::take(&mut self.pending_notices);
+            window.defer(cx, move |window, cx| {
+                for notice in notices {
+                    window.push_notification(Notification::error(notice), cx);
+                }
+            });
+        }
+        let Palette {
+            background: bg,
+            text: fg,
             sidebar,
-            sidebar_fg,
-            muted_fg,
+            sidebar_text: sidebar_fg,
+            muted: muted_fg,
             accent,
             popover,
-            popover_fg,
+            popover_text: popover_fg,
             border,
             selection,
             danger,
-        ) = {
-            let t = cx.theme();
-            (
-                t.background,
-                t.foreground,
-                t.sidebar,
-                t.sidebar_foreground,
-                t.muted_foreground,
-                t.primary,
-                t.popover,
-                t.popover_foreground,
-                t.border,
-                t.selection,
-                t.danger,
-            )
-        };
+            base,
+            ..
+        } = Palette::from(cx);
 
-        let starred = self.starred;
-        let star = if starred {
-            icons::AppIcon::Star.icon(icons::IconStyle::Filled)
-        } else {
-            icons::AppIcon::Star.icon(icons::IconStyle::Regular)
-        };
+        let starred = self.markers.is_starred();
+        // ไอคอนตามนโยบาย: ติดดาว = สถานะ Active (auto → filled)
+        let star = icons::AppIcon::Star.icon(
+            if starred {
+                icons::IconState::Active
+            } else {
+                icons::IconState::Idle
+            },
+            self.settings.icons.style,
+        );
         let star_color = if starred { accent } else { muted_fg };
 
         // รายการ autocomplete
@@ -639,8 +818,13 @@ impl Render for EditorView {
                 .rounded(px(metrics::RADIUS_SM))
                 .text_size(px(crate::metrics::FONT_UI))
                 .text_color(accent)
-                .child("Restart to load new themes")
-                .on_click(cx.listener(|_this, _ev, _window, cx| themes::restart(cx)))
+                .child(SharedString::from(self.i18n.t("theme.restart").to_owned()))
+                .on_click(cx.listener(|this, _ev, _window, cx| {
+                    if let Err(problem) = themes::restart(cx) {
+                        this.report_failure("notice.restart_failed", &[], &problem);
+                        cx.notify();
+                    }
+                }))
         });
 
         let theme_panel = div()
@@ -714,21 +898,58 @@ impl Render for EditorView {
             .children(search_rows);
 
         let body: AnyElement = if self.table_open {
-            let table_body = match &self.table {
-                Some(table) => crate::table::render(table, &self.table_labels, cx),
+            let view_body = match &self.view {
+                Some(model) => crate::views::render(model.clone(), cx),
+                // ระหว่างโหลดมีแค่ข้อความ "กำลังโหลด" ไม่บอกให้ไปแก้ settings ที่อาจถูกอยู่แล้ว
+                None if self.table_loads.is_loading() => div().into_any_element(),
                 None => div()
                     .text_color(muted_fg)
                     .text_size(px(crate::metrics::FONT_UI))
-                    .child("ไม่มีตาราง — ตั้ง workspace.table เป็น .base/.csv/.tsv")
+                    .child(SharedString::from(self.i18n.t("table.empty").to_owned()))
                     .into_any_element(),
             };
+            // ตัวสลับวิว: หนึ่งปุ่มต่อหนึ่งวิวใน `.base` วิวที่เลือกใช้สี accent
+            let tabs: Vec<AnyElement> = self
+                .view_names
+                .iter()
+                .enumerate()
+                .map(|(index, name)| {
+                    let active = index == self.view_index;
+                    div()
+                        .id(SharedString::from(format!("view-tab-{index}")))
+                        .px(px(metrics::SPACE_SM))
+                        .py(px(metrics::SPACE_XS))
+                        .rounded(px(metrics::RADIUS_SM))
+                        .text_size(px(crate::metrics::FONT_UI))
+                        .text_color(if active { accent } else { muted_fg })
+                        .when(active, |tab| tab.bg(selection))
+                        .child(SharedString::from(name.clone()))
+                        .on_click(cx.listener(move |this, _ev, _window, cx| {
+                            this.view_index = index;
+                            this.load_view(cx);
+                            cx.notify();
+                        }))
+                        .into_any_element()
+                })
+                .collect();
             let mut table_area = div()
                 .id("table-area")
                 .key_context("Editor")
                 .track_focus(&self.table_focus)
+                .size_full()
                 .flex()
                 .flex_col()
                 .gap(px(metrics::SPACE_SM));
+            if tabs.len() > 1 {
+                table_area = table_area.child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_shrink_0()
+                        .gap(px(metrics::SPACE_XS))
+                        .children(tabs),
+                );
+            }
             if let Some(note) = &self.table_note {
                 table_area = table_area.child(
                     div()
@@ -737,7 +958,57 @@ impl Render for EditorView {
                         .child(note.clone()),
                 );
             }
-            table_area.child(table_body).into_any_element()
+            table_area
+                .child(div().flex_1().min_h_0().child(view_body))
+                .into_any_element()
+        } else if self.preview_open {
+            // ต้นทางคือข้อความใน EditorState ปัจจุบัน (ไม่ใช่ไฟล์ที่ save แล้ว)
+            // แปลงผ่าน IR ของ crate `doc` (ผู้ใช้จริง) เพื่อคุม callout/ตาราง/task เอง
+            let source = self.editor.read(cx).value().to_string();
+            let stale = self
+                .preview_doc
+                .as_ref()
+                .map(|(cached, _)| cached != &source)
+                .unwrap_or(true);
+            if stale {
+                let parsed = mylist_core::preview::lines(&source);
+                self.preview_doc = Some((source.clone(), parsed));
+            }
+            let blocks: Vec<AnyElement> = match self.preview_doc.as_ref() {
+                Some((_, Ok(lines))) => {
+                    let colors = PreviewColors {
+                        text: fg,
+                        muted: muted_fg,
+                        accent,
+                        border,
+                        surface: popover,
+                        base,
+                    };
+                    let this = &*self;
+                    lines
+                        .iter()
+                        .map(|line| this.preview_block(line, cx, colors))
+                        .collect()
+                }
+                Some((_, Err(error))) => vec![div()
+                    .text_size(px(crate::metrics::FONT_UI))
+                    .text_color(accent)
+                    .child(SharedString::from(format!("อ่าน markdown ไม่ได้: {error}")))
+                    .into_any_element()],
+                None => Vec::new(),
+            };
+            div()
+                .id("preview-area")
+                .key_context("Editor")
+                .track_focus(&self.preview_focus)
+                .h_full()
+                .overflow_y_scroll()
+                .p(px(metrics::SPACE_LG))
+                .flex()
+                .flex_col()
+                .gap(px(metrics::SPACE_SM))
+                .children(blocks)
+                .into_any_element()
         } else {
             Editor::new(&self.editor).h_full().into_any_element()
         };
@@ -784,6 +1055,8 @@ impl Render for EditorView {
 
         let mut editor_area = div()
             .flex_1()
+            .min_h_0()
+            .min_w_0()
             .relative()
             .p(px(metrics::SPACE_MD))
             .child(body);
@@ -806,14 +1079,20 @@ impl Render for EditorView {
                     .items_center()
                     .gap(px(metrics::SPACE_SM))
                     .child(
-                        icons::in_app(icons::AppIcon::Document)
-                            .size(px(16.))
-                            .text_color(muted_fg),
+                        icons::in_app(
+                            icons::AppIcon::Document,
+                            icons::IconState::Idle,
+                            self.settings.icons.style,
+                        )
+                        .size(px(16.))
+                        .text_color(muted_fg),
                     )
                     .child(
                         div()
                             .text_size(px(crate::metrics::FONT_UI))
-                            .child("Untitled"),
+                            .child(SharedString::from(
+                                self.i18n.t("editor.untitled").to_owned(),
+                            )),
                     ),
             )
             .child(
@@ -829,9 +1108,13 @@ impl Render for EditorView {
                             .py(px(metrics::SPACE_XS))
                             .rounded(px(metrics::RADIUS_SM))
                             .child(
-                                icons::in_app(icons::AppIcon::Search)
-                                    .size(px(16.))
-                                    .text_color(muted_fg),
+                                icons::in_app(
+                                    icons::AppIcon::Search,
+                                    icons::IconState::Idle,
+                                    self.settings.icons.style,
+                                )
+                                .size(px(16.))
+                                .text_color(muted_fg),
                             )
                             .on_click(cx.listener(|this, _ev, _window, cx| {
                                 this.search_open = !this.search_open;
@@ -849,9 +1132,13 @@ impl Render for EditorView {
                             .py(px(metrics::SPACE_XS))
                             .rounded(px(metrics::RADIUS_SM))
                             .child(
-                                icons::in_app(icons::AppIcon::Theme)
-                                    .size(px(16.))
-                                    .text_color(muted_fg),
+                                icons::in_app(
+                                    icons::AppIcon::Theme,
+                                    icons::IconState::Idle,
+                                    self.settings.icons.style,
+                                )
+                                .size(px(16.))
+                                .text_color(muted_fg),
                             )
                             .child(
                                 div()
@@ -879,33 +1166,126 @@ impl Render for EditorView {
                                 div()
                                     .text_size(px(crate::metrics::FONT_UI))
                                     .text_color(muted_fg)
-                                    .child(if starred { "Starred" } else { "Star" }),
+                                    .child(SharedString::from(
+                                        self.i18n.t("starred.star").to_owned(),
+                                    )),
                             )
                             .on_click(cx.listener(|this, _ev, _window, cx| {
-                                this.starred = !this.starred;
-                                cx.notify();
+                                this.toggle_star(cx);
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id("preview-toggle")
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(metrics::SPACE_XS))
+                            .px(px(metrics::SPACE_SM))
+                            .py(px(metrics::SPACE_XS))
+                            .rounded(px(metrics::RADIUS_SM))
+                            .child(
+                                div()
+                                    .text_size(px(crate::metrics::FONT_UI))
+                                    .text_color(if self.preview_open { accent } else { muted_fg })
+                                    .child(SharedString::from(self.i18n.t(if self.preview_open {
+                                        "mode.preview"
+                                    } else {
+                                        "mode.edit"
+                                    }))),
+                            )
+                            .on_click(cx.listener(|this, _ev, window, cx| {
+                                this.toggle_preview(window, cx);
                             })),
                     ),
             );
 
-        let mut main_col = div().flex_1().h_full().flex().flex_col().child(header);
-        if let Some(error) = self.error.clone() {
-            main_col = main_col.child(
-                div()
-                    .mx(px(theme::SPACE_MD))
-                    .mb(px(theme::SPACE_SM))
-                    .p(px(theme::SPACE_SM))
-                    .rounded(px(theme::RADIUS_SM))
-                    .bg(popover)
-                    .border_1()
-                    .border_color(danger)
-                    .text_color(danger)
-                    .text_size(px(theme::FONT_UI))
-                    .child(error),
-            );
-        }
+        let mut main_col = div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .flex_col()
+            .child(header);
         if self.search_open {
             main_col = main_col.child(search_panel);
+        }
+        if self.side_panel != SidePanel::None {
+            let panel_rows: Vec<AnyElement> = match self.side_panel {
+                SidePanel::Agent => vec![div()
+                    .text_size(px(crate::metrics::FONT_UI))
+                    .text_color(muted_fg)
+                    .child(SharedString::from(self.i18n.t("agent.none").to_owned()))
+                    .into_any_element()],
+                SidePanel::Starred => {
+                    let paths = self.starred.clone();
+                    if paths.is_empty() {
+                        vec![div()
+                            .text_size(px(crate::metrics::FONT_UI))
+                            .text_color(muted_fg)
+                            .child(SharedString::from(self.i18n.t("starred.empty").to_owned()))
+                            .into_any_element()]
+                    } else {
+                        paths
+                            .into_iter()
+                            .enumerate()
+                            .map(|(index, path)| {
+                                let name = path
+                                    .file_name()
+                                    .map(|name| name.to_string_lossy().into_owned())
+                                    .unwrap_or_else(|| path.to_string_lossy().into_owned());
+                                div()
+                                    .id(SharedString::from(format!("starred-{index}")))
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(metrics::SPACE_SM))
+                                    .px(px(metrics::SPACE_SM))
+                                    .py(px(metrics::SPACE_XS))
+                                    .rounded(px(metrics::RADIUS_SM))
+                                    .child(
+                                        icons::AppIcon::Star
+                                            .icon(
+                                                icons::IconState::Active,
+                                                self.settings.icons.style,
+                                            )
+                                            .size(px(14.))
+                                            .text_color(accent),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(crate::metrics::FONT_UI))
+                                            .child(SharedString::from(name)),
+                                    )
+                                    .on_click(cx.listener(move |this, _ev, window, cx| {
+                                        this.open_document(&path, window, cx);
+                                    }))
+                                    .into_any_element()
+                            })
+                            .collect()
+                    }
+                }
+                SidePanel::None => Vec::new(),
+            };
+            main_col = main_col.child(
+                div()
+                    .id("side-panel")
+                    .mx(px(metrics::SPACE_MD))
+                    .mb(px(metrics::SPACE_SM))
+                    .p(px(metrics::SPACE_SM))
+                    .bg(popover)
+                    .text_color(popover_fg)
+                    .border_1()
+                    .border_color(border)
+                    .rounded(px(metrics::RADIUS_MD))
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .gap(px(4.))
+                    .max_h(px(metrics::SIDE_PANEL_MAX_HEIGHT))
+                    .overflow_y_scroll()
+                    .children(panel_rows),
+            );
         }
         if self.theme_open {
             main_col = main_col.child(theme_panel);
@@ -924,26 +1304,19 @@ impl Render for EditorView {
             .flex()
             .flex_row()
             .on_action(cx.listener(|this, _: &ToggleTable, window, cx| {
-                this.table_open = !this.table_open;
-                if this.table_open {
-                    this.find_open = false;
-                    this.editor.update(cx, |state, cx| state.close_search(cx));
-                    this.open = false;
-                    this.suggest.clear();
-                    this.load_table();
-                    let table_focus = this.table_focus.clone();
-                    window.defer(cx, move |window, cx| {
-                        table_focus.focus(window, cx);
-                    });
-                }
-                cx.notify();
+                this.toggle_table(window, cx);
             }))
             .on_action(cx.listener(|this, _: &ToggleFind, window, cx| {
                 this.toggle_find(window, cx);
             }))
             .on_action(cx.listener(|this, _: &ToggleStar, _window, cx| {
-                this.starred = !this.starred;
-                cx.notify();
+                this.toggle_star(cx);
+            }))
+            .on_action(cx.listener(|this, _: &TogglePreview, window, cx| {
+                this.toggle_preview(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SaveDocument, window, cx| {
+                this.save_document(window, cx);
             }))
             .on_action(cx.listener(|this, _: &AcceptCompletion, window, cx| {
                 if this.open {
@@ -1012,6 +1385,7 @@ impl Render for EditorView {
             .child(
                 div()
                     .w(px(240.))
+                    .flex_shrink_0()
                     .h_full()
                     .bg(sidebar)
                     .flex()
@@ -1026,18 +1400,61 @@ impl Render for EditorView {
                             .gap(px(metrics::SPACE_SM))
                             .pb(px(metrics::SPACE_MD))
                             .child(icons::app_mark().size(px(22.)).text_color(accent))
-                            .child(div().text_size(px(crate::metrics::FONT_UI)).child("Mylist")),
+                            .child(
+                                div()
+                                    .text_size(px(crate::metrics::FONT_UI))
+                                    .child(SharedString::from(self.i18n.t("app.name").to_owned())),
+                            ),
                     )
-                    .child(nav_item(icons::AppIcon::Search, "Search", sidebar_fg))
-                    .child(nav_item(icons::AppIcon::Agent, "Agent", sidebar_fg))
-                    .child(nav_item(icons::AppIcon::Dashboard, "Dashboard", sidebar_fg))
-                    .child(nav_item(icons::AppIcon::Star, "Starred", sidebar_fg))
+                    .child(nav_item(
+                        "nav-search",
+                        icons::AppIcon::Search,
+                        self.i18n.t("nav.search"),
+                        self.search_open,
+                        self.settings.icons.style,
+                        (sidebar_fg, selection),
+                        cx.listener(|this, _ev, _window, cx| {
+                            this.search_open = !this.search_open;
+                            cx.notify();
+                        }),
+                    ))
+                    .child(nav_item(
+                        "nav-agent",
+                        icons::AppIcon::Agent,
+                        self.i18n.t("nav.agent"),
+                        self.side_panel == SidePanel::Agent,
+                        self.settings.icons.style,
+                        (sidebar_fg, selection),
+                        cx.listener(|this, _ev, _window, cx| {
+                            this.toggle_panel(SidePanel::Agent, cx)
+                        }),
+                    ))
+                    .child(nav_item(
+                        "nav-dashboard",
+                        icons::AppIcon::Dashboard,
+                        self.i18n.t("nav.dashboard"),
+                        self.table_open,
+                        self.settings.icons.style,
+                        (sidebar_fg, selection),
+                        cx.listener(|this, _ev, window, cx| this.toggle_table(window, cx)),
+                    ))
+                    .child(nav_item(
+                        "nav-starred",
+                        icons::AppIcon::Star,
+                        self.i18n.t("nav.starred"),
+                        self.side_panel == SidePanel::Starred,
+                        self.settings.icons.style,
+                        (sidebar_fg, selection),
+                        cx.listener(|this, _ev, _window, cx| {
+                            this.toggle_panel(SidePanel::Starred, cx)
+                        }),
+                    ))
                     .child(
                         div()
                             .pt(px(metrics::SPACE_MD))
                             .text_size(px(crate::metrics::FONT_UI))
                             .text_color(muted_fg)
-                            .child("Marks"),
+                            .child(SharedString::from(self.i18n.t("nav.marks").to_owned())),
                     )
                     .children(mark_rows),
             )
@@ -1051,13 +1468,6 @@ fn marker_store_path() -> PathBuf {
 
 fn replace_all_allowed(query: &str) -> bool {
     !query.is_empty()
-}
-
-fn load_marker_store() -> MarkerStore {
-    std::fs::read_to_string(marker_store_path())
-        .ok()
-        .and_then(|json| MarkerStore::from_json(&json).ok())
-        .unwrap_or_default()
 }
 
 fn mark_row(
@@ -1092,8 +1502,18 @@ fn mark_row(
         .into_any_element()
 }
 
-fn nav_item(icon: icons::AppIcon, label: &'static str, fg: Hsla) -> impl IntoElement {
+/// ปุ่มใน sidebar: แสดงพื้นหลัง `selection` เมื่อแผงหรือหน้าของมันเปิดอยู่
+fn nav_item(
+    id: &'static str,
+    icon: icons::AppIcon,
+    label: &str,
+    active: bool,
+    policy: crate::settings::IconStyleSetting,
+    (fg, selection): (Hsla, Hsla),
+    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
+) -> impl IntoElement {
     div()
+        .id(id)
         .flex()
         .flex_row()
         .items_center()
@@ -1101,13 +1521,27 @@ fn nav_item(icon: icons::AppIcon, label: &'static str, fg: Hsla) -> impl IntoEle
         .px(px(metrics::SPACE_SM))
         .py(px(metrics::SPACE_XS))
         .rounded(px(metrics::RADIUS_SM))
-        .child(icons::in_app(icon).size(px(16.)).text_color(fg))
+        .when(active, |item| item.bg(selection))
+        .child(
+            icons::in_app(
+                icon,
+                if active {
+                    icons::IconState::Active
+                } else {
+                    icons::IconState::Idle
+                },
+                policy,
+            )
+            .size(px(metrics::icon_px(crate::metrics::FONT_UI)))
+            .text_color(fg),
+        )
         .child(
             div()
                 .text_size(px(crate::metrics::FONT_UI))
                 .text_color(fg)
-                .child(label),
+                .child(SharedString::from(label.to_owned())),
         )
+        .on_click(on_click)
 }
 
 /// ปุ่มเล็ก ๆ ของ find bar
@@ -1126,9 +1560,638 @@ fn find_button(
         .into_any_element()
 }
 
+/// จำนวนบรรทัดรายละเอียดสูงสุดที่ลง log ต่อปัญหาหนึ่งชนิดต่อการโหลด
+const MAX_LOGGED_LINES: usize = 20;
+/// ความยาวสูงสุดของแต่ละค่าใน log (ชื่อสูตร path คอลัมน์ ข้อความ) ค่าจากไฟล์ของผู้ใช้ยาวได้ไม่จำกัด
+const MAX_LOGGED_CHARS: usize = 200;
+
+/// บรรทัด log ของสูตรที่คำนวณไม่ได้: ไม่เกิน [`MAX_LOGGED_LINES`] บรรทัดที่ตัดค่าสั้น
+/// และอีกบรรทัดบอกจำนวนที่ไม่ได้ลง (ตารางใหญ่ที่สูตรเสียทุกแถวไม่ท่วม log)
+fn cell_error_lines(errors: &[base_view::formula::CellError]) -> Vec<String> {
+    let cut = |text: &str| mylist_core::log::excerpt(text, MAX_LOGGED_CHARS);
+    bounded_lines(
+        "table.cell_errors",
+        errors.iter().map(|error| {
+            format!(
+                "formula.{} @ {}: {}",
+                cut(&error.formula),
+                cut(&error.path),
+                cut(&error.message)
+            )
+        }),
+        errors.len(),
+    )
+}
+
+/// บรรทัด log ของ summary ที่คำนวณไม่ได้ (คอลัมน์, เหตุผล) จำกัดแบบเดียวกับ [`cell_error_lines`]
+fn summary_error_lines(failed: &[(String, String)]) -> Vec<String> {
+    let cut = |text: &str| mylist_core::log::excerpt(text, MAX_LOGGED_CHARS);
+    bounded_lines(
+        "table.summary_failed",
+        failed
+            .iter()
+            .map(|(column, error)| format!("{}: {}", cut(column), cut(error))),
+        failed.len(),
+    )
+}
+
+/// `lines` แรก ๆ ไม่เกิน [`MAX_LOGGED_LINES`] นำหน้าด้วย `key` ที่เหลือ (จาก `total`) บอกเป็นจำนวน
+fn bounded_lines(key: &str, lines: impl Iterator<Item = String>, total: usize) -> Vec<String> {
+    let mut out: Vec<String> = lines
+        .take(MAX_LOGGED_LINES)
+        .map(|line| format!("{key}: {line}"))
+        .collect();
+    if total > MAX_LOGGED_LINES {
+        out.push(format!(
+            "{key}: อีก {} รายการไม่ได้ลง log",
+            total - MAX_LOGGED_LINES
+        ));
+    }
+    out
+}
+
+/// สิ่งที่ต้องใช้โหลดวิวหนึ่งรอบ คัดลอกจากสถานะหน้าจอ จึงส่งไป thread เบื้องหลังได้
+struct ViewRequest {
+    root: Option<PathBuf>,
+    relative: Option<String>,
+    view_index: usize,
+    /// ระบบแปลสำหรับข้อความที่ผู้ใช้เห็นในวิว
+    i18n: I18n,
+    /// ความกว้างพื้นที่การ์ดที่วัดได้จากวิวก่อน (frame แรกของวิวใหม่ใช้ค่านี้)
+    cards_width: f32,
+}
+
+/// ผลโหลดวิวหนึ่งรอบ สร้างบน thread เบื้องหลังแล้วส่งกลับมาวางที่หน้าจอ
+struct LoadedView {
+    /// (วิว, ข้อความแจ้งที่ไม่ขัดการแสดง) หรือเหตุที่แสดงไม่ได้
+    view: Result<(ViewModel, Option<String>), String>,
+    view_names: Vec<String>,
+    /// วิวที่เลือก (กลับเป็น 0 เมื่อเลขเดิมเกินจำนวนวิวของ .base)
+    view_index: usize,
+}
+
+/// โน้ตที่ติดดาวซึ่งไฟล์ยังอยู่ใน workspace `root` เรียงตาม path
+///
+/// แสดงเฉพาะไฟล์ที่ตัวเปิดเอกสารเปิดได้ ([`DocumentStore::has_file`]): โน้ตที่ถูกลบ ย้ายนอกแอป
+/// หรือชี้นอก workspace ไม่แสดง แต่ดาวใน markers ยังอยู่ ไฟล์กลับมาก็แสดงอีก
+/// ยังไม่ตั้ง workspace = ไม่มีที่ให้เปิด จึงว่าง
+fn starred_files(store: &mylist_core::MarkerStore, root: Option<&Path>) -> Vec<PathBuf> {
+    let Some(root) = root else {
+        return Vec::new();
+    };
+    let documents = DocumentStore::new(root);
+    store
+        .starred_paths()
+        .into_iter()
+        .map(PathBuf::from)
+        .filter(|path| documents.has_file(path))
+        .collect()
+}
+
+/// ความกว้างพื้นที่การ์ดที่ส่งให้การโหลดวิวครั้งถัดไป: ค่าที่หน้าจอวัดได้ในวิว `view` ที่โหลดอยู่
+/// หรือ `last` ที่จำไว้เมื่อยังไม่มีวิว
+fn carried_cards_width(view: Option<&ViewModel>, last: f32) -> f32 {
+    view.map_or(last, |view| view.cards_width.get())
+}
+
+/// โหลดวิวทั้งก้อนด้วยฟังก์ชันที่ไม่แตะสถานะหน้าจอ จึงรันบน thread เบื้องหลังได้
+fn load_view_data(request: ViewRequest) -> LoadedView {
+    let mut view_names = Vec::new();
+    let mut view_index = request.view_index;
+    let view = prepare_view(&request, &mut view_names, &mut view_index);
+    LoadedView {
+        view,
+        view_names,
+        view_index,
+    }
+}
+
+/// อ่านไฟล์ตาราง แล้วเตรียมวิว คืน (วิว, ข้อความแจ้งที่ไม่ขัดการแสดง) หรือเหตุที่แสดงไม่ได้
+/// ชื่อวิวของ `.base` เขียนลง `names` และเลขวิวที่ใช้จริงลง `index`
+///
+/// ข้อความที่ผู้ใช้เห็นมาจากระบบแปล; รายละเอียดเทคนิคลง log ผ่าน [`logged`]
+fn prepare_view(
+    request: &ViewRequest,
+    names: &mut Vec<String>,
+    index: &mut usize,
+) -> Result<(ViewModel, Option<String>), String> {
+    let i18n = &request.i18n;
+    let fail = |key: &str, detail: &dyn std::fmt::Display| logged(i18n, key, &[], detail);
+    let (Some(root), Some(relative)) = (request.root.clone(), request.relative.clone()) else {
+        return Err(i18n.t("table.not_configured").to_owned());
+    };
+    let relative_path = PathBuf::from(&relative);
+    if relative_path.is_absolute()
+        || relative_path
+            .components()
+            .any(|component| component == std::path::Component::ParentDir)
+    {
+        return Err(i18n.t("table.outside_root").to_owned());
+    }
+    let root = std::fs::canonicalize(&root).map_err(|error| {
+        fail(
+            "table.root_missing",
+            &format_args!("{}: {error}", root.display()),
+        )
+    })?;
+    let path = match std::fs::canonicalize(root.join(&relative_path)) {
+        Ok(path) if path.starts_with(&root) => path,
+        Ok(_) => return Err(i18n.t("table.outside_root").to_owned()),
+        Err(error) => {
+            return Err(fail(
+                "table.file_missing",
+                &format_args!("{}: {error}", relative_path.display()),
+            ))
+        }
+    };
+    let is_base = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("base"));
+
+    if !is_base {
+        let table = base_view::dataset::load_single(&path)
+            .map_err(|error| fail("table.read_failed", &error))?;
+        return Ok((view_model(request, ViewKind::Table, table, root), None));
+    }
+
+    let source = std::fs::read_to_string(&path).map_err(|error| {
+        fail(
+            "table.read_failed",
+            &format_args!("{}: {error}", path.display()),
+        )
+    })?;
+    let base = base_view::BaseFile::parse(&source).map_err(|error| {
+        fail(
+            "table.base_invalid",
+            &format_args!("{}: {error}", path.display()),
+        )
+    })?;
+    *names = base.views.iter().map(|view| view.name.clone()).collect();
+    if *index >= base.views.len() {
+        *index = 0;
+    }
+    let view = base
+        .views
+        .get(*index)
+        .ok_or_else(|| i18n.t("table.no_views").to_owned())?;
+    let kind = ViewKind::parse(&view.kind).map_err(|error| {
+        logged(
+            i18n,
+            "table.view_unsupported",
+            &[("kind", &view.kind)],
+            &error,
+        )
+    })?;
+
+    let files = base_view::dataset::collect_markdown(&root)
+        .map_err(|error| fail("table.vault_failed", &error))?;
+    let mut table = base_view::dataset::load(&root, &files, &view.order)
+        .map_err(|error| fail("table.dataset_failed", &error))?;
+
+    // สูตรก่อน filter เพราะ filter อ้าง `formula.*` ได้
+    let mut notes = Vec::new();
+    // สูตรและ summary ของรอบนี้ใช้งบเวลาก้อนเดียวกัน
+    let budget = base_view::formula::TableBudget::new(base_view::formula::TABLE_EVAL_LIMIT);
+    let report = base_view::formula::apply(&mut table, &base.formulas, &view.order, &budget)
+        .map_err(|error| fail("table.formula_failed", &error))?;
+    if !report.cell_errors.is_empty() {
+        for line in cell_error_lines(&report.cell_errors) {
+            mylist_core::log::write(&line);
+        }
+        let count = report.cell_errors.len().to_string();
+        notes.push(i18n.format("table.cell_errors", &[("count", &count)]));
+    }
+    let typed = report.values;
+    for filters in [base.filters.as_ref(), view.filters.as_ref()]
+        .into_iter()
+        .flatten()
+    {
+        // filter ใช้ไม่ได้ = ไม่แสดงข้อมูล (การแสดงทั้งชุดทำให้ผู้ใช้เข้าใจผิด)
+        base_view::filter::apply(&mut table, filters)
+            .map_err(|error| fail("table.filter_failed", &error))?;
+    }
+    base_view::apply_sort(&mut table, &view.sort);
+    base_view::apply_limit(&mut table, view.limit);
+
+    let labels = base.columns(view);
+    let mut model = view_model(request, kind, table, root);
+    model.labels = labels;
+    match kind {
+        ViewKind::Table => {
+            // groupOrder ซ่อนบางกลุ่มได้: ตัดตารางเหลือแถวที่เห็นก่อน summary จะนับ
+            if let Some(group_by) = &view.group_by {
+                model.groups =
+                    base_view::group_table(&mut model.table, group_by, view.group_order.as_deref());
+            }
+            // summary ที่เสียแจ้งรวมครั้งเดียว (รายละเอียดราย column ลง log) คอลัมน์อื่นยังแสดง
+            let mut failed = Vec::new();
+            for (column, summary) in base_view::summary::compute(
+                &model.table,
+                &view.summaries,
+                &base.summaries,
+                &typed,
+                &budget,
+            ) {
+                match summary {
+                    Ok(text) => {
+                        model.summaries.insert(column, text);
+                    }
+                    Err(error) => failed.push((column, error.to_string())),
+                }
+            }
+            for line in summary_error_lines(&failed) {
+                mylist_core::log::write(&line);
+            }
+            if !failed.is_empty() {
+                notes.push(i18n.t("table.summary_failed").to_owned());
+            }
+            // ไม่มี groupBy = แสดงแถวตรง ๆ; มี groupBy แต่กลุ่มถูกซ่อนหมด = ไม่มีแถว
+            model.lines = crate::table::table_lines(
+                model.table.rows.len(),
+                view.group_by.is_some().then_some(model.groups.as_slice()),
+                !model.summaries.is_empty(),
+            );
+        }
+        ViewKind::Cards => {
+            // รูปหน้าการ์ด (cover, โน้ตที่ลิงก์มา, รูปในเนื้อหา) หาตอนโหลด ไม่ใช่ตอนวาด:
+            // ตัวหารูปตัวเดียวของการโหลดนี้เก็บผล โน้ตที่หลายแถวลิงก์ไปจึงถูกอ่านครั้งเดียว
+            // และ frame แรกของ vault ใหญ่ไม่ค้าง (ถอดรหัสรูปเฉพาะการ์ดที่เห็น ตอนวาด)
+            let cover = layout::view_option(view, "image");
+            if let Some(assets) = model.assets.as_ref() {
+                model.card_covers = model
+                    .table
+                    .rows
+                    .iter()
+                    .map(|row| card_cover(assets, &row.cells, cover.as_deref()))
+                    .collect();
+                model.cards_with_cover = model.card_covers.iter().any(Option::is_some);
+            }
+        }
+        ViewKind::List => {}
+        ViewKind::Kanban => {
+            let columns = layout::kanban_columns(&model.table, view)
+                .map_err(|error| fail("table.kanban_failed", &error))?;
+            (model.groups, model.kanban_hidden) =
+                layout::first_columns(columns, crate::views::MAX_KANBAN_COLUMNS);
+        }
+        ViewKind::Map => {
+            if let Some(root) = model.assets.as_ref().map(AssetIndex::root) {
+                model.graph = layout::map_graph(&model.table, root, crate::views::MAX_MAP_NODES);
+            }
+        }
+    }
+    let note = (!notes.is_empty()).then(|| notes.join(" · "));
+    Ok((model, note))
+}
+
+/// วิวพื้นฐานของตาราง (ยังไม่มีกลุ่ม/สรุป)
+fn view_model(
+    request: &ViewRequest,
+    kind: ViewKind,
+    table: base_view::Table,
+    root: PathBuf,
+) -> ViewModel {
+    let i18n = &request.i18n;
+    let lines = crate::table::table_lines(table.rows.len(), None, false);
+    let assets = AssetIndex::new(root);
+    // หารูปตอนโหลด ไม่ใช่ตอนวาด: frame แรกของ vault ใหญ่จะไม่ค้าง
+    // เฉพาะวิวที่แสดงช่องรูป (ตาราง และรายละเอียดบนการ์ด); list, kanban และ map แสดงแค่ชื่อแถว
+    if matches!(kind, ViewKind::Table | ViewKind::Cards) {
+        assets.resolve_table_images(&table);
+    }
+    ViewModel {
+        kind,
+        table,
+        assets: Some(assets),
+        labels: Vec::new(),
+        groups: Vec::new(),
+        summaries: Default::default(),
+        lines,
+        card_covers: Vec::new(),
+        linked_label: i18n.t("view.linked_from").to_owned(),
+        cards_with_cover: false,
+        cards_width: std::cell::Cell::new(request.cards_width),
+        graph: Default::default(),
+        kanban_hidden: 0,
+        hidden_label: i18n.t("view.hidden").to_owned(),
+    }
+}
+
+/// นับรอบการโหลดวิว: ผลของรอบที่มีรอบใหม่เริ่มแล้ว หรือที่ตารางถูกปิดไปแล้ว ถูกทิ้ง
+#[derive(Debug, Default)]
+struct TableLoads {
+    latest: u64,
+    /// รอบล่าสุดยังไม่เสร็จ
+    loading: bool,
+}
+
+impl TableLoads {
+    /// เริ่มรอบใหม่ คืนเลขรอบไว้เทียบตอนผลกลับมา
+    fn start(&mut self) -> u64 {
+        self.latest += 1;
+        self.loading = true;
+        self.latest
+    }
+
+    /// ผลของรอบ `load` กลับมา: คืน `true` ถ้าเป็นรอบล่าสุดที่ควรวาง (และจบสถานะกำลังโหลด)
+    fn finish(&mut self, load: u64) -> bool {
+        let current = load == self.latest && self.loading;
+        if current {
+            self.loading = false;
+        }
+        current
+    }
+
+    /// รอบล่าสุดยังโหลดอยู่หรือไม่
+    fn is_loading(&self) -> bool {
+        self.loading
+    }
+
+    /// ตารางถูกปิด: ทิ้งผลของรอบที่ยังโหลดอยู่
+    fn cancel(&mut self) {
+        self.latest += 1;
+        self.loading = false;
+    }
+}
+
+/// แปลข้อความแจ้งผู้ใช้ และเขียนรายละเอียดเทคนิคลง log (`key` บอกว่าแจ้งเรื่องอะไร)
+fn logged(i18n: &I18n, key: &str, args: &[(&str, &str)], detail: &dyn std::fmt::Display) -> String {
+    mylist_core::log::write(&format!("{key}: {detail}"));
+    i18n.format(key, args)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::replace_all_allowed;
+    use super::{
+        carried_cards_width, load_view_data, replace_all_allowed, starred_files, TableLoads,
+        ViewRequest,
+    };
+    use base_view::card::{CardCover, CardImage, CardImageOrigin};
+    use mylist_core::I18n;
+
+    // โหลดวิวทั้งก้อน (อ่านไฟล์ตาราง + หารูปของทุกช่อง) จบได้บน thread อื่นที่ไม่ใช่
+    // เธรดหน้าจอ: ได้แถวครบ และรูปถูกหาไว้ใน cache แล้ว (ลบไฟล์รูปทิ้งก็ยังได้ path เดิม)
+    #[test]
+    fn table_loads_off_the_ui_thread() {
+        let vault = tempfile::tempdir().unwrap();
+        std::fs::write(
+            vault.path().join("table.csv"),
+            "name,cover\nA,[[cover.png]]\n",
+        )
+        .unwrap();
+        image::RgbaImage::new(2, 2)
+            .save(vault.path().join("cover.png"))
+            .unwrap();
+        let request = ViewRequest {
+            root: Some(vault.path().to_path_buf()),
+            relative: Some("table.csv".into()),
+            view_index: 0,
+            i18n: I18n::with_builtin("en"),
+            cards_width: crate::views::DEFAULT_CARDS_WIDTH,
+        };
+        let loaded = std::thread::spawn(move || load_view_data(request))
+            .join()
+            .unwrap();
+        let (model, note) = loaded.view.unwrap();
+        assert_eq!(note, None);
+        assert_eq!(model.table.rows.len(), 1);
+        std::fs::remove_file(vault.path().join("cover.png")).unwrap();
+        assert!(model.assets.unwrap().resolve_image("cover.png").is_ok());
+    }
+
+    // แผงติดดาวแสดงเฉพาะโน้ตที่ไฟล์ยังอยู่ใน workspace: โน้ตที่ถูกลบหรือย้ายนอกแอป
+    // ไม่ค้างเป็นแถวที่กดแล้วเปิดไม่ได้ ส่วนดาวในไฟล์ markers ยังอยู่ ถ้าไฟล์กลับมาก็แสดงอีก
+    #[test]
+    fn starred_panel_lists_only_files_that_still_exist() {
+        let vault = tempfile::tempdir().unwrap();
+        std::fs::write(vault.path().join("kept.md"), "").unwrap();
+        let mut store = mylist_core::MarkerStore::default();
+        for name in ["kept.md", "gone.md"] {
+            let mut markers = mylist_core::Markers::default();
+            markers.set_starred(true);
+            store.set(name, markers);
+        }
+        assert_eq!(
+            starred_files(&store, Some(vault.path())),
+            vec![std::path::PathBuf::from("kept.md")]
+        );
+        assert!(starred_files(&store, None).is_empty());
+    }
+
+    // markers.json แก้ด้วยมือได้: ดาวที่ชี้ไฟล์นอก workspace (`../`, path เต็ม) ไม่แสดง
+    // แม้ไฟล์นั้นมีอยู่จริง เพราะกดแล้วเปิดไม่ได้ (ตัวเปิดเอกสารไม่ยอมออกนอก workspace)
+    #[test]
+    fn starred_panel_hides_files_outside_the_workspace() {
+        let base = tempfile::tempdir().unwrap();
+        let vault = base.path().join("vault");
+        std::fs::create_dir_all(&vault).unwrap();
+        std::fs::write(vault.join("kept.md"), "").unwrap();
+        let outside = base.path().join("outside.md");
+        std::fs::write(&outside, "").unwrap();
+        let mut store = mylist_core::MarkerStore::default();
+        for name in ["kept.md", "../outside.md", &outside.to_string_lossy()] {
+            let mut markers = mylist_core::Markers::default();
+            markers.set_starred(true);
+            store.set(name, markers);
+        }
+        assert_eq!(
+            starred_files(&store, Some(&vault)),
+            vec![std::path::PathBuf::from("kept.md")]
+        );
+    }
+
+    // วิว list, kanban และ map แสดงแค่ชื่อแถว ไม่แสดงช่องรูป จึงไม่หารูปของช่องตอนโหลด:
+    // ลบรูปหลังโหลดแล้ว การหารูปครั้งแรกต้องไปดูดิสก์ใหม่และไม่เจอ (ไม่มีผลเก่าที่หาไว้ล่วงหน้า)
+    #[test]
+    fn views_without_image_cells_do_not_look_up_images_while_loading() {
+        for kind in ["list", "kanban", "map"] {
+            let vault = tempfile::tempdir().unwrap();
+            let root = vault.path();
+            std::fs::create_dir_all(root.join("notes")).unwrap();
+            std::fs::write(
+                root.join("notes/a.md"),
+                "---\ncover: \"[[cover.png]]\"\nstatus: todo\n---\n",
+            )
+            .unwrap();
+            image::RgbaImage::new(2, 2)
+                .save(root.join("cover.png"))
+                .unwrap();
+            std::fs::write(
+                root.join("notes.base"),
+                format!(
+                    "filters: 'file.inFolder(\"notes\")'\nviews:\n  - type: {kind}\n    name: V\n    order: [cover]\n    groupBy:\n      property: status\n"
+                ),
+            )
+            .unwrap();
+            let request = ViewRequest {
+                root: Some(root.to_path_buf()),
+                relative: Some("notes.base".into()),
+                view_index: 0,
+                i18n: I18n::with_builtin("en"),
+                cards_width: crate::views::DEFAULT_CARDS_WIDTH,
+            };
+            let (model, _) = load_view_data(request).view.unwrap();
+            assert_eq!(model.table.rows.len(), 1, "{kind}");
+            std::fs::remove_file(root.join("cover.png")).unwrap();
+            assert!(
+                model.assets.unwrap().resolve_image("cover.png").is_err(),
+                "{kind}"
+            );
+        }
+    }
+
+    // วิว cards ใน .base ที่ cover ของแถวลิงก์ไปโน้ต book ในตารางอื่น: ตอนโหลด (ไม่ใช่ตอนวาด)
+    // การ์ดได้รูปของโน้ต book พร้อมบอกว่ามาจาก book และการ์ดที่ไม่มีรูปที่ใดเลยไม่มีรูป
+    #[test]
+    fn card_covers_are_found_while_loading() {
+        let vault = tempfile::tempdir().unwrap();
+        let root = vault.path();
+        image::RgbaImage::new(2, 2)
+            .save(root.join("dune.png"))
+            .unwrap();
+        std::fs::create_dir_all(root.join("books")).unwrap();
+        std::fs::write(
+            root.join("books/book.md"),
+            "---\ncover: \"[[dune.png]]\"\n---\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(root.join("reading")).unwrap();
+        std::fs::write(root.join("reading/a.md"), "---\ncover: \"[[book]]\"\n---\n").unwrap();
+        std::fs::write(root.join("reading/b.md"), "ไม่มีรูป\n").unwrap();
+        std::fs::write(
+            root.join("reading.base"),
+            "filters: 'file.inFolder(\"reading\")'\nviews:\n  - type: cards\n    name: Cards\n    image: cover\n",
+        )
+        .unwrap();
+        let request = ViewRequest {
+            root: Some(root.to_path_buf()),
+            relative: Some("reading.base".into()),
+            view_index: 0,
+            i18n: I18n::with_builtin("en"),
+            cards_width: crate::views::DEFAULT_CARDS_WIDTH,
+        };
+        let (model, note) = load_view_data(request).view.unwrap();
+        assert_eq!(note, None);
+        let covers: Vec<_> = model
+            .table
+            .rows
+            .iter()
+            .zip(&model.card_covers)
+            .map(|(row, cover)| (row.path.clone(), cover.clone()))
+            .collect();
+        assert_eq!(covers.len(), 2, "{covers:?}");
+        for (path, cover) in covers {
+            match (path.as_str(), cover) {
+                (
+                    "reading/a.md",
+                    Some(CardCover::Image(CardImage {
+                        image,
+                        origin: CardImageOrigin::Linked { note },
+                    })),
+                ) => {
+                    assert_eq!(image.path(), root.join("dune.png"));
+                    assert_eq!(note, "book");
+                }
+                ("reading/b.md", None) => {}
+                other => panic!("{other:?}"),
+            }
+        }
+        assert_eq!(model.linked_label, "From");
+        // รู้ตั้งแต่ตอนโหลดว่าวิวนี้มีรูปหน้าการ์ด การวาดแต่ละ frame จึงไม่ต้องไล่ทุกแถว
+        assert!(model.cards_with_cover);
+    }
+
+    // ความกว้างพื้นที่การ์ดที่หน้าจอวัดได้ในวิวที่โหลดอยู่ ติดไปกับการโหลดครั้งใหม่:
+    // โหลดครั้งแรกด้วยค่าเดา หน้าจอวัดได้ 640 แล้วโหลดใหม่ วิวใหม่เริ่มที่ 640 ไม่กระโดดกลับไปค่าเดา
+    // และถ้ายังไม่มีวิวเก่า ใช้ความกว้างล่าสุดที่จำไว้
+    #[test]
+    fn measured_cards_width_carries_over_to_the_next_load() {
+        let vault = tempfile::tempdir().unwrap();
+        std::fs::write(vault.path().join("table.csv"), "name\nA\n").unwrap();
+        let request = |cards_width| ViewRequest {
+            root: Some(vault.path().to_path_buf()),
+            relative: Some("table.csv".into()),
+            view_index: 0,
+            i18n: I18n::with_builtin("en"),
+            cards_width,
+        };
+        let (first, _) = load_view_data(request(crate::views::DEFAULT_CARDS_WIDTH))
+            .view
+            .unwrap();
+        first.cards_width.set(640.0);
+        let carried = carried_cards_width(Some(&first), crate::views::DEFAULT_CARDS_WIDTH);
+        let (second, _) = load_view_data(request(carried)).view.unwrap();
+        assert_eq!(second.cards_width.get(), 640.0);
+        assert_eq!(carried_cards_width(None, 500.0), 500.0);
+    }
+
+    // kanban ที่ค่า groupBy ต่างกันทุกโน้ต (60 คอลัมน์): แอปสร้างไม่เกิน MAX_KANBAN_COLUMNS คอลัมน์
+    // และนับโน้ตในคอลัมน์ที่ไม่ได้แสดงเป็นจำนวนที่ซ่อน
+    #[test]
+    fn kanban_shows_at_most_the_column_limit() {
+        let vault = tempfile::tempdir().unwrap();
+        let root = vault.path();
+        std::fs::create_dir_all(root.join("tasks")).unwrap();
+        for index in 0..60 {
+            std::fs::write(
+                root.join(format!("tasks/t{index:02}.md")),
+                format!("---\nstatus: s{index:02}\n---\n"),
+            )
+            .unwrap();
+        }
+        std::fs::write(
+            root.join("tasks.base"),
+            "filters: 'file.inFolder(\"tasks\")'\nviews:\n  - type: kanban\n    name: Board\n    groupBy:\n      property: status\n",
+        )
+        .unwrap();
+        let request = ViewRequest {
+            root: Some(root.to_path_buf()),
+            relative: Some("tasks.base".into()),
+            view_index: 0,
+            i18n: I18n::with_builtin("en"),
+            cards_width: crate::views::DEFAULT_CARDS_WIDTH,
+        };
+        let (model, _) = load_view_data(request).view.unwrap();
+        assert_eq!(model.groups.len(), crate::views::MAX_KANBAN_COLUMNS);
+        assert_eq!(model.kanban_hidden, 60 - crate::views::MAX_KANBAN_COLUMNS);
+    }
+
+    // เปิดตารางสองครั้งติดกัน: ผลของรอบแรกที่เสร็จทีหลังต้องถูกทิ้ง ไม่ทับผลของรอบล่าสุด
+    #[test]
+    fn older_table_load_is_dropped() {
+        let mut loads = TableLoads::default();
+        let first = loads.start();
+        let second = loads.start();
+        assert!(!loads.finish(first));
+        assert!(loads.finish(second));
+    }
+
+    // ระหว่างโหลดยังไม่มีวิว: สถานะต้องบอกว่ากำลังโหลด (หน้าจอจึงไม่ขึ้นคำแนะนำให้ไปแก้ settings)
+    // พอผลรอบล่าสุดกลับมาแล้วไม่ใช่กำลังโหลดอีก
+    #[test]
+    fn loading_lasts_until_the_latest_result() {
+        let mut loads = TableLoads::default();
+        assert!(!loads.is_loading());
+        let first = loads.start();
+        let second = loads.start();
+        assert!(loads.is_loading());
+        assert!(!loads.finish(first));
+        assert!(loads.is_loading());
+        assert!(loads.finish(second));
+        assert!(!loads.is_loading());
+    }
+
+    // ปิดตารางระหว่างโหลด (สลับกลับไปเอกสาร หรือเปิดเอกสารจากผลค้นหา):
+    // ผลที่กลับมาทีหลังต้องถูกทิ้ง ไม่เติมข้อมูลวิวและตัวหารูปกลับเข้าไปค้างไว้
+    #[test]
+    fn closing_the_table_drops_the_running_load() {
+        let mut loads = TableLoads::default();
+        let running = loads.start();
+        loads.cancel();
+        assert!(!loads.is_loading());
+        assert!(!loads.finish(running));
+    }
 
     #[test]
     fn replace_all_allows_case_insensitive_search_queries() {
@@ -1138,5 +2201,476 @@ mod tests {
     #[test]
     fn replace_all_rejects_only_empty_query() {
         assert!(!replace_all_allowed(""));
+    }
+
+    // ตาราง 5,000 แถวที่สูตรชื่อยาว 10,000 ตัวคำนวณไม่ได้ทุกแถว: log ไม่เกิน 20 บรรทัดที่ตัดสั้น
+    // ทุกบรรทัด และอีกหนึ่งบรรทัดบอกจำนวนที่ไม่ได้ลง (ไม่ใช่ 5,000 บรรทัดยาวเท่าชื่อสูตร)
+    #[test]
+    fn formula_errors_are_logged_bounded() {
+        let errors: Vec<base_view::formula::CellError> = (0..5_000)
+            .map(|row| base_view::formula::CellError {
+                formula: "f".repeat(10_000),
+                path: format!("{}/{row}.md", "p".repeat(10_000)),
+                message: "m".repeat(10_000),
+            })
+            .collect();
+        let lines = super::cell_error_lines(&errors);
+        assert_eq!(lines.len(), 21, "{}", lines.len());
+        assert!(lines.iter().all(|line| line.chars().count() <= 1_000));
+        assert!(lines[20].contains("4980"), "{}", lines[20]);
+    }
+
+    // summary ที่คำนวณไม่ได้หลายพันคอลัมน์ (จาก .base ที่ประกาศคอลัมน์ชื่อยาวไว้มาก): log ถูกจำกัดแบบเดียวกัน
+    #[test]
+    fn summary_errors_are_logged_bounded() {
+        let failed: Vec<(String, String)> = (0..3_000)
+            .map(|column| {
+                (
+                    format!("{}{column}", "c".repeat(10_000)),
+                    "e".repeat(10_000),
+                )
+            })
+            .collect();
+        let lines = super::summary_error_lines(&failed);
+        assert_eq!(lines.len(), 21, "{}", lines.len());
+        assert!(lines.iter().all(|line| line.chars().count() <= 1_000));
+        assert!(lines[20].contains("2980"), "{}", lines[20]);
+    }
+}
+
+/// สีที่หน้า preview ใช้ (Copy — ยืมเข้า closure ของ element ได้)
+#[derive(Clone, Copy)]
+struct PreviewColors {
+    text: Hsla,
+    muted: Hsla,
+    accent: Hsla,
+    border: Hsla,
+    surface: Hsla,
+    base: crate::palette::BaseColors,
+}
+
+impl EditorView {
+    /// เปิดโน้ตที่ wikilink อ้างถึง (`[[โน้ต]]`) — หาไฟล์ใน vault จากชื่อ
+    ///
+    /// ไม่เจอ = แจ้งบนหน้าจอ ไม่เงียบ (และไม่เปิดเอกสารอื่นแทน)
+    fn open_by_name(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(root) = self.settings.workspace.root.clone() else {
+            return;
+        };
+        let store = DocumentStore::new(root);
+        let Ok(dataset) = store.list(&SourceSpec::Vault) else {
+            return;
+        };
+        let wanted = name.trim().trim_end_matches(".md").to_owned();
+        let found = dataset.documents.iter().find(|document| {
+            let stem = document
+                .path
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or_default();
+            let full = document.path.to_string_lossy().to_string();
+            stem == wanted || full.trim_end_matches(".md") == wanted
+        });
+        match found.map(|document| document.path.clone()) {
+            Some(path) => self.open_document(&path, window, cx),
+            None => self.report_failure(
+                "notice.link_missing",
+                &[("file", &wanted)],
+                &"wikilink target not found",
+            ),
+        }
+    }
+
+    /// วาดหนึ่งบรรทัดของ preview จาก IR
+    fn preview_block(
+        &self,
+        line: &mylist_core::preview::Line,
+        cx: &mut Context<Self>,
+        colors: PreviewColors,
+    ) -> AnyElement {
+        use mylist_core::preview::Line;
+
+        match line {
+            Line::Heading { level, spans } => {
+                let size = match level {
+                    1 => 24.,
+                    2 => 20.,
+                    3 => 17.,
+                    4 => 15.,
+                    _ => 13.,
+                };
+                div()
+                    .mt(px(metrics::SPACE_MD))
+                    .child(self.preview_spans(spans, size, true, cx, colors))
+                    .into_any_element()
+            }
+            Line::Paragraph(spans) => {
+                self.preview_spans(spans, crate::metrics::FONT_CONTENT, false, cx, colors)
+            }
+            Line::Bullet { depth, spans } => div()
+                .flex()
+                .flex_row()
+                .items_start()
+                .pl(px(*depth as f32 * metrics::SPACE_MD))
+                .child(marker("•", colors.accent))
+                .child(div().flex_1().child(self.preview_spans(
+                    spans,
+                    crate::metrics::FONT_CONTENT,
+                    false,
+                    cx,
+                    colors,
+                )))
+                .into_any_element(),
+            Line::Ordered {
+                depth,
+                number,
+                spans,
+            } => div()
+                .flex()
+                .flex_row()
+                .items_start()
+                .pl(px(*depth as f32 * metrics::SPACE_MD))
+                .child(marker(&format!("{number}."), colors.accent))
+                .child(div().flex_1().child(self.preview_spans(
+                    spans,
+                    crate::metrics::FONT_CONTENT,
+                    false,
+                    cx,
+                    colors,
+                )))
+                .into_any_element(),
+            Line::Task { checked, spans } => div()
+                .flex()
+                .flex_row()
+                .items_start()
+                .gap(px(metrics::SPACE_XS))
+                .child(preview_icon(
+                    if *checked {
+                        icons::AppIcon::CheckboxChecked
+                    } else {
+                        icons::AppIcon::CheckboxUnchecked
+                    },
+                    colors,
+                    self.settings.icons.style,
+                ))
+                .child(div().flex_1().child(self.preview_spans(
+                    spans,
+                    crate::metrics::FONT_CONTENT,
+                    false,
+                    cx,
+                    colors,
+                )))
+                .into_any_element(),
+            Line::Code { language, text } => {
+                let mut block = div()
+                    .p(px(metrics::SPACE_SM))
+                    .rounded(px(metrics::RADIUS_SM))
+                    .border_1()
+                    .border_color(colors.border)
+                    .bg(colors.surface)
+                    .font_family(self.settings.fonts.mono.clone())
+                    .text_size(px(crate::metrics::FONT_CONTENT))
+                    .text_color(colors.text)
+                    .child(SharedString::from(text.clone()));
+                if let Some(language) = language {
+                    block = block.child(
+                        div()
+                            .mt(px(metrics::SPACE_XS))
+                            .text_size(px(crate::metrics::FONT_UI))
+                            .text_color(colors.muted)
+                            .child(SharedString::from(language.clone())),
+                    );
+                }
+                block.into_any_element()
+            }
+            Line::Quote(spans) => div()
+                .pl(px(metrics::SPACE_MD))
+                .border_l_2()
+                .border_color(colors.border)
+                .child(self.preview_spans(
+                    spans,
+                    crate::metrics::FONT_CONTENT,
+                    false,
+                    cx,
+                    PreviewColors {
+                        text: colors.muted,
+                        ..colors
+                    },
+                ))
+                .into_any_element(),
+            Line::Table { header, rows } => {
+                let mut column = div().flex().flex_col().w_full();
+                if !header.is_empty() {
+                    column = column.child(table_row(header, true, colors));
+                }
+                for row in rows {
+                    column = column.child(table_row(row, false, colors));
+                }
+                column.into_any_element()
+            }
+            Line::Callout { icon, color, lines } => {
+                let mut inner = div().flex().flex_col().gap(px(metrics::SPACE_XS)).flex_1();
+                for line in lines {
+                    inner = inner.child(self.preview_block(line, cx, colors));
+                }
+                // สีของ callout (yellow_bg/red_bg/...) ต้องเห็นต่างกันจริง
+                let tint = color.as_deref().and_then(|name| colors.base.callout(name));
+                let mut card = div()
+                    .flex()
+                    .flex_row()
+                    .items_start()
+                    .gap(px(metrics::SPACE_SM))
+                    .p(px(metrics::SPACE_SM))
+                    .rounded(px(metrics::RADIUS_MD))
+                    .border_1()
+                    // alpha() ตั้งค่าความทึบตรง ๆ: สีธีมบางชุดโปร่งแสงอยู่แล้ว opacity() จะคูณซ้ำจนจาง
+                    .border_color(tint.map_or(colors.border, |tint| tint.alpha(0.45)))
+                    .bg(tint.map_or(colors.surface, |tint| tint.alpha(0.12)));
+                if let Some(icon) = icon {
+                    card = card.child(
+                        div()
+                            .flex_shrink_0()
+                            .text_size(px(crate::metrics::FONT_CONTENT))
+                            .child(SharedString::from(icon.clone())),
+                    );
+                }
+                card.child(inner).into_any_element()
+            }
+            Line::Media { kind, label } => {
+                let icon = match kind {
+                    mylist_core::preview::MediaKind::Image => icons::AppIcon::Image,
+                    mylist_core::preview::MediaKind::File => icons::AppIcon::Attach,
+                    mylist_core::preview::MediaKind::Video => icons::AppIcon::Video,
+                    mylist_core::preview::MediaKind::Link => icons::AppIcon::ExternalLink,
+                };
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(metrics::SPACE_XS))
+                    .child(preview_icon(icon, colors, self.settings.icons.style))
+                    .child(
+                        div()
+                            .text_size(px(crate::metrics::FONT_CONTENT))
+                            .text_color(colors.muted)
+                            .child(SharedString::from(label.clone())),
+                    )
+                    .into_any_element()
+            }
+            Line::Rule => div()
+                .h(px(1.))
+                .w_full()
+                .my(px(metrics::SPACE_SM))
+                .bg(colors.border)
+                .into_any_element(),
+        }
+    }
+
+    /// วาด span หลายชิ้นในบรรทัดเดียว — wikilink กดได้ เปิดโน้ตปลายทาง
+    fn preview_spans(
+        &self,
+        items: &[mylist_core::preview::Span],
+        size: f32,
+        bold: bool,
+        cx: &mut Context<Self>,
+        colors: PreviewColors,
+    ) -> AnyElement {
+        let mut row = div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_baseline()
+            .gap(px(1.));
+        for (index, span) in items.iter().enumerate() {
+            // ให้ id ตั้งแต่ต้น: ปุ่มที่กดได้ต้องเป็น Stateful element
+            let mut piece = div()
+                .id(SharedString::from(format!("span:{index}:{}", span.text)))
+                .text_size(px(size))
+                .text_color(colors.text)
+                .child(SharedString::from(span.text.clone()));
+            if bold || span.bold {
+                piece = piece.font_weight(gpui::FontWeight::BOLD);
+            }
+            if span.italic {
+                piece = piece.italic();
+            }
+            if span.strike {
+                piece = piece.line_through();
+            }
+            if span.code {
+                piece = piece
+                    .font_family(self.settings.fonts.mono.clone())
+                    .px(px(metrics::SPACE_XS))
+                    .rounded(px(metrics::RADIUS_SM))
+                    .bg(colors.surface);
+            }
+            if span.link.is_some() {
+                piece = piece.text_color(colors.accent).underline();
+            }
+            if let Some(target) = span.wiki_target.clone() {
+                piece = piece
+                    .text_color(colors.accent)
+                    .underline()
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _event, window, cx| {
+                        this.open_by_name(&target, window, cx);
+                    }));
+            }
+            row = row.child(piece);
+        }
+        row.into_any_element()
+    }
+}
+
+/// ไอคอนของ preview — outline เท่านั้น และขนาดอิงตัวอักษรของผู้ใช้
+fn preview_icon(
+    icon: icons::AppIcon,
+    colors: PreviewColors,
+    policy: crate::settings::IconStyleSetting,
+) -> AnyElement {
+    icons::in_app(icon, icons::IconState::Idle, policy)
+        .size(px(metrics::icon_px(crate::metrics::FONT_CONTENT)))
+        .text_color(colors.muted)
+        .into_any_element()
+}
+
+/// หลังหยุดพิมพ์นานเท่านี้ (มิลลิวินาที) จึงเขียนลงดิสก์
+const AUTOSAVE_IDLE_MS: u64 = 1200;
+
+fn marker(symbol: &str, accent: Hsla) -> AnyElement {
+    div()
+        .flex_shrink_0()
+        .w(px(18.))
+        .text_size(px(crate::metrics::FONT_CONTENT))
+        .text_color(accent)
+        .child(SharedString::from(symbol.to_owned()))
+        .into_any_element()
+}
+
+fn table_row(cells: &[String], bold: bool, colors: PreviewColors) -> AnyElement {
+    let mut row = div()
+        .flex()
+        .flex_row()
+        .items_start()
+        .gap(px(metrics::SPACE_SM))
+        .py(px(2.))
+        .border_b_1()
+        .border_color(colors.border);
+    if bold {
+        row = row.bg(colors.surface);
+    }
+    for cell in cells {
+        let mut piece = div()
+            .flex_1()
+            .text_size(px(crate::metrics::FONT_CONTENT))
+            .text_color(colors.text)
+            .child(SharedString::from(cell.clone()));
+        if bold {
+            piece = piece.font_weight(gpui::FontWeight::BOLD);
+        }
+        row = row.child(piece);
+    }
+    row.into_any_element()
+}
+
+#[cfg(all(test, feature = "desktop-test"))]
+mod screenshot_tests {
+    use super::{EditorView, Settings};
+    use gpui::AppContext;
+
+    /// ถ่ายภาพหน้าจอของแอปจริงแบบ headless (ไม่ต้องมีจอ/X server)
+    ///
+    /// ใช้เมื่อตั้ง `MYLIST_SCREENSHOT=<ไฟล์.ppm>` และ `MYLIST_SHOT_VAULT=<vault>`
+    /// (ไม่ตั้ง = ข้าม เพื่อไม่ให้ CI ปกติต้องมี GPU adapter)
+    #[test]
+    fn screenshot_writes_ppm_when_asked() {
+        let Some(out) = std::env::var_os("MYLIST_SCREENSHOT") else {
+            return;
+        };
+        let vault = std::env::var("MYLIST_SHOT_VAULT").expect("MYLIST_SHOT_VAULT");
+        let note = std::env::var("MYLIST_SHOT_NOTE").unwrap_or_else(|_| "โน้ต.md".to_owned());
+        let preview = std::env::var("MYLIST_SHOT_PREVIEW").is_ok();
+        // ใช้ทำภาพโปรโมต: ธีม/ภาษา/ความละเอียด เลือกได้จาก env
+        let locale = std::env::var("MYLIST_SHOT_LOCALE").unwrap_or_else(|_| "th".to_owned());
+        let mode = std::env::var("MYLIST_SHOT_MODE").unwrap_or_else(|_| "dark".to_owned());
+        let theme =
+            std::env::var("MYLIST_SHOT_THEME").unwrap_or_else(|_| "Default Dark".to_owned());
+        let scale: f32 = std::env::var("MYLIST_SHOT_SCALE")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(1.0);
+        let width: f32 = std::env::var("MYLIST_SHOT_WIDTH")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(1240.0);
+        let height: f32 = std::env::var("MYLIST_SHOT_HEIGHT")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(820.0);
+
+        let document = mylist_core::DocumentStore::new(vault.clone())
+            .read(std::path::Path::new(&note))
+            .expect("อ่านโน้ตตัวอย่างได้");
+        let (body, frontmatter) = (document.body, document.frontmatter);
+
+        let text_system = std::sync::Arc::new(gpui_wgpu::CosmicTextSystem::new("sans-serif"));
+        let mut headless =
+            gpui::HeadlessAppContext::with_platform(text_system, std::sync::Arc::new(()), || {
+                gpui_platform::current_headless_renderer()
+            });
+        // ลงทะเบียนฟอนต์ชุดเดียวกับแอปจริง (Geist/Geist Mono/Noto Sans Thai)
+        // ไม่งั้นภาพที่ได้จะไม่เหมือน production — และไทย/emoji จะเป็นกล่อง
+        let shot_settings = Settings {
+            locale: locale.clone(),
+            ..Default::default()
+        };
+        headless.update(|cx| {
+            gpui::component::init(cx);
+            crate::fonts::install(cx, &shot_settings);
+        });
+
+        let settings = Settings {
+            locale,
+            mode,
+            theme,
+            workspace: crate::settings::WorkspaceSettings {
+                root: Some(vault.clone()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let note_key = note.clone();
+
+        let window = headless
+            .open_window(
+                gpui::size(gpui::px(width), gpui::px(height)),
+                move |window, app| {
+                    app.new(|cx| {
+                        let mut view = EditorView::new(window, cx, settings);
+                        view.preview_open = preview;
+                        view.current_path = Some(note_key);
+                        view.current_frontmatter = frontmatter;
+                        let editor = view.editor.clone();
+                        editor.update(cx, |state, cx| state.set_value(body, window, cx));
+                        view
+                    })
+                },
+            )
+            .expect("เปิดหน้าต่าง headless ได้");
+        if (scale - 1.0).abs() > f32::EPSILON {
+            headless.simulate_window_scale_factor_change(window.into(), scale);
+        }
+        headless.run_until_parked();
+
+        let image = headless
+            .capture_screenshot(window.into())
+            .expect("capture screenshot (ต้องมี GPU adapter ที่ทำ headless ได้)");
+        let (width, height) = (image.width(), image.height());
+        let mut ppm = format!("P6\n{width} {height}\n255\n").into_bytes();
+        let raw = image.as_raw();
+        for start in (0..raw.len()).step_by(4) {
+            ppm.extend_from_slice(&raw[start..start + 3]);
+        }
+        std::fs::write(&out, ppm).expect("เขียนไฟล์ภาพได้");
     }
 }

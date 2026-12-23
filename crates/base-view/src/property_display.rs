@@ -10,28 +10,35 @@ pub enum DisplayMode {
     ContentEdit,
 }
 
-/// Context that controls whether an image link may become an image element.
+/// พื้นผิวที่แสดงค่า: preview แสดงลิงก์และรูป, โหมดแก้คง source เดิม
+///
+/// preview บอกว่าค่าไหนเป็นรูป (`DisplayValue::Image`) ส่วนจะวาดรูปหรือไม่เป็นเรื่องของแต่ละพื้นผิว:
+/// ตารางไม่วาดรูป (แสดงเป็นลิงก์ชื่อไฟล์) รูปแสดงที่หน้าการ์ด
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DisplayContext {
     pub mode: DisplayMode,
-    pub card: bool,
-    pub open_file: bool,
 }
 
 impl DisplayContext {
+    /// พื้นผิว preview
+    ///
+    /// # Arguments
+    ///
+    /// ไม่มี
+    ///
+    /// # Returns
+    ///
+    /// context โหมด [`DisplayMode::Preview`]
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use base_view::{DisplayContext, DisplayMode};
+    /// assert_eq!(DisplayContext::preview().mode, DisplayMode::Preview);
+    /// ```
     pub const fn preview() -> Self {
         Self {
             mode: DisplayMode::Preview,
-            card: false,
-            open_file: false,
-        }
-    }
-
-    pub const fn preview_card() -> Self {
-        Self {
-            mode: DisplayMode::Preview,
-            card: true,
-            open_file: false,
         }
     }
 }
@@ -56,11 +63,58 @@ pub enum DisplayValue {
     },
 }
 
+impl DisplayValue {
+    /// ข้อความเดียวของค่านี้ สำหรับที่ที่วาดได้แค่ตัวอักษร (ชื่อการ์ด, รายการ, kanban)
+    ///
+    /// # Arguments
+    ///
+    /// ไม่มี
+    ///
+    /// # Returns
+    ///
+    /// ป้ายของลิงก์, รายการลิงก์คั่นด้วย ` · `, path ของรูปใน vault หรือข้อความเดิม
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use base_view::{display_value, DisplayContext};
+    /// assert_eq!(display_value("[[a]]", DisplayContext::preview()).text(), "a");
+    /// ```
+    pub fn text(&self) -> String {
+        match self {
+            DisplayValue::Text(text) | DisplayValue::Source(text) => text.clone(),
+            DisplayValue::UnderlinedUrl { label, .. } => label.clone(),
+            DisplayValue::UnderlinedUrls { urls } => urls.join(" · "),
+            DisplayValue::Image { source } => source.clone(),
+        }
+    }
+}
+
+/// ข้อความที่ตารางแสดงของ property หนึ่ง (โหมด preview) สำหรับที่ที่วาดได้แค่ตัวอักษร
+///
+/// # Arguments
+///
+/// * `property` - ชื่อ property เช่น `related` หรือ `file.outlinks`
+/// * `value` - ค่าดิบในช่องตาราง
+///
+/// # Returns
+///
+/// ข้อความเดียวกับที่ตารางแสดง (ลิงก์ไม่มีวงเล็บ)
+///
+/// # Examples
+///
+/// ```
+/// assert_eq!(base_view::display_text("related", "[[notes/a|A]]"), "notes/a");
+/// ```
+pub fn display_text(property: &str, value: &str) -> String {
+    display_property_value(property, value, DisplayContext::preview()).text()
+}
+
 /// Resolve one property/content value using the shared display rules.
 ///
 /// Preview renders links as underlined URL-style values. Edit surfaces retain
-/// the original backlink, wikilink, or full URL syntax. Images are rendered
-/// only in cards or when the linked file itself is open.
+/// the original backlink, wikilink, or full URL syntax. Images render as images
+/// on every preview surface.
 pub fn display_value(value: &str, context: DisplayContext) -> DisplayValue {
     let Some(target) = parse_link(value).filter(|target| !is_host_like(&target.href)) else {
         return DisplayValue::Text(value.to_owned());
@@ -70,7 +124,7 @@ pub fn display_value(value: &str, context: DisplayContext) -> DisplayValue {
         return DisplayValue::Source(value.to_owned());
     }
 
-    if target.is_image && (context.card || context.open_file) {
+    if target.is_image {
         return DisplayValue::Image {
             source: target.href,
         };
@@ -98,13 +152,15 @@ pub fn display_property_value(
             return DisplayValue::Source(value.to_owned());
         }
         let items = split_link_list(value);
-        if lowered == "file.embeds"
-            && (context.card || context.open_file)
-            && matches!(items.as_slice(), [only] if is_image_path(only) && !is_host_like(only))
-        {
-            return DisplayValue::Image {
-                source: items[0].clone(),
-            };
+        if lowered == "file.embeds" {
+            if let [only] = items.as_slice() {
+                let target = link_target(only);
+                if target.is_image && !is_host_like(&target.href) {
+                    return DisplayValue::Image {
+                        source: target.href,
+                    };
+                }
+            }
         }
         if !items.is_empty() {
             return DisplayValue::UnderlinedUrls { urls: items };
@@ -113,7 +169,7 @@ pub fn display_property_value(
 
     // Link-like properties accept backlinks, wikilinks, embeds, markdown links
     // and bare vault-relative paths. Other properties treat only image paths
-    // as links so that cover/icon values render as images in cards.
+    // as links so that cover/icon values render as images.
     let target = if is_link_like_property(&lowered) {
         match parse_link(value) {
             // markup ที่รู้จักแต่ชี้ host path เป็นข้อความ ไม่ retry เป็น bare path
@@ -127,7 +183,7 @@ pub fn display_property_value(
         if matches!(context.mode, DisplayMode::Edit | DisplayMode::ContentEdit) {
             return DisplayValue::Source(value.to_owned());
         }
-        if target.is_image && (context.card || context.open_file) {
+        if target.is_image {
             return DisplayValue::Image {
                 source: target.href,
             };
@@ -138,6 +194,17 @@ pub fn display_property_value(
         };
     }
     display_value(value, context)
+}
+
+/// เป้าหมายที่เป็นรูปใน vault (ไม่ใช่ URL หรือ path ของเครื่อง) จาก `targets` ตามลำดับ
+/// ใช้กับค่าใน `file.embeds` / `file.outlinks` หรือลิงก์ที่อ่านจากเนื้อหาโน้ต
+pub(crate) fn image_targets<'a>(targets: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    targets
+        .into_iter()
+        .map(link_target)
+        .filter(|target| target.is_image && !is_host_like(&target.href))
+        .map(|target| target.href)
+        .collect()
 }
 
 /// แยกค่า automatic link ด้วย "," (เว้นวรรคหรือไม่ก็ได้) โดยไม่ตัดชื่อที่ไม่มี "/" หรือนามสกุล
@@ -176,6 +243,16 @@ struct LinkTarget {
 }
 
 fn parse_link(value: &str) -> Option<LinkTarget> {
+    // `![[note]]` เป็น embed ของ note ไม่ใช่รูป: link_target นับรูปตามนามสกุลเท่านั้น
+    if let Some(href) = markup_href(value) {
+        return Some(link_target(href));
+    }
+    let trimmed = value.trim();
+    is_url(trimmed).then(|| link_target(trimmed))
+}
+
+/// href ดิบ (ยังไม่ตัด `/` ข้างหน้า) ของ wikilink, embed หรือ markdown link ที่เป็นค่าทั้งหมดของ `value`
+fn markup_href(value: &str) -> Option<&str> {
     let trimmed = value.trim();
     let body = match trimmed.strip_prefix('!') {
         Some(rest) if rest.starts_with('[') => rest,
@@ -184,26 +261,40 @@ fn parse_link(value: &str) -> Option<LinkTarget> {
     if body.starts_with("[[") && body.ends_with("]]") {
         let inner = &body[2..body.len() - 2];
         let href = inner.split('|').next()?.split('#').next()?.trim();
-        // `![[note]]` เป็น embed ของ note ไม่ใช่รูป: นับรูปตามนามสกุลเท่านั้น
-        return (!href.is_empty()).then(|| LinkTarget {
-            href: href.to_owned(),
-            is_image: is_image_path(href),
-        });
+        return (!href.is_empty()).then_some(href);
     }
     if body.starts_with('[') {
-        let dest = markdown_destination(body)?;
-        return Some(LinkTarget {
-            href: dest.to_owned(),
-            is_image: is_image_path(dest),
-        });
-    }
-    if is_url(trimmed) {
-        return Some(LinkTarget {
-            href: trimmed.to_owned(),
-            is_image: is_image_path(trimmed),
-        });
+        return markdown_destination(body);
     }
     None
+}
+
+/// ลิงก์ใน `value` (markup หรือ path เปล่า) ชี้จากราก vault: ขึ้นต้นด้วย `/` ตัวเดียว
+///
+/// ลิงก์แบบนี้หาที่ราก vault เท่านั้น ไม่หาจากโฟลเดอร์ของโน้ตก่อน (`//host` ไม่นับ)
+pub(crate) fn is_vault_rooted(value: &str) -> bool {
+    let href = markup_href(value).unwrap_or_else(|| value.trim());
+    href.starts_with('/') && !href.starts_with("//")
+}
+
+/// เป้าหมายของ link หนึ่งตัว: URL ภายนอกเป็นลิงก์เสมอ (ไม่โหลดรูปจากเน็ตและไม่ส่งไปหาใน vault)
+/// ส่วน path ใน vault ตัด `/` ตัวเดียวข้างหน้า (= vault root) ให้ตรงกับ bare path
+/// `//host` ไม่ตัด เพื่อให้ตัวกรอง host path ยังเห็นและปฏิเสธได้
+fn link_target(href: &str) -> LinkTarget {
+    if is_url(href) {
+        return LinkTarget {
+            href: href.to_owned(),
+            is_image: false,
+        };
+    }
+    let href = match href.strip_prefix('/') {
+        Some(rest) if !rest.is_empty() && !rest.starts_with('/') => rest,
+        _ => href,
+    };
+    LinkTarget {
+        href: href.to_owned(),
+        is_image: is_image_path(href),
+    }
 }
 
 /// Destination of `[label](dest)`, `[label](<dest>)` or `[label](dest "title")`.
@@ -260,10 +351,7 @@ fn parse_relative_link(value: &str) -> Option<LinkTarget> {
         None if !href.contains('/') => return None,
         None => {}
     }
-    Some(LinkTarget {
-        href: href.to_owned(),
-        is_image: is_image_path(href),
-    })
+    Some(link_target(href))
 }
 
 fn parse_image_path(value: &str) -> Option<LinkTarget> {
@@ -311,9 +399,11 @@ fn is_url(value: &str) -> bool {
         || lower.starts_with("obsidian://")
 }
 
+/// นามสกุลที่แสดงเป็นรูปได้จริง: ตรงกับตัวถอดรหัสที่ตัววาดรูปเปิดไว้ (png, jpeg, gif, webp, bmp)
+/// และ SVG ที่ GPUI วาดเอง (.avif ไม่มีตัวถอดแบบ pure Rust จึงแสดงเป็นลิงก์)
 fn is_image_path(value: &str) -> bool {
     let path = value.split(['?', '#']).next().unwrap_or(value);
-    ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif"]
+    ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp"]
         .iter()
         .any(|extension| {
             path.to_ascii_lowercase()
@@ -324,6 +414,17 @@ fn is_image_path(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ที่ที่วาดได้แค่ตัวอักษร (ชื่อการ์ด, รายการ, kanban) ต้องได้ข้อความเดียวกับที่ตารางแสดง
+    // ลิงก์ `[[notes/a|A]]` = notes/a ไม่ใช่วงเล็บดิบ, ข้อความธรรมดาคงเดิม,
+    // รายการลิงก์อัตโนมัติคั่นด้วย " · " และรูปแสดงชื่อไฟล์
+    #[test]
+    fn display_text_matches_what_the_table_shows() {
+        assert_eq!(display_text("related", "[[notes/a|A]]"), "notes/a");
+        assert_eq!(display_text("status", "todo"), "todo");
+        assert_eq!(display_text("file.outlinks", "a.md, b.md"), "a.md · b.md");
+        assert_eq!(display_text("cover", "![[cover.png]]"), "cover.png");
+    }
 
     #[test]
     fn preview_uses_underlined_url_for_wikilinks() {
@@ -336,37 +437,47 @@ mod tests {
         );
     }
 
+    // .avif ถอดรหัสไม่ได้ (crate image ไม่มีตัวถอด AVIF แบบ pure Rust) จึงไม่นับเป็นรูป
+    // ให้แสดงเป็นลิงก์แทนช่องเตือนว่าอ่านรูปไม่ได้
+    #[test]
+    fn avif_is_not_shown_as_an_image() {
+        assert_eq!(
+            display_value("[[cover.avif]]", DisplayContext::preview()),
+            DisplayValue::UnderlinedUrl {
+                label: "cover.avif".into(),
+                href: "cover.avif".into(),
+            }
+        );
+    }
+
     #[test]
     fn edit_surfaces_preserve_wikilink_source() {
         for mode in [DisplayMode::Edit, DisplayMode::ContentEdit] {
             assert_eq!(
-                display_value(
-                    "[[notes/a|A]]",
-                    DisplayContext {
-                        mode,
-                        card: false,
-                        open_file: false,
-                    }
-                ),
+                display_value("[[notes/a|A]]", DisplayContext { mode }),
                 DisplayValue::Source("[[notes/a|A]]".into())
             );
         }
     }
 
     #[test]
-    fn images_are_not_rendered_outside_cards_or_open_file() {
+    // ค่าที่เป็นรูปใน property ถูกบอกว่าเป็นรูปในโหมด preview (พื้นผิวตัดสินเองว่าจะวาดหรือไม่)
+    // ส่วนโหมดแก้คง source
+    fn images_are_classified_as_images_in_preview() {
         assert_eq!(
             display_value("[[assets/cover.png]]", DisplayContext::preview()),
-            DisplayValue::UnderlinedUrl {
-                label: "assets/cover.png".into(),
-                href: "assets/cover.png".into(),
-            }
-        );
-        assert_eq!(
-            display_value("[[assets/cover.png]]", DisplayContext::preview_card()),
             DisplayValue::Image {
                 source: "assets/cover.png".into(),
             }
+        );
+        assert_eq!(
+            display_value(
+                "[[assets/cover.png]]",
+                DisplayContext {
+                    mode: DisplayMode::Edit
+                }
+            ),
+            DisplayValue::Source("[[assets/cover.png]]".into())
         );
     }
 
@@ -434,7 +545,7 @@ mod tests {
             "\\\\server\\share\\x.png",
         ] {
             assert_eq!(
-                display_property_value("related", value, DisplayContext::preview_card()),
+                display_property_value("related", value, DisplayContext::preview()),
                 DisplayValue::Text(value.into()),
                 "{value}"
             );
@@ -444,7 +555,8 @@ mod tests {
     #[test]
     fn markdown_links_are_links_in_preview() {
         for (value, href) in [
-            ("[Notes](/notes/a.md)", "/notes/a.md"),
+            // `/` นำหน้า = จาก vault root เหมือน bare path จึงตัดออกแบบเดียวกัน
+            ("[Notes](/notes/a.md)", "notes/a.md"),
             ("[A](notes/a.md \"Title\")", "notes/a.md"),
             ("[A](<notes/my note.md>)", "notes/my note.md"),
         ] {
@@ -460,20 +572,12 @@ mod tests {
     }
 
     #[test]
-    fn markdown_images_and_embeds_are_images_only_in_cards_or_open_file() {
+    fn markdown_images_and_embeds_are_images_in_preview() {
         for value in ["![cover](assets/cover.png)", "![[assets/cover.png]]"] {
             assert_eq!(
-                display_value(value, DisplayContext::preview_card()),
+                display_value(value, DisplayContext::preview()),
                 DisplayValue::Image {
                     source: "assets/cover.png".into()
-                },
-                "{value}"
-            );
-            assert_eq!(
-                display_value(value, DisplayContext::preview()),
-                DisplayValue::UnderlinedUrl {
-                    label: "assets/cover.png".into(),
-                    href: "assets/cover.png".into(),
                 },
                 "{value}"
             );
@@ -481,22 +585,15 @@ mod tests {
     }
 
     #[test]
-    fn bare_image_paths_render_as_images_in_cards_regardless_of_property_name() {
+    fn bare_image_paths_render_as_images_regardless_of_property_name() {
         assert_eq!(
-            display_property_value("cover", "assets/cover.png", DisplayContext::preview_card()),
+            display_property_value("cover", "assets/cover.png", DisplayContext::preview()),
             DisplayValue::Image {
                 source: "assets/cover.png".into()
             }
         );
         assert_eq!(
-            display_property_value("cover", "assets/cover.png", DisplayContext::preview()),
-            DisplayValue::UnderlinedUrl {
-                label: "assets/cover.png".into(),
-                href: "assets/cover.png".into()
-            }
-        );
-        assert_eq!(
-            display_property_value("cover", "plain text", DisplayContext::preview_card()),
+            display_property_value("cover", "plain text", DisplayContext::preview()),
             DisplayValue::Text("plain text".into())
         );
     }
@@ -516,21 +613,11 @@ mod tests {
     }
 
     #[test]
-    fn single_image_embed_in_a_card_is_an_image() {
-        assert_eq!(
-            display_property_value(
-                "file.embeds",
-                "assets/cover.png",
-                DisplayContext::preview_card()
-            ),
-            DisplayValue::Image {
-                source: "assets/cover.png".into()
-            }
-        );
+    fn single_image_embed_is_an_image() {
         assert_eq!(
             display_property_value("file.embeds", "assets/cover.png", DisplayContext::preview()),
-            DisplayValue::UnderlinedUrls {
-                urls: vec!["assets/cover.png".into()]
+            DisplayValue::Image {
+                source: "assets/cover.png".into()
             }
         );
         assert_eq!(
@@ -538,9 +625,7 @@ mod tests {
                 "file.embeds",
                 "assets/cover.png",
                 DisplayContext {
-                    mode: DisplayMode::Edit,
-                    card: true,
-                    open_file: false
+                    mode: DisplayMode::Edit
                 }
             ),
             DisplayValue::Source("assets/cover.png".into())
@@ -550,14 +635,14 @@ mod tests {
     #[test]
     fn note_embeds_are_not_images() {
         assert_eq!(
-            display_value("![[notes/a]]", DisplayContext::preview_card()),
+            display_value("![[notes/a]]", DisplayContext::preview()),
             DisplayValue::UnderlinedUrl {
                 label: "notes/a".into(),
                 href: "notes/a".into()
             }
         );
         assert_eq!(
-            display_value("![clip](media/clip.mp4)", DisplayContext::preview_card()),
+            display_value("![clip](media/clip.mp4)", DisplayContext::preview()),
             DisplayValue::UnderlinedUrl {
                 label: "media/clip.mp4".into(),
                 href: "media/clip.mp4".into()
@@ -613,7 +698,7 @@ mod tests {
     #[test]
     fn parentheses_in_image_names_are_preserved() {
         assert_eq!(
-            display_value("![x](assets/file (1).png)", DisplayContext::preview_card()),
+            display_value("![x](assets/file (1).png)", DisplayContext::preview()),
             DisplayValue::Image {
                 source: "assets/file (1).png".into()
             }
@@ -633,7 +718,7 @@ mod tests {
     #[test]
     fn backslash_home_paths_are_rejected() {
         assert_eq!(
-            display_property_value("cover", "~\\cover.png", DisplayContext::preview_card()),
+            display_property_value("cover", "~\\cover.png", DisplayContext::preview()),
             DisplayValue::Text("~\\cover.png".into())
         );
     }
@@ -646,7 +731,7 @@ mod tests {
             "[x](/C:/Users/me/x.md)",
         ] {
             assert_eq!(
-                display_property_value("related", value, DisplayContext::preview_card()),
+                display_property_value("related", value, DisplayContext::preview()),
                 DisplayValue::Text(value.into()),
                 "{value}"
             );
@@ -657,12 +742,12 @@ mod tests {
     fn host_image_paths_do_not_become_card_images() {
         for value in ["[x](C:/Users/me/x.png)", "![x](~/cover.png)"] {
             assert_eq!(
-                display_value(value, DisplayContext::preview_card()),
+                display_value(value, DisplayContext::preview()),
                 DisplayValue::Text(value.into()),
                 "{value}"
             );
             assert_eq!(
-                display_property_value("cover", value, DisplayContext::preview_card()),
+                display_property_value("cover", value, DisplayContext::preview()),
                 DisplayValue::Text(value.into()),
                 "{value}"
             );
@@ -671,10 +756,63 @@ mod tests {
             display_property_value(
                 "file.embeds",
                 "C:/Users/me/x.png",
-                DisplayContext::preview_card()
+                DisplayContext::preview()
             ),
             DisplayValue::UnderlinedUrls {
                 urls: vec!["C:/Users/me/x.png".into()]
+            }
+        );
+    }
+
+    #[test]
+    fn vault_rooted_images_drop_the_leading_slash() {
+        let image = DisplayValue::Image {
+            source: "assets/cover.png".into(),
+        };
+        for value in ["![cover](/assets/cover.png)", "![[/assets/cover.png]]"] {
+            assert_eq!(
+                display_value(value, DisplayContext::preview()),
+                image,
+                "{value}"
+            );
+        }
+        assert_eq!(
+            display_property_value("cover", "/assets/cover.png", DisplayContext::preview()),
+            image
+        );
+        assert_eq!(
+            display_property_value(
+                "file.embeds",
+                "/assets/cover.png",
+                DisplayContext::preview()
+            ),
+            image
+        );
+    }
+
+    #[test]
+    fn remote_image_urls_stay_links() {
+        let url = "https://example.org/cover.png";
+        let link = DisplayValue::UnderlinedUrl {
+            label: url.into(),
+            href: url.into(),
+        };
+        for value in [url, "![cover](https://example.org/cover.png)"] {
+            assert_eq!(
+                display_value(value, DisplayContext::preview()),
+                link,
+                "{value}"
+            );
+            assert_eq!(
+                display_property_value("cover", value, DisplayContext::preview()),
+                link,
+                "{value}"
+            );
+        }
+        assert_eq!(
+            display_property_value("file.embeds", url, DisplayContext::preview()),
+            DisplayValue::UnderlinedUrls {
+                urls: vec![url.into()]
             }
         );
     }
@@ -685,7 +823,7 @@ mod tests {
             display_property_value(
                 "file.outlinks",
                 "C:/Users/me/a, Note, notes/b.md",
-                DisplayContext::preview_card()
+                DisplayContext::preview()
             ),
             DisplayValue::UnderlinedUrls {
                 urls: vec!["C:/Users/me/a, Note".into(), "notes/b.md".into()]
