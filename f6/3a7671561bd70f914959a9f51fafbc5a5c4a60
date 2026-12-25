@@ -1,0 +1,14 @@
+.cursor/hooks/state/continual-learning.json
+  h_a25ade2a4fe7aa 1-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f63a7671561bd70f914959a9f51fafbc5a5c4a60",
+  "prompts": {},
+  "humans": {
+    "h_a25ade2a4fe7aa": {
+      "author": "bl1nk-team <billlzzz18@gmail.com>"
+    }
+  }
+}
