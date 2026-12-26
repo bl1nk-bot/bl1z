@@ -17,3 +17,8 @@ fn pdf_bytes_become_preview_lines() {
         "missing paragraph: {texts:?}"
     );
 }
+
+#[test]
+fn preview_rejects_non_pdf() {
+    assert!(preview_pdf(b"not a pdf").is_err());
+}

@@ -762,6 +762,6 @@ mod tests {
 /// สำคัญ: preview ต้องไม่ panic ต่อไฟล์ผิดรูปแบบ — คืน error ที่ผู้ใช้เห็นได้
 pub fn preview_pdf(bytes: &[u8]) -> Result<Vec<Line>, String> {
     let document =
-        doc::converter::pdf::PdfAdapter::read_bytes(bytes).map_err(|error| error.to_string())?;
+        doc::converter::PdfAdapter::read_bytes(bytes).map_err(|error| error.to_string())?;
     Ok(from_document(&document))
 }

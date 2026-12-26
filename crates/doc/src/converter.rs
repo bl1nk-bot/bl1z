@@ -48,7 +48,7 @@ pub mod notion_markdown;
 pub use notion_markdown::NotionMarkdownConverter;
 
 #[cfg(feature = "pdf")]
-pub mod pdf;
+mod pdf;
 
 #[cfg(feature = "pdf")]
 pub use pdf::PdfAdapter;

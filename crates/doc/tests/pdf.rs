@@ -1,6 +1,6 @@
 //! PDF → IR (inbound import) — TDD: เทสแรกให้ fail ก่อน implement
 
-use doc::converter::pdf::PdfAdapter;
+use doc::converter::PdfAdapter;
 use doc::ir::blocks::UniversalBlock;
 
 #[test]

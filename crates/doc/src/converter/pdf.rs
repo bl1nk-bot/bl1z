@@ -1,7 +1,6 @@
 //! PDF Inbound Document Adapter
 //!
-//! แปลงข้อความ/โครงสร้างจาก PDF เป็น Universal IR — inbound import เท่านั้น
-//! (ไม่มี writer เพราะ PDF ไม่ใช่รูปแบบที่ vault เขียนกลับ)
+//! inbound เท่านั้น — ไม่มี writer (PDF ไม่ใช่รูปแบบที่ vault เขียนกลับ)
 
 use crate::converter::{ConverterError, FromPlatform};
 use crate::ir::{DocumentMetadata, Platform, UniversalBlock, UniversalDocument, inline::text};
@@ -10,10 +9,11 @@ use crate::ir::{DocumentMetadata, Platform, UniversalBlock, UniversalDocument, i
 pub struct PdfAdapter;
 
 impl PdfAdapter {
-    /// อ่าน PDF จาก bytes แล้วแปลงเป็น UniversalDocument
+    /// แปลง PDF (bytes) เป็น UniversalDocument
     ///
     /// heuristic: ข้อความที่ขึ้นต้นด้วย `#` 1-6 ตัวถือเป็น heading ตามระดับ
     /// (PDF ไม่มี semantic heading — heuristic นี้อ่อนและต้องรู้ว่าเป็น heuristic)
+    /// ถ้า extract ข้อความไม่ได้เลยทั้งเอกสาร คืน error (ไม่เผลอเป็น doc ว่าง)
     pub fn read_bytes(bytes: &[u8]) -> Result<UniversalDocument, ConverterError> {
         let pdf_doc = lopdf::Document::load_mem(bytes).map_err(|error| {
             ConverterError::InvalidData(format!("Failed to parse PDF: {error}"))
@@ -23,7 +23,7 @@ impl PdfAdapter {
         let page_count = pages.len();
         let mut blocks: Vec<UniversalBlock> = Vec::new();
 
-        // page ที่ extract ข้อความไม่ได้ (ไฟล์เสีย/encrypted) ข้ามไป — ไม่ทำให้ทั้งเอกสาร fail
+        // page ที่ extract ข้อความไม่ได้ (ไฟล์เสีย) ข้ามไป — ไม่ทำให้ทั้งเอกสาร fail
         for (page_num, _) in pages {
             let Ok(page_text) = pdf_doc.extract_text(&[page_num]) else {
                 continue;
@@ -34,23 +34,30 @@ impl PdfAdapter {
                     continue;
                 }
 
-                let hashes = trimmed.chars().take_while(|c| *c == '#').count();
-                if (1..=6).contains(&hashes) {
-                    let rest = trimmed[hashes..].trim_start();
-                    if !rest.is_empty() {
-                        blocks.push(UniversalBlock::Heading {
-                            level: hashes as u8,
-                            content: vec![text(rest)],
-                            style: None,
-                        });
-                        continue;
-                    }
+                let hashes = trimmed.bytes().take_while(|b| *b == b'#').count();
+                let heading = (1..=6)
+                    .contains(&hashes)
+                    .then(|| trimmed[hashes..].trim_start())
+                    .filter(|rest| !rest.is_empty());
+
+                match heading {
+                    Some(rest) => blocks.push(UniversalBlock::Heading {
+                        level: hashes as u8,
+                        content: vec![text(rest)],
+                        style: None,
+                    }),
+                    None => blocks.push(UniversalBlock::Paragraph {
+                        content: vec![text(trimmed)],
+                        style: None,
+                    }),
                 }
-                blocks.push(UniversalBlock::Paragraph {
-                    content: vec![text(trimmed)],
-                    style: None,
-                });
             }
+        }
+
+        if blocks.is_empty() {
+            return Err(ConverterError::InvalidData(format!(
+                "No text extracted from PDF ({page_count} pages) — อาจเป็นไฟล์เสียหรือสแกน (ต้อง OCR)"
+            )));
         }
 
         let metadata = DocumentMetadata {
