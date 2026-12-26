@@ -285,15 +285,15 @@ mod tests {
     }
 
     #[test]
-    fn today_is_start_of_current_day() {
-        let start_of_today = || {
-            let now = jiff::ZonedDateTime::now();
-            Value::DateTime(now.start_of_day().unwrap().timestamp())
+    fn today_is_the_local_date_at_midnight_utc() {
+        let expected = || {
+            let day = super::today_at(jiff::Timestamp::now(), &jiff::tz::TimeZone::system());
+            Value::DateTime(day.unwrap())
         };
         // อ่านขอบเขตวันก่อนและหลังประเมิน เผื่อเที่ยงคืนคั่นกลาง
-        let before = start_of_today();
+        let before = expected();
         let got = eval("today()");
-        let after = start_of_today();
+        let after = expected();
         assert!(got == Ok(before) || got == Ok(after));
     }
 
