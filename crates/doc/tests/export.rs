@@ -30,5 +30,8 @@ fn pdf_markdown_pdf_roundtrip_keeps_text() {
     let doc = lopdf::Document::load_mem(&bytes).expect("load roundtrip pdf");
     let text = doc.extract_text(&[1]).expect("extract roundtrip");
     assert!(text.contains("H1"), "missing H1 after roundtrip: {text}");
-    assert!(text.contains("Body text"), "missing body after roundtrip: {text}");
+    assert!(
+        text.contains("Body text"),
+        "missing body after roundtrip: {text}"
+    );
 }
