@@ -1085,3 +1085,81 @@ fn plugin_script_path_rejects_traversal() {
     }
     let _ = std::fs::remove_file(&tmp);
 }
+
+// ช่วงเวลาเท่ากันต้องเทียบเท่ากันและ hash เท่ากัน ไม่ว่าเขียนด้วยหน่วยไหน (60 นาที = 1 ชั่วโมง, 1 ปี = 12 เดือน)
+#[test]
+fn equal_durations_compare_equal_whatever_the_unit() {
+    use crate::value::Duration;
+    use std::hash::{BuildHasher, RandomState};
+    let span = jiff::Span::new;
+    let pairs = [
+        (span().minutes(60), span().hours(1)),
+        (span().days(1), span().hours(24)),
+        (span().weeks(1), span().days(7)),
+        (span().years(1), span().months(12)),
+        (span().seconds(90), span().milliseconds(90_000)),
+    ];
+    let state = RandomState::new();
+    for (a, b) in pairs {
+        let (a, b) = (Duration(a), Duration(b));
+        assert_eq!(a, b, "{a} != {b}");
+        assert_eq!(state.hash_one(&a), state.hash_one(&b), "{a} hash {b}");
+    }
+    // ต่างกันจริงต้องไม่เท่ากัน: 1 เดือนไม่เท่ากับ 30 วัน
+    assert_ne!(Duration(span().months(1)), Duration(span().days(30)));
+}
+
+// ช่วงเวลาเท่ากันที่เขียนคนละหน่วยต้องใช้ใน Set ได้เหมือนเป็นค่าเดียวกัน (set_in, set_intersection, hash ของ Set)
+#[test]
+fn equal_durations_behave_as_one_value_inside_sets() {
+    use crate::value::Duration;
+    use std::collections::HashSet;
+    use std::hash::{BuildHasher, RandomState};
+    let dur = |s: jiff::Span| Value::Duration(Duration(s));
+    let span = jiff::Span::new;
+    let set_of = |items: Vec<Value>| Value::Set(items.into_iter().collect::<HashSet<_>>());
+
+    let mut ctx = Context::new();
+    ctx.set("one_hour", set_of(vec![dur(span().hours(1))]));
+    ctx.set("sixty_min", dur(span().minutes(60)));
+    ctx.set("sixty_min_set", set_of(vec![dur(span().minutes(60))]));
+
+    // set_in: Set ที่มี 1 ชั่วโมง ต้องบอกว่ามี 60 นาที
+    assert_eq!(
+        eval_with_ctx("set_in(sixty_min, one_hour)", &ctx).unwrap(),
+        Value::Bool(true)
+    );
+    // set_intersection: ส่วนที่ซ้อนกันของ {1h} กับ {60m} ต้องมี 1 ตัว
+    match eval_with_ctx("set_intersection(one_hour, sixty_min_set)", &ctx).unwrap() {
+        Value::Set(s) => assert_eq!(s.len(), 1),
+        other => panic!("ต้องได้ Set แต่ได้ {other:?}"),
+    }
+    // Set สองตัวที่เท่ากัน (ลำดับ Debug ของสมาชิกต่างกันได้) ต้อง hash เท่ากัน
+    let a = set_of(vec![dur(span().hours(1)), dur(span().hours(2))]);
+    let b = set_of(vec![dur(span().minutes(60)), dur(span().hours(2))]);
+    assert_eq!(a, b);
+    let state = RandomState::new();
+    assert_eq!(state.hash_one(&a), state.hash_one(&b));
+}
+
+#[test]
+fn negative_zero_is_the_same_member_as_zero_in_sets() {
+    use std::hash::{BuildHasher, RandomState};
+    let state = RandomState::new();
+    // -0.0 == 0.0 จึงต้อง hash เท่ากัน ทั้งตัวเลขเดี่ยวและเมื่ออยู่ใน Set
+    assert_eq!(Value::Number(0.0), Value::Number(-0.0));
+    assert_eq!(
+        state.hash_one(Value::Number(0.0)),
+        state.hash_one(Value::Number(-0.0))
+    );
+    let mut ctx = Context::new();
+    ctx.set(
+        "zeros",
+        Value::Set([Value::Number(0.0)].into_iter().collect()),
+    );
+    ctx.set("neg_zero", Value::Number(-0.0));
+    assert_eq!(
+        eval_with_ctx("set_in(neg_zero, zeros)", &ctx).unwrap(),
+        Value::Bool(true)
+    );
+}

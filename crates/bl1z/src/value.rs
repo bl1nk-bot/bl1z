@@ -10,9 +10,26 @@ pub type CapturedScope = BTreeMap<String, Value>;
 #[derive(Clone, Debug)]
 pub struct Duration(pub jiff::Span);
 
+impl Duration {
+    /// (เดือนรวม, นาโนวินาทีรวมของหน่วยคงที่) เพื่อให้ `60m` = `1h` และ `1y` = `12 months`
+    /// เดือนกับวันไม่ปนกัน เพราะ 1 เดือนไม่เท่ากับจำนวนวันตายตัว
+    fn key(&self) -> (i128, i128) {
+        let s = &self.0;
+        let months = i128::from(s.get_years()) * 12 + i128::from(s.get_months());
+        let hours = ((i128::from(s.get_weeks()) * 7 + i128::from(s.get_days())) * 24)
+            + i128::from(s.get_hours());
+        let nanos = ((hours * 60 + i128::from(s.get_minutes())) * 60 + i128::from(s.get_seconds()))
+            * 1_000
+            + i128::from(s.get_milliseconds());
+        let nanos = (nanos * 1_000 + i128::from(s.get_microseconds())) * 1_000
+            + i128::from(s.get_nanoseconds());
+        (months, nanos)
+    }
+}
+
 impl PartialEq for Duration {
     fn eq(&self, other: &Self) -> bool {
-        self.0.to_string() == other.0.to_string()
+        self.key() == other.key()
     }
 }
 
@@ -20,7 +37,7 @@ impl Eq for Duration {}
 
 impl std::hash::Hash for Duration {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.0.to_string().hash(state);
+        self.key().hash(state);
     }
 }
 
@@ -133,6 +150,8 @@ impl std::hash::Hash for Value {
                 } else if n.is_infinite() {
                     (*n as u64).hash(state);
                 } else {
+                    // -0.0 == 0.0 จึงต้อง hash เท่ากัน
+                    let n = if *n == 0.0 { 0.0 } else { *n };
                     n.to_bits().hash(state);
                 }
             }
@@ -173,15 +192,19 @@ impl std::hash::Hash for Value {
             }
             Value::Duration(d) => {
                 8u8.hash(state);
-                d.0.to_string().hash(state);
+                d.hash(state);
             }
             Value::Set(set) => {
                 9u8.hash(state);
-                let mut sorted: Vec<&Value> = set.iter().collect();
-                sorted.sort_by_key(|v| format!("{:?}", v));
-                for v in sorted {
-                    v.hash(state);
-                }
+                // รวม hash ของสมาชิกแบบไม่ขึ้นกับลำดับ ให้ตรงกับ `==` ของ Set
+                // (เรียงตามข้อความ Debug ไม่ได้ เพราะสมาชิกที่เท่ากันอาจมีข้อความต่างกัน เช่น PT1H กับ PT60M)
+                set.len().hash(state);
+                let combined = set.iter().fold(0u64, |acc, v| {
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    v.hash(&mut h);
+                    acc.wrapping_add(std::hash::Hasher::finish(&h))
+                });
+                combined.hash(state);
             }
             Value::Range { start, end, step } => {
                 10u8.hash(state);
