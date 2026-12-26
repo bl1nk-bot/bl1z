@@ -1,0 +1,14 @@
+crates/app-core/src/lib.rs
+  h_a25ade2a4fe7aa 96-101,132-140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7f61b8ded8fd3396075134baa764aa7f2b9bab44",
+  "prompts": {},
+  "humans": {
+    "h_a25ade2a4fe7aa": {
+      "author": "bl1nk-team <billlzzz18@gmail.com>"
+    }
+  }
+}
