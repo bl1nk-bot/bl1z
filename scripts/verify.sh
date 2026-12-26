@@ -25,6 +25,12 @@ cargo check --workspace --all-features
 # จึงถูกตรวจผ่าน dependency path จริงเท่านั้น
 cargo test --workspace --all-features
 cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo clippy --workspace --all-targets -- -D warnings
+# clippy::allow_attributes มองไม่เห็น #![allow] ระดับ crate จึงตรวจเอง: ปิดคำเตือนได้เฉพาะ expect พร้อม reason
+if ! python3 -I scripts/check_crate_allow.py crates apps; then
+    echo "พบ #![allow(...)] ระดับ crate: ใช้ #![expect(..., reason = \"...\")] แทน" >&2
+    exit 1
+fi
 # กัน drift: actions ต้องเป็น SHA, docker ต้องมี digest, toolchain/gpui ต้อง exact
 python3 tools/check_pinning.py
 if [ "$run_render" = 1 ]; then

@@ -47,10 +47,10 @@ fn length_chain_error(bytes: &[u8]) -> Option<ConverterError> {
             continue;
         };
         let after_gen = rest2[gen_end..].trim_start();
-        if after_gen.starts_with("R") {
-            if let Some((_, src)) = objs.iter().rev().find(|(pos, _)| *pos < after) {
-                edges.insert(*src, target);
-            }
+        if after_gen.starts_with("R")
+            && let Some((_, src)) = objs.iter().rev().find(|(pos, _)| *pos < after)
+        {
+            edges.insert(*src, target);
         }
         search = after + num_end + gen_end;
     }
