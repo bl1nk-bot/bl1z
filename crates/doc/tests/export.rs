@@ -46,3 +46,8 @@ fn markdown_to_pdf_wraps_long_word() {
     assert!(text.contains(&word[..25]), "missing word start");
     assert!(text.contains(&word[190..]), "missing word end");
 }
+
+#[test]
+fn markdown_to_pdf_rejects_non_ascii() {
+    assert!(markdown_to_pdf("สวัสดี").is_err());
+}

@@ -47,3 +47,9 @@ fn pdf_scanned_returns_ocr_hint() {
         "expected scanned classification, got: {err}"
     );
 }
+
+#[test]
+fn to_markdown_scanned_returns_error() {
+    let bytes = include_bytes!("fixtures/scanned.pdf");
+    assert!(doc::converter::PdfAdapter::to_markdown(bytes).is_err());
+}

@@ -23,16 +23,19 @@ impl PdfAdapter {
         let page_count = pages.len();
         let mut blocks: Vec<UniversalBlock> = Vec::new();
 
-        // page ที่ extract ข้อความไม่ได้ (ไฟล์เสีย) ข้ามไป — ไม่ทำให้ทั้งเอกสาร fail
+        let mut empty_pages: Vec<u32> = Vec::new();
         for (page_num, _) in pages {
             let Ok(page_text) = pdf_doc.extract_text(&[page_num]) else {
+                empty_pages.push(page_num);
                 continue;
             };
+            let mut page_has_text = false;
             for line in page_text.lines() {
                 let trimmed = line.trim();
                 if trimmed.is_empty() {
                     continue;
                 }
+                page_has_text = true;
 
                 let hashes = trimmed.bytes().take_while(|b| *b == b'#').count();
                 let heading = (1..=6)
@@ -52,6 +55,17 @@ impl PdfAdapter {
                     }),
                 }
             }
+            if !page_has_text {
+                empty_pages.push(page_num);
+            }
+        }
+
+        if !empty_pages.is_empty() && !blocks.is_empty() {
+            return Err(ConverterError::InvalidData(format!(
+                "อ่านข้อความไม่ได้จาก {} หน้า ({:?}) — ต้อง OCR ก่อน ไม่ควรนำเข้าแบบบางส่วน",
+                empty_pages.len(),
+                empty_pages
+            )));
         }
 
         if blocks.is_empty() {
@@ -93,7 +107,7 @@ impl PdfAdapter {
         let pages = pdf_inspector::extract_pages_markdown_mem(bytes, None).map_err(|error| {
             ConverterError::InvalidData(format!("Failed to extract PDF: {error}"))
         })?;
-        Ok(pages
+        let markdown = pages
             .pages
             .into_iter()
             .map(|page| page.markdown)
@@ -101,7 +115,25 @@ impl PdfAdapter {
             .join(
                 "
 ",
-            ))
+            );
+        if markdown.trim().is_empty() {
+            let hint = match pdf_inspector::classify_pdf_mem(bytes) {
+                Ok(info)
+                    if matches!(
+                        info.pdf_type,
+                        pdf_inspector::PdfType::Scanned | pdf_inspector::PdfType::ImageBased
+                    ) =>
+                {
+                    "ไฟล์สแกน/ภาพ-only — ต้อง OCR ก่อน (ตัวนี้อ่านข้อความไม่ได้)"
+                }
+                Ok(_) => "ไม่พบข้อความที่อ่านได้",
+                Err(_) => "ไฟล์ไม่ถูกต้องหรือเสีย",
+            };
+            return Err(ConverterError::InvalidData(format!(
+                "No text extracted from PDF — {hint}"
+            )));
+        }
+        Ok(markdown)
     }
 }
 

@@ -29,6 +29,10 @@ fn escape_pdf(s: &str) -> String {
     out
 }
 
+fn chars_for(size: f32) -> usize {
+    ((PAGE_W - 2.0 * MARGIN) / (size * 0.55)).max(20.0) as usize
+}
+
 fn wrap(text: &str, max_chars: usize) -> Vec<String> {
     if text.chars().count() <= max_chars {
         return vec![text.to_string()];
@@ -74,25 +78,30 @@ fn render_markdown(markdown: &str) -> Vec<RenderedLine> {
             let level = stripped.chars().take_while(|c| *c == '#').count().min(3);
             let rest = stripped[level..].trim_start();
             if !rest.is_empty() {
-                out.push(RenderedLine {
-                    text: rest.to_string(),
-                    size: if level == 1 { 20.0 } else { 15.0 },
-                    bold: true,
-                });
+                let size = if level == 1 { 20.0 } else { 15.0 };
+                for wrapped in wrap(rest, chars_for(size)) {
+                    out.push(RenderedLine {
+                        text: wrapped,
+                        size,
+                        bold: true,
+                    });
+                }
                 continue;
             }
         }
         if let Some(rest) = line.strip_prefix("- ") {
             if !rest.is_empty() {
-                out.push(RenderedLine {
-                    text: format!("- {rest}"),
-                    size: 12.0,
-                    bold: false,
-                });
+                for wrapped in wrap(&format!("- {rest}"), chars_for(12.0)) {
+                    out.push(RenderedLine {
+                        text: wrapped,
+                        size: 12.0,
+                        bold: false,
+                    });
+                }
                 continue;
             }
         }
-        for wrapped in wrap(line, 90) {
+        for wrapped in wrap(line, chars_for(12.0)) {
             out.push(RenderedLine {
                 text: wrapped,
                 size: 12.0,
@@ -133,6 +142,12 @@ pub fn markdown_to_pdf(markdown: &str) -> Result<Vec<u8>, ConverterError> {
     let rendered = render_markdown(markdown);
     if rendered.is_empty() {
         return Err(ConverterError::InvalidData("markdown ว่างเปล่า".to_string()));
+    }
+    if rendered.iter().any(|line| !line.text.is_ascii()) {
+        return Err(ConverterError::InvalidData(
+            "export PDF รับเฉพาะ ASCII ได้ตอนนี้ (Thai/อักขระนอก ASCII ต้องใช้ font ที่ embed แล้ว)"
+                .to_string(),
+        ));
     }
 
     let mut pages: Vec<Vec<RenderedLine>> = Vec::new();
