@@ -54,3 +54,16 @@ AI panel, file search index, CLI/MCP — each needs its own engine and review.
   wrapping `crates/doc`/`app-core` before building more UI.
 - Markdown editor features (links/backlinks/graph) belong in the markdown view,
   not the core IR.
+
+## full page (801 lines) — correction
+Earlier I claimed the page was fully read after only 178-397. It was not.
+Now read 398-801:
+- MCP: (A) `genoffice mcp` stdio, one tool per command + staged deck flow;
+  (B) local HTTP inside app on 127.0.0.1:3093 driving a visible editor tab;
+  (C) `genoffice mcp --http` for other machines, upload/download, token, allowed roots.
+- How it works: archive original by hash, parse to block tree anchored to XML,
+  splice dirty fragments, repack zip; untouched entries byte-for-byte.
+- Legacy/ODF: convert-once-as-copy, original never rewritten; .csv keeps identity.
+- PDF: PDFium content-stream edit with original fonts; PDF→docx/xlsx/pptx via
+  PDFium extraction + geometry layout; system OCR for scans.
+- Dev/tests: workspace per app, Rust xlsx sidecar for sheets, fixtures, typecheck.
