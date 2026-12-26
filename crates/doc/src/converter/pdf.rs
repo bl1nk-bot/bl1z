@@ -5,6 +5,80 @@
 use crate::converter::{ConverterError, FromPlatform};
 use crate::ir::{DocumentMetadata, Platform, UniversalBlock, UniversalDocument, inline::text};
 
+const MAX_LENGTH_CHAIN: usize = 128;
+
+/// กัน PDF ที่มี chain ของ /Length (อ้อม) ก่อนให้ lopdf parse — เพราะ lopdf
+/// เดิมเติม stack จน crash (abort ไม่ใช่ panic) กันไม่ได้ด้วย catch_unwind
+fn length_chain_error(bytes: &[u8]) -> Option<ConverterError> {
+    let text = String::from_utf8_lossy(bytes);
+
+    let mut objs: Vec<(usize, u32)> = Vec::new();
+    let mut search = 0usize;
+    while let Some(rel) = text[search..].find(" obj") {
+        let pos = search + rel;
+        let before = &text[..pos];
+        let num_start = before
+            .rfind(|c: char| !c.is_ascii_digit())
+            .map(|i| i + 1)
+            .unwrap_or(0);
+        if let Ok(id) = before[num_start..].trim().parse::<u32>() {
+            objs.push((pos, id));
+        }
+        search = pos + 4;
+    }
+
+    let mut edges: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
+    let mut search = 0usize;
+    while let Some(rel) = text[search..].find("/Length") {
+        let after = search + rel + "/Length".len();
+        let rest = text[after..].trim_start();
+        let num_end = rest
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(rest.len());
+        let Ok(target) = rest[..num_end].parse::<u32>() else {
+            search = after + num_end;
+            continue;
+        };
+        let rest2 = rest[num_end..].trim_start();
+        if rest2.starts_with("0 R") {
+            if let Some((_, src)) = objs.iter().rev().find(|(pos, _)| *pos < after) {
+                edges.insert(*src, target);
+            }
+        }
+        search = after + num_end;
+    }
+
+    for start in edges.keys().copied().collect::<Vec<_>>() {
+        let mut cur = start;
+        let mut depth = 0usize;
+        let mut path: Vec<u32> = Vec::new();
+        while let Some(&next) = edges.get(&cur) {
+            depth += 1;
+            if depth > MAX_LENGTH_CHAIN {
+                return Some(ConverterError::InvalidData(
+                    "PDF: chain of /Length references too long (อาจเป็นไฟล์ไม่ปกติ)".to_string(),
+                ));
+            }
+            if path.contains(&cur) {
+                return Some(ConverterError::InvalidData(
+                    "PDF: cycle in /Length references (อาจเป็นไฟล์ไม่ปกติ)".to_string(),
+                ));
+            }
+            path.push(cur);
+            cur = next;
+        }
+    }
+    None
+}
+
+/// ตรวจไฟล์ก่อน parse (กัน stack overflow จาก chain/cycle /Length)
+pub fn preflight(bytes: &[u8]) -> Result<(), ConverterError> {
+    match length_chain_error(bytes) {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
+}
+
 /// PDF Document Adapter
 pub struct PdfAdapter;
 
@@ -15,6 +89,7 @@ impl PdfAdapter {
     /// (PDF ไม่มี semantic heading — heuristic นี้อ่อนและต้องรู้ว่าเป็น heuristic)
     /// ถ้า extract ข้อความไม่ได้เลยทั้งเอกสาร คืน error (ไม่เผลอเป็น doc ว่าง)
     pub fn read_bytes(bytes: &[u8]) -> Result<UniversalDocument, ConverterError> {
+        preflight(bytes)?;
         let pdf_doc = lopdf::Document::load_mem(bytes).map_err(|error| {
             ConverterError::InvalidData(format!("Failed to parse PDF: {error}"))
         })?;
@@ -104,6 +179,7 @@ impl PdfAdapter {
 impl PdfAdapter {
     /// แปลง PDF เป็น markdown — ใช้ pdf-inspector ดึง markdown ต่อหน้า (โครงสร้าง/table/column)
     pub fn to_markdown(bytes: &[u8]) -> Result<String, ConverterError> {
+        preflight(bytes)?;
         let pages = pdf_inspector::extract_pages_markdown_mem(bytes, None).map_err(|error| {
             ConverterError::InvalidData(format!("Failed to extract PDF: {error}"))
         })?;

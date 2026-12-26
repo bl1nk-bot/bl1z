@@ -52,6 +52,7 @@ mod pdf;
 
 #[cfg(feature = "pdf")]
 pub use pdf::PdfAdapter;
+pub use pdf::preflight;
 
 #[cfg(feature = "pdf")]
 pub mod export;

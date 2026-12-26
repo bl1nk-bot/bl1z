@@ -53,3 +53,32 @@ fn to_markdown_scanned_returns_error() {
     let bytes = include_bytes!("fixtures/scanned.pdf");
     assert!(doc::converter::PdfAdapter::to_markdown(bytes).is_err());
 }
+
+#[test]
+fn read_bytes_rejects_length_chain() {
+    let mut pdf = String::new();
+    for i in 1..=2000 {
+        let next = if i < 2000 { i + 1 } else { 0 };
+        pdf.push_str(&format!(
+            "{i} 0 obj<</Length {next} 0 R>>stream\nx\nendstream\nendobj\n"
+        ));
+    }
+    assert!(doc::converter::PdfAdapter::read_bytes(pdf.as_bytes()).is_err());
+}
+
+#[test]
+fn preflight_rejects_chain_and_accepts_sample() {
+    let mut pdf = String::new();
+    for i in 1..=2000 {
+        let next = if i < 2000 { i + 1 } else { 0 };
+        pdf.push_str(&format!(
+            "{i} 0 obj<</Length {next} 0 R>>stream
+x
+endstream
+endobj
+"
+        ));
+    }
+    assert!(doc::converter::preflight(pdf.as_bytes()).is_err());
+    assert!(doc::converter::preflight(include_bytes!("fixtures/sample.pdf")).is_ok());
+}
