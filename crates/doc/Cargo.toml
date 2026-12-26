@@ -20,3 +20,6 @@ default = []
 [lib]
 name = "doc"
 path = "src/lib.rs"
+
+[lints]
+workspace = true
