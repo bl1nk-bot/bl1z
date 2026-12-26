@@ -902,16 +902,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bl1z-plugins"
-version = "0.1.0"
-dependencies = [
- "bl1z",
- "serde",
- "serde_json",
- "unicode-width",
-]
-
-[[package]]
 name = "block-buffer"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5824,6 +5814,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "51bae2ac328883f7acdfea3d66a7c35751187f870bc81f94563733a154d7a670"
 dependencies = [
  "plotters-backend",
+]
+
+[[package]]
+name = "plugin"
+version = "0.1.0"
+dependencies = [
+ "bl1z",
+ "serde",
+ "serde_json",
+ "unicode-width",
 ]
 
 [[package]]

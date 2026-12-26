@@ -8,8 +8,8 @@ members = [
     "crates/base-rs",
     "crates/base-view",
     "crates/bl1z",
-    "crates/bl1z-plugins",
     "crates/doc",
+    "crates/plugin",
     "crates/mylist-core",
 ]
 # บิ้ว dev: crate ของเราเก็บแค่ตารางบรรทัด dependency ไม่เก็บ debuginfo (target/ เล็กลงมาก)

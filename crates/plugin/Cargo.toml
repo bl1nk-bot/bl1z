@@ -1,10 +1,14 @@
 [package]
-name = "bl1z-plugins"
+name = "plugin"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.90.0"
 publish = false
-description = "Plugin host for bl1z: install and manage the plugin store"
+description = "Plugin hosts, one module per plugin kind"
+
+[[bin]]
+name = "bl1z-plugins"
+path = "src/main.rs"
 
 [dependencies]
 bl1z = { path = "../bl1z" }
