@@ -1141,3 +1141,25 @@ fn equal_durations_behave_as_one_value_inside_sets() {
     let state = RandomState::new();
     assert_eq!(state.hash_one(&a), state.hash_one(&b));
 }
+
+#[test]
+fn negative_zero_is_the_same_member_as_zero_in_sets() {
+    use std::hash::{BuildHasher, RandomState};
+    let state = RandomState::new();
+    // -0.0 == 0.0 จึงต้อง hash เท่ากัน ทั้งตัวเลขเดี่ยวและเมื่ออยู่ใน Set
+    assert_eq!(Value::Number(0.0), Value::Number(-0.0));
+    assert_eq!(
+        state.hash_one(Value::Number(0.0)),
+        state.hash_one(Value::Number(-0.0))
+    );
+    let mut ctx = Context::new();
+    ctx.set(
+        "zeros",
+        Value::Set([Value::Number(0.0)].into_iter().collect()),
+    );
+    ctx.set("neg_zero", Value::Number(-0.0));
+    assert_eq!(
+        eval_with_ctx("set_in(neg_zero, zeros)", &ctx).unwrap(),
+        Value::Bool(true)
+    );
+}

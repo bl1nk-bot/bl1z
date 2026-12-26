@@ -150,6 +150,8 @@ impl std::hash::Hash for Value {
                 } else if n.is_infinite() {
                     (*n as u64).hash(state);
                 } else {
+                    // -0.0 == 0.0 จึงต้อง hash เท่ากัน
+                    let n = if *n == 0.0 { 0.0 } else { *n };
                     n.to_bits().hash(state);
                 }
             }

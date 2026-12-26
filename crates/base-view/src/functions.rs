@@ -80,6 +80,22 @@ fn parse_duration(text: &str) -> Option<jiff::Span> {
         .ok()
 }
 
+/// วันนี้ตามปฏิทินท้องถิ่นของ `tz` ที่เวลา 00:00 UTC
+///
+/// ฟังก์ชันวันที่ของ bl1z (`day`, `month`, `year`, `weekday`) อ่านค่าตาม UTC และ `date("2026-12-26")`
+/// ก็คือเที่ยงคืน UTC ของวันนั้น จึงต้องคืนวันที่ท้องถิ่นในรูปเดียวกัน ไม่งั้นที่ UTC+7 ช่วงเช้า
+/// `day(today())` จะได้วันก่อนหน้า
+fn today_at(
+    now: jiff::Timestamp,
+    tz: &jiff::tz::TimeZone,
+) -> Result<jiff::Timestamp, FormulaError> {
+    now.to_zoned_datetime(tz.clone())
+        .date()
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .map(|z| z.timestamp())
+        .map_err(|e| error(ErrorKind::FunctionError, e.to_string()))
+}
+
 /// ลงทะเบียน `today`, `duration`, `list`, `number`, `hasTag`, `hasLink`, `inFolder` เข้า registry ให้ expression ของ Bases เรียกได้
 /// (ใช้ภายใน crate ผ่าน [`crate::expr::registry`] เท่านั้น จึงไม่ใช่ API สาธารณะ)
 ///
@@ -95,10 +111,7 @@ pub(crate) fn register(registry: &mut FunctionRegistry) {
         name: "today".to_string(),
         arity: 0,
         call: |_, _| {
-            let start = jiff::ZonedDateTime::now()
-                .start_of_day()
-                .map_err(|e| error(ErrorKind::FunctionError, e.to_string()))?;
-            Ok(Value::DateTime(start.timestamp()))
+            today_at(jiff::Timestamp::now(), &jiff::tz::TimeZone::system()).map(Value::DateTime)
         },
     });
     registry.register(BuiltinFunction {
@@ -282,6 +295,36 @@ mod tests {
         let got = eval("today()");
         let after = start_of_today();
         assert!(got == Ok(before) || got == Ok(after));
+    }
+
+    #[test]
+    fn today_uses_the_local_calendar_date_for_date_fields() {
+        // UTC+7: 2026-12-25 17:00Z คือเช้าวันที่ 26 ท้องถิ่น และ 2026-12-31 18:00Z คือ 1 ม.ค. 2027
+        let bangkok = jiff::tz::offset(7).to_time_zone();
+        let field = |instant: &str, name: &str| {
+            let now: jiff::Timestamp = instant.parse().unwrap();
+            let today = super::today_at(now, &bangkok).unwrap();
+            let mut registry = FunctionRegistry::new();
+            bl1z::builtins::register_all(&mut registry);
+            let ctx = Context::new();
+            let ast = parse(&tokenize(&format!("{name}(date)")).unwrap()).unwrap();
+            let mut ctx = ctx;
+            ctx.set("date", Value::DateTime(today));
+            evaluate(&ast, &ctx, &registry)
+        };
+        assert_eq!(
+            field("2026-12-25T17:00:00Z", "day"),
+            Ok(Value::Number(26.0))
+        );
+        assert_eq!(field("2026-12-31T18:00:00Z", "day"), Ok(Value::Number(1.0)));
+        assert_eq!(
+            field("2026-12-31T18:00:00Z", "month"),
+            Ok(Value::Number(1.0))
+        );
+        assert_eq!(
+            field("2026-12-31T18:00:00Z", "year"),
+            Ok(Value::Number(2027.0))
+        );
     }
 
     #[test]
