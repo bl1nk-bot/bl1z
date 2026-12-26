@@ -1,0 +1,20 @@
+crates/doc/src/converter.rs
+  h_a25ade2a4fe7aa 55-57
+crates/doc/src/converter/export.rs
+  h_a25ade2a4fe7aa 1-215
+crates/doc/src/converter/pdf.rs
+  h_a25ade2a4fe7aa 5,91,93-104
+crates/doc/tests/export.rs
+  h_a25ade2a4fe7aa 1-23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "24b75b550c657f9d272738e8ff325dfeab259af4",
+  "prompts": {},
+  "humans": {
+    "h_a25ade2a4fe7aa": {
+      "author": "bl1nk-team <billlzzz18@gmail.com>"
+    }
+  }
+}
