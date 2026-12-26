@@ -2,7 +2,8 @@
 //!
 //! inbound เท่านั้น — ไม่มี writer (PDF ไม่ใช่รูปแบบที่ vault เขียนกลับ)
 
-use crate::converter::{ConverterError, FromPlatform};
+use crate::converter::notion_markdown::NotionMarkdownConverter;
+use crate::converter::{ConverterError, FromPlatform, ToPlatform};
 use crate::ir::{DocumentMetadata, Platform, UniversalBlock, UniversalDocument, inline::text};
 
 /// PDF Document Adapter
@@ -71,6 +72,14 @@ impl PdfAdapter {
             blocks,
             styles: crate::ir::StyleSheet::default(),
         })
+    }
+}
+
+impl PdfAdapter {
+    /// แปลง PDF เป็น markdown ผ่าน IR — ใช้เมื่อ import จาก PDF
+    pub fn to_markdown(bytes: &[u8]) -> Result<String, ConverterError> {
+        let document = Self::read_bytes(bytes)?;
+        NotionMarkdownConverter::from_universal(&document)
     }
 }
 

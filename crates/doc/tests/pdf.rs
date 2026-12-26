@@ -26,3 +26,14 @@ fn pdf_headings_and_paragraph_become_ir() {
 fn pdf_rejects_non_pdf_bytes() {
     assert!(PdfAdapter::read_bytes(b"this is not a pdf").is_err());
 }
+
+#[test]
+fn pdf_to_markdown_keeps_text() {
+    let markdown =
+        PdfAdapter::to_markdown(include_bytes!("fixtures/sample.pdf")).expect("to markdown");
+    assert!(markdown.contains("H1"), "missing heading text: {markdown}");
+    assert!(
+        markdown.contains("Body text"),
+        "missing paragraph: {markdown}"
+    );
+}
