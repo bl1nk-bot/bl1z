@@ -1,41 +1,53 @@
-## Summary
-<!-- อธิบายว่า PR นี้เปลี่ยนอะไร และแก้ปัญหาอะไร -->
+# 🔀 PR — <สั้น ๆ ว่าเปลี่ยนอะไร>
 
-## Scope
-### Changed
-<!-- ไฟล์ โมดูล หรือ behavior สำคัญที่เปลี่ยน -->
+> กติกา: **1 PR = 1 เรื่อง** · ถ้าแก้หลายเรื่อง ให้แยก PR (review เร็วขึ้น และ CI ถูกลง)
 
-### Not changed
-<!-- สิ่งที่ตั้งใจไม่เปลี่ยน เพื่อช่วย reviewer ตรวจ scope -->
+## 🎯 ทำอะไร / ทำไม
+<!-- ปัญหาคืออะไร คนที่ไม่เคยเห็นบริบทควรเข้าใจได้ใน 3 บรรทัด -->
 
-## Contract and behavior
-<!-- public behavior, compatibility, error handling หรือ migration ที่เปลี่ยน -->
+## 🧩 ประเภทการเปลี่ยน
+- [ ] `feat` ฟีเจอร์ใหม่
+- [ ] `fix` แก้บั๊ก
+- [ ] `refactor` โครงสร้าง (พฤติกรรมเดิม)
+- [ ] `perf` ความเร็ว/หน่วยความจำ
+- [ ] `docs` เอกสารอย่างเดียว
+- [ ] `ci`/`chore` pipeline, dependency, เครื่องมือ
+- [ ] `test` เทสต์เท่านั้น
 
-## Validation evidence
-<!-- ใส่คำสั่งที่รันจริงและผลลัพธ์สำคัญ ไม่ใช่เพียงคำว่า “ผ่าน” -->
-- Command:
-  ```text
-  # เช่น cargo test -p mylist-core --test document_store_contract
-  ```
-- Result:
-  ```text
-  # เช่น 46 passed; 0 failed
-  ```
+## 📦 ขอบเขต
+**เปลี่ยน:**
+<!-- ไฟล์/โมดูล/behavior สำคัญ -->
 
-## Risk and rollback
-- Risk:
-- Rollback or recovery plan:
+**ตั้งใจไม่เปลี่ยน:**
+<!-- ช่วย reviewer เห็นว่าไม่ได้ลาม -->
 
-## Reviewer focus
-<!-- จุดที่ต้องการให้ reviewer ตรวจเป็นพิเศษ หรือเขียนว่าไม่มี -->
+## ✅ หลักฐานว่าใช้ได้ (คำสั่งจริง + ผลจริง)
+```bash
+./scripts/verify.sh --no-render
+python3 tools/check_pinning.py
+```
+```text
+# ผล: เช่น 345 passed / pinning ok
+```
 
-## Checklist
-- [ ] PR นี้มี scope เดียวและไม่มีการเปลี่ยนแปลงที่ไม่เกี่ยวข้อง
-- [ ] เพิ่มหรือปรับ regression test สำหรับ behavior ที่เปลี่ยนแล้ว
-- [ ] รัน formatter, linter และ test ที่เกี่ยวข้องแล้ว
-- [ ] อัปเดตเอกสารหรือ schema เมื่อ contract เปลี่ยน
-- [ ] ตรวจ diff และไม่มี secret หรือ generated artifact ที่ไม่ตั้งใจ
-- [ ] เชื่อมโยง Issue/เอกสารที่เกี่ยวข้อง หรืออธิบายเหตุผลที่ไม่มี
+**หลักฐานหน้าจอ (ถ้าแตะ UI):**
+<!-- ลากภาพมาวาง หรือใช้ tools/demo/shots.sh -->
 
-## Related
-<!-- Issue, PR, design note หรือ checkpoint ที่เกี่ยวข้อง -->
+## ⚠️ ความเสี่ยง / วิธีถอย
+- ความเสี่ยง:
+- ถอยกลับยังไง (revert commit / ปิด flag / คืนค่า config):
+
+## 👀 อยากให้ reviewer ดูก่อน
+<!-- จุดที่กังวล หรือเขียนว่า "ไม่มี" -->
+
+## 🚦 Checklist
+- [ ] scope เดียว ไม่มีของแปลกปลอมใน diff (ไม่มี secret / generated artifact)
+- [ ] มีเทสต์ครอบ behavior ที่เปลี่ยน (หรืออธิบายว่าทำไมไม่มี)
+- [ ] `./scripts/verify.sh --no-render` ผ่านในเครื่อง — CI เป็นด่านสุดท้าย ไม่ใช่ที่หาบั๊ก
+- [ ] `python3 tools/check_pinning.py` ผ่าน (ถ้าแตะ actions/docker/toolchain/gpui)
+- [ ] ถ้าเพิ่ม dependency: อยู่ใน `Cargo.toml` ที่ถูกต้อง และ `Cargo.lock` อัปเดต
+- [ ] ถ้าแตะ CI: งานไม่ซ้ำกับเจ้าอื่น (ดูตารางเจ้าภาพใน `docs/CI.md`)
+- [ ] เอกสาร/schema อัปเดตเมื่อ contract เปลี่ยน
+
+## 🔗 ที่เกี่ยวข้อง
+<!-- Closes #123 / issue / design note / checkpoint -->

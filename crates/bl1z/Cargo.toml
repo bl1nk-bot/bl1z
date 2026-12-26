@@ -10,7 +10,6 @@ keywords = ["formula", "expression", "evaluation", "parser", "calculator"]
 categories = ["parsing", "mathematics", "data-structures"]
 repository = "https://github.com/bl1nk-bot/bl1z"
 documentation = "https://docs.rs/bl1z"
-readme = "README.md"
 exclude = [
     ".github/",
     "docs/",

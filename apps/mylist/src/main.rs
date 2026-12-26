@@ -13,17 +13,25 @@ mod autocomplete;
 #[cfg(feature = "desktop")]
 mod editor;
 #[cfg(feature = "desktop")]
+mod fonts;
+#[cfg(feature = "desktop")]
 mod icons;
 #[cfg(feature = "desktop")]
 mod keymap;
+#[cfg(feature = "desktop")]
+mod metrics;
+#[cfg(feature = "desktop")]
+mod palette;
+#[cfg(feature = "desktop")]
+mod preview;
 #[cfg(feature = "desktop")]
 mod settings;
 #[cfg(feature = "desktop")]
 mod table;
 #[cfg(feature = "desktop")]
-mod theme;
-#[cfg(feature = "desktop")]
 mod themes;
+#[cfg(feature = "desktop")]
+mod views;
 
 #[cfg(not(feature = "desktop"))]
 fn main() {
@@ -47,7 +55,14 @@ mod gui {
     use gpui::{px, size, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions};
 
     pub fn run() {
-        let settings = crate::settings::Settings::load();
+        let settings = match crate::settings::Settings::load() {
+            Ok(settings) => settings,
+            Err(error) => {
+                // ไฟล์ตั้งค่าเสีย = หยุดพร้อมบอก path/บรรทัด ไม่ใช่รันด้วยค่าดีฟอลต์เงียบ ๆ
+                mylist_core::log::write(&error.to_string());
+                std::process::exit(1);
+            }
+        };
         let locale = settings.locale.clone();
 
         gpui_platform::application()
@@ -55,6 +70,8 @@ mod gui {
             .run(move |cx| {
                 // ธีมทั้งหมดมาจาก JSON ตาม settings.theme; ภาษาตาม settings.locale
                 gpui::component::init(cx);
+                // ฟอนต์: ฝังมากับไบนารีและลงทะเบียนตรงนี้ — ไม่พึ่ง fontconfig ของเครื่อง
+                crate::fonts::install(cx, &settings);
                 crate::themes::init(cx, &settings);
                 crate::keymap::bind(cx, &settings);
 
@@ -80,7 +97,7 @@ mod gui {
                 });
                 cx.spawn(async move |cx| {
                     if let Err(err) = opening.await {
-                        eprintln!("เปิดหน้าต่างหลักไม่ได้: {err:#}");
+                        mylist_core::log::write(&format!("เปิดหน้าต่างหลักไม่ได้: {err:#}"));
                         cx.update(|cx| cx.quit());
                     }
                 })
