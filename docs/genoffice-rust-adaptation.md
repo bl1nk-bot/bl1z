@@ -35,3 +35,22 @@
 ## not done / phased
 real .docx/.xlsx/.pptx editing, PDF in-place edit (PDFium), tracked changes,
 AI panel, file search index, CLI/MCP — each needs its own engine and review.
+
+## full-page notes (read after truncation)
+- Markdown: Tiptap block editor, plain .md round-trip, [[wiki links]], backlinks,
+  graph view, Markdown→Word export.
+- Search: on-device SQLite FTS over names/folders/text (CJK), optional Jev
+  reranking (top 20, local order on failure); Ask AI over starred files with
+  citations; agent can call the CLI to build files.
+- CLI/MCP: one command surface (`info`, `convert`, `create`, `docs read/apply`,
+  `docs compare`, `render`, `open`), `--json`, atomic ops, 29 MCP tools + op
+  resources; agent skill installed per editor.
+- Also: legacy .doc/.xls/.ppt → OOXML copies, whiteboard (vsdx/Mermaid/draw.io/
+  Excalidraw import, export PNG/SVG/PDF/VSdx), ODF import-as-OOXML.
+- AI: provider abstraction + skills (SKILL.md), edits as snapshots/tracked changes.
+
+## implication for us
+- CLI/MCP over the same core is the highest-leverage piece: `crates/cli` + MCP
+  wrapping `crates/doc`/`app-core` before building more UI.
+- Markdown editor features (links/backlinks/graph) belong in the markdown view,
+  not the core IR.
