@@ -15,6 +15,8 @@ mod editor;
 #[cfg(feature = "desktop")]
 mod fonts;
 #[cfg(feature = "desktop")]
+mod formula_editor;
+#[cfg(feature = "desktop")]
 mod icons;
 #[cfg(feature = "desktop")]
 mod keymap;

@@ -65,7 +65,17 @@ notice:
 mode:
   edit: Edit
   preview: Preview
+formula:
+  name_missing: "Name the column first."
+  name_taken: "A formula with this name already exists."
+  name: "Display name"
+  expression: "Formula"
+  valid: "Valid formula"
+  save: "Save"
+  close: "Close"
+  save_failed: "Couldn't save the formula. See the log for details."
 table:
+  add_formula: "+ Formula"
   empty: No table yet. Set workspace.table to a .base, .csv or .tsv file.
   not_configured: Set workspace.root and workspace.table in settings to show a table.
   outside_root: workspace.table must be a path inside workspace.root.

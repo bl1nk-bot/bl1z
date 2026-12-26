@@ -7,7 +7,7 @@
 //! `TextView::markdown` ดิบ ๆ อีกแล้ว แต่ใช้ IR เพื่อให้คุม callout/ตาราง/task ได้
 
 use doc::converter::notion_markdown::NotionMarkdownConverter;
-use doc::ir::blocks::{TableRow, UniversalBlock};
+use doc::ir::blocks::UniversalBlock;
 use doc::ir::inline::{InlineElement, TextStyle};
 use doc::{FromPlatform, UniversalDocument};
 
@@ -213,22 +213,13 @@ fn push_blocks(blocks: &[UniversalBlock], depth: usize, out: &mut Vec<Line>) {
                 for (index, item) in items.iter().enumerate() {
                     let mut rows = Vec::new();
                     push_blocks(&item.content, depth + 1, &mut rows);
-                    let number = start + index as u32;
-                    match rows.into_iter().next() {
-                        Some(Line::Paragraph(spans)) | Some(Line::Quote(spans)) => {
-                            out.push(Line::Ordered {
-                                depth,
-                                number,
-                                spans,
-                            });
-                        }
-                        Some(other) => out.push(Line::Ordered {
-                            depth,
-                            number,
-                            spans: vec![Span::plain(other.text())],
-                        }),
-                        None => {}
-                    }
+                    let (spans, rest) = split_item(rows);
+                    out.push(Line::Ordered {
+                        depth,
+                        number: start + index as u32,
+                        spans,
+                    });
+                    out.extend(rest);
                 }
             }
             UniversalBlock::TaskList { items, .. } => {
@@ -248,7 +239,7 @@ fn push_blocks(blocks: &[UniversalBlock], depth: usize, out: &mut Vec<Line>) {
                 let (header_cells, body) = doc::ir::table::split_header(rows, header);
                 out.push(Line::Table {
                     header: cells(&header_cells),
-                    rows: body.iter().map(cells_of_row).collect(),
+                    rows: body.iter().map(|row| cells(&row.cells)).collect(),
                 })
             }
             UniversalBlock::Callout {
@@ -357,8 +348,6 @@ fn clean_wrapped(spans: Vec<Span>) -> Vec<Span> {
 /// converter เก็บ wikilink เป็นข้อความดิบ (เพื่อ round-trip เป๊ะ) และ parser อาจตัด
 /// ข้อความเป็นหลาย span ("[", "[โน้ต", "]]") จึงต้องสแกนข้าม span พร้อมคงสไตล์เดิมไว้
 fn split_wikilinks_all(spans: Vec<Span>) -> Vec<Span> {
-    // parser อาจตัด "[[..]]" เป็นหลาย span ("[", "[", "โน้ต", "]", "]")
-    // จึงต้องดูข้อความที่ต่อกันแล้ว ไม่ใช่ทีละ span
     if !spans
         .iter()
         .map(|span| span.text.as_str())
@@ -399,12 +388,19 @@ fn split_wikilinks_all(spans: Vec<Span>) -> Vec<Span> {
     let mut plain_start = 0usize;
     let mut i = 0usize;
     while i + 1 < chars.len() {
-        if chars[i] == '[' && chars[i + 1] == '[' {
+        // วงเล็บที่อยู่ใน inline code เป็นโค้ด ไม่ใช่ลิงก์
+        let in_code = |at: usize| spans[style_of[at]].code;
+        if chars[i] == '[' && chars[i + 1] == '[' && !in_code(i) && !in_code(i + 1) {
             if let Some(offset) = chars[i + 2..]
                 .windows(2)
                 .position(|pair| pair[0] == ']' && pair[1] == ']')
             {
                 let close = i + 2 + offset;
+                // `[[` ก่อนถึงตรงนี้เจอ `]]` ตัวเดียวกันหมด จึงกระโดดข้ามได้ ไม่ค้นซ้ำ
+                if in_code(close) || in_code(close + 1) {
+                    i = close;
+                    continue;
+                }
                 let inner: String = chars[i + 2..close].iter().collect();
                 let (target, label) = match inner.split_once('|') {
                     Some((target, label)) => (target.trim().to_owned(), label.trim().to_owned()),
@@ -479,10 +475,6 @@ fn cells(cells: &[doc::ir::table::TableCell]) -> Vec<String> {
         .iter()
         .map(|cell| join_spans(&spans(&cell.content)))
         .collect()
-}
-
-fn cells_of_row(row: &TableRow) -> Vec<String> {
-    cells(&row.cells)
 }
 
 fn media_url(source: &doc::ir::blocks::MediaSource) -> String {
@@ -723,6 +715,32 @@ mod tests {
             .join("|");
         assert!(text.contains("แม่"), "{text}");
         assert!(text.contains("ลูก"), "บล็อกย่อยของรายการต้องไม่หาย: {text}");
+    }
+
+    #[test]
+    fn nested_children_of_ordered_items_are_kept() {
+        let parsed = lines("1. แม่\n\t- ลูก\n").expect("parse");
+        let text: Vec<_> = parsed.iter().map(Line::text).collect();
+        assert_eq!(text, ["แม่", "ลูก"], "{parsed:?}");
+    }
+
+    #[test]
+    fn wikilink_inside_inline_code_stays_code() {
+        let parsed = lines("`[[x]]` และ [[y]]\n").expect("parse");
+        let Line::Paragraph(spans) = &parsed[0] else {
+            panic!("ต้องเป็นย่อหน้า: {parsed:?}");
+        };
+        assert!(
+            spans
+                .iter()
+                .any(|s| s.code && s.text == "[[x]]" && s.wiki_target.is_none()),
+            "{spans:?}"
+        );
+        let targets: Vec<_> = spans
+            .iter()
+            .filter_map(|s| s.wiki_target.as_deref())
+            .collect();
+        assert_eq!(targets, ["y"], "{spans:?}");
     }
 
     #[test]

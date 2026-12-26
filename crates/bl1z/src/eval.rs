@@ -75,22 +75,6 @@ fn check_deadline(span: Option<Span>) -> Result<(), FormulaError> {
     }
 }
 
-/// Evaluate with AST optimization (constant folding + simplification).
-///
-/// Parses the expression through the optimizer before evaluation.
-/// Prefer this over `evaluate` when the same formula is evaluated once
-/// or when compile-time folding can eliminate work.
-pub fn evaluate_optimized(
-    expr: &SpannedExpr,
-    ctx: &Context,
-    registry: &FunctionRegistry,
-) -> Result<Value, FormulaError> {
-    let config = EngineConfig::default();
-    let optimized = crate::optimizer::optimize(expr.clone());
-    let mut ctx_clone = ctx.clone();
-    evaluate_impl(&optimized, &mut ctx_clone, registry, 0, &config)
-}
-
 /// ประเมินผล SpannedExpr กับ mutable context (สำหรับ UDF registration)
 pub fn evaluate_mut(
     expr: &SpannedExpr,
@@ -138,6 +122,14 @@ fn evaluate_impl(
                         ErrorKind::PropertyNotFound,
                         "E307",
                         &format!("ไม่พบ property '{}'", property),
+                        Some(span),
+                    )
+                }),
+                Value::DateTime(timestamp) => date_part(timestamp, property).ok_or_else(|| {
+                    FormulaError::new(
+                        ErrorKind::PropertyNotFound,
+                        "E307",
+                        &format!("วันที่ไม่มี property '{}'", property),
                         Some(span),
                     )
                 }),
@@ -298,31 +290,29 @@ fn evaluate_impl(
         Expr::FunctionCall { name, args } => {
             // Special handling for short-circuiting 'if' function (Phase 10 / recursion support)
             if name == "if" {
-                if args.len() != 3 {
+                // ไม่ใส่ค่ากรณีเท็จ = null (แบบ Obsidian)
+                if !(2..=3).contains(&args.len()) {
                     return Err(FormulaError::new(
                         ErrorKind::FunctionError,
                         "E503",
-                        &format!("ฟังก์ชัน '{}' ต้องการ 3 อาร์กิวเมนต์ แต่ได้ {}", name, args.len()),
+                        &format!(
+                            "ฟังก์ชัน '{}' ต้องการ 2 หรือ 3 อาร์กิวเมนต์ แต่ได้ {}",
+                            name,
+                            args.len()
+                        ),
                         Some(span),
                     ));
                 }
                 let cond = evaluate_impl(&args[0], ctx, registry, depth + 1, config)?;
-                match cond {
-                    Value::Bool(true) => {
-                        return evaluate_impl(&args[1], ctx, registry, depth + 1, config);
-                    }
-                    Value::Bool(false) => {
-                        return evaluate_impl(&args[2], ctx, registry, depth + 1, config);
-                    }
-                    _ => {
-                        return Err(FormulaError::new(
-                            ErrorKind::FunctionError,
-                            "E501",
-                            "if เงื่อนไขต้องเป็น boolean",
-                            Some(span),
-                        ));
-                    }
-                }
+                let branch = if crate::builtins::higher_order::is_truthy(&cond) {
+                    1
+                } else {
+                    2
+                };
+                return match args.get(branch) {
+                    Some(arg) => evaluate_impl(arg, ctx, registry, depth + 1, config),
+                    None => Ok(Value::Null),
+                };
             }
 
             // Phase 10: Check user-defined functions first
@@ -618,4 +608,20 @@ fn logic_or(l: Value, r: Value, span: Span) -> Result<Value, FormulaError> {
             Some(span),
         ))
     }
+}
+
+/// ส่วนของวันที่ตาม UTC (เขียนแบบ Obsidian: `date(x).month`)
+fn date_part(timestamp: jiff::Timestamp, name: &str) -> Option<Value> {
+    let at = timestamp.to_zoned_datetime(jiff::tz::TimeZone::UTC);
+    let number = match name {
+        "year" => f64::from(at.year()),
+        "month" => f64::from(at.month()),
+        "day" => f64::from(at.day()),
+        "hour" => f64::from(at.hour()),
+        "minute" => f64::from(at.minute()),
+        "second" => f64::from(at.second()),
+        "millisecond" => f64::from(at.millisecond()),
+        _ => return None,
+    };
+    Some(Value::Number(number))
 }

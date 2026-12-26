@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- mylist: add and edit formula columns of a `.base` table from the app; Obsidian-style `date(x).month`, `.toString()` and truthy `if()`.
+
+### Removed
+- **Breaking**: removed the unused public `bl1z::optimizer` module and `evaluate_optimized()` (also from `base_rs::formula`).
+
 ## [0.3.0] - 2026-12-20
 
 ### Changed
