@@ -21,3 +21,14 @@ fn markdown_to_pdf_contains_text() {
 fn markdown_to_pdf_rejects_empty() {
     assert!(markdown_to_pdf("   \n").is_err());
 }
+
+#[test]
+fn pdf_markdown_pdf_roundtrip_keeps_text() {
+    let markdown = doc::converter::PdfAdapter::to_markdown(include_bytes!("fixtures/sample.pdf"))
+        .expect("pdf -> md");
+    let bytes = markdown_to_pdf(&markdown).expect("md -> pdf");
+    let doc = lopdf::Document::load_mem(&bytes).expect("load roundtrip pdf");
+    let text = doc.extract_text(&[1]).expect("extract roundtrip");
+    assert!(text.contains("H1"), "missing H1 after roundtrip: {text}");
+    assert!(text.contains("Body text"), "missing body after roundtrip: {text}");
+}
