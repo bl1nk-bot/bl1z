@@ -10,7 +10,7 @@ crate นี้มีไว้ทำสิ่งเดียว: **markdown ข�
 | มี | ไม่มี (ตัดออกแล้ว) |
 |---|---|
 | `ir` — Universal Document IR (blocks/inline/table/style/metadata/frontmatter) | DOCX (docx-rs pin `zip` 8.6.0 ที่มีช่องโหว่ critical — คืนเมื่ออัปเป็น zip 9) |
-| `converter::notion_markdown` — NFM/GFM-ish ⇄ IR | PDF / importer (รออนุมัติเจ้าของ — งาน inbound import) |
+| `converter::pdf` (feature `pdf`) — PDF → IR inbound | PDF inbound เท่านั้น (ไม่มี writer); DOCX ยังถูกตัดเพราะ docx-rs pin zip 8.6.0 ที่มีช่องโหว่ |
 | traits `FromPlatform`/`ToPlatform` + `ConverterError` | `ConverterRegistry` / `Reader`/`Writer` (ไม่มีผู้เรียก — ตัดออก) |
 | `DocumentMetadata::raw_frontmatter` — เก็บบล็อก YAML ดิบ | Obsidian Base, Lark Sheet, GitHub adapter, FilterPipeline (ThaiSanitization) |
 

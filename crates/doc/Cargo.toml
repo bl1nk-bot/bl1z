@@ -13,9 +13,11 @@ thiserror = "2"
 # GHSA-qj9v-x93c-xqv3, GHSA-hjqx-j4rw-g7xv, GHSA-9hj8-73fh-9963) และตัวแก้อยู่ที่ zip 9
 # → ตัด feature docx ออกก่อน คืนเมื่อ docx-rs อัปเป็น zip 9 (ดู #110 importer)
 # docx-rs = { version = "0.4", optional = true }
+lopdf = { version = "0.45", optional = true }
 
 [features]
 default = []
+pdf = ["dep:lopdf"]
 
 [lib]
 name = "doc"
