@@ -540,7 +540,7 @@ fn styled(text: &str, style: Option<&TextStyle>) -> Span {
 
 #[cfg(test)]
 mod tests {
-    use super::{lines, Line, MediaKind};
+    use super::{Line, MediaKind, lines};
 
     fn text_of(line: &Line) -> String {
         line.text()
@@ -755,4 +755,13 @@ mod tests {
         assert_eq!(spans[0].text, "โน้ตอื่น");
         assert_eq!(spans[0].wiki_target.as_deref(), Some("โน้ตอื่น"));
     }
+}
+
+/// แปลง PDF (bytes) เป็นบรรทัดสำหรับวาด — ใช้ PDF adapter ใน crate `doc`
+///
+/// สำคัญ: preview ต้องไม่ panic ต่อไฟล์ผิดรูปแบบ — คืน error ที่ผู้ใช้เห็นได้
+pub fn preview_pdf(bytes: &[u8]) -> Result<Vec<Line>, String> {
+    let document =
+        doc::converter::PdfAdapter::read_bytes(bytes).map_err(|error| error.to_string())?;
+    Ok(from_document(&document))
 }
