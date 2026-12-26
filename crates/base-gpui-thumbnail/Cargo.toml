@@ -3,7 +3,6 @@ name = "base-gpui-thumbnail"
 version = "0.1.0"
 edition = "2021"
 description = "Resolve Obsidian Base views and render deterministic GPUI thumbnails"
-readme = "README.md"
 
 [features]
 default = []

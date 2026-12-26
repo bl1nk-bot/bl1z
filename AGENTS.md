@@ -5,8 +5,9 @@
 
 ## ภาษา
 
-- คอมเมนต์ในโค้ด: **ภาษาไทย กระชับ** — ไม่ต้องมี `# Arguments` / `# Returns` / `# Examples` หรือ doctest รัว ๆ ในคอมเมนต์ที่ไม่ใช่ public API; public API (`pub`) ต้องมีตาม REVIEW.md และ STYLE.md
+- คอมเมนต์ในโค้ด: **ภาษาไทย กระชับ** — ไม่ต้องมี `# Arguments` / `# Returns` / `# Examples` หรือ doctest รัว ๆ ในคอมเมนต์ที่ไม่ใช่ public API; public API (`pub`) ต้องมี doc comment ที่มี `# Arguments`, `# Returns`, `# Examples` (doctest ต้องผ่าน)
 - เอกสารใน `docs/`: ภาษาไทย
+- **CHANGELOG ห้ามลบ** (ทุกภาษา) เพราะเป็นประวัติ — ตัดสินโดยเจ้าของ
 - ข้อความ UI ของแอป: อังกฤษก่อน แล้วค่อย i18n เป็นไทย
 
 ## สถาปัตยกรรม
