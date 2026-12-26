@@ -1,0 +1,36 @@
+AGENTS.md
+  h_a25ade2a4fe7aa 1,3,7,13,25,34,42,45
+Cargo.lock
+  h_a25ade2a4fe7aa 271-285,975-984,1730,1775-1783,2412,4445-4473,7175-7185,7438,7835-7843,8301-8306
+crates/doc/Cargo.toml
+  h_a25ade2a4fe7aa 16,20
+crates/doc/SUPPORTED.md
+  h_a25ade2a4fe7aa 13
+crates/doc/src/converter.rs
+  h_a25ade2a4fe7aa 49-54
+crates/doc/src/converter/pdf.rs
+  h_a25ade2a4fe7aa 1-75
+crates/doc/src/lib.rs
+  h_a25ade2a4fe7aa 5-6
+crates/doc/tests/fixtures/sample.pdf
+  h_a25ade2a4fe7aa 1-35
+crates/doc/tests/pdf.rs
+  h_a25ade2a4fe7aa 1-23
+crates/mylist-core/Cargo.toml
+  h_a25ade2a4fe7aa 14
+crates/mylist-core/src/preview.rs
+  h_a25ade2a4fe7aa 759-767
+crates/mylist-core/tests/pdf_preview.rs
+  h_a25ade2a4fe7aa 1-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bcd02c54edef24f17fcc5ca860796a0ef43d6680",
+  "prompts": {},
+  "humans": {
+    "h_a25ade2a4fe7aa": {
+      "author": "bl1nk-team <billlzzz18@gmail.com>"
+    }
+  }
+}
