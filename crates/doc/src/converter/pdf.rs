@@ -15,13 +15,15 @@ impl PdfAdapter {
     /// heuristic: ข้อความที่ขึ้นต้นด้วย `#` 1-6 ตัวถือเป็น heading ตามระดับ
     /// (PDF ไม่มี semantic heading — heuristic นี้อ่อนและต้องรู้ว่าเป็น heuristic)
     pub fn read_bytes(bytes: &[u8]) -> Result<UniversalDocument, ConverterError> {
-        let pdf_doc = lopdf::Document::load_mem(bytes)
-            .map_err(|error| ConverterError::InvalidData(format!("Failed to parse PDF: {error}")))?;
+        let pdf_doc = lopdf::Document::load_mem(bytes).map_err(|error| {
+            ConverterError::InvalidData(format!("Failed to parse PDF: {error}"))
+        })?;
 
         let pages = pdf_doc.get_pages();
         let page_count = pages.len();
         let mut blocks: Vec<UniversalBlock> = Vec::new();
 
+        // page ที่ extract ข้อความไม่ได้ (ไฟล์เสีย/encrypted) ข้ามไป — ไม่ทำให้ทั้งเอกสาร fail
         for (page_num, _) in pages {
             let Ok(page_text) = pdf_doc.extract_text(&[page_num]) else {
                 continue;

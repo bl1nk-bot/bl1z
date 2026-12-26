@@ -21,3 +21,8 @@ fn pdf_headings_and_paragraph_become_ir() {
     assert_eq!(document.blocks.len(), 4, "3 heading + 1 paragraph");
     assert!(document.metadata.title.is_some());
 }
+
+#[test]
+fn pdf_rejects_non_pdf_bytes() {
+    assert!(PdfAdapter::read_bytes(b"this is not a pdf").is_err());
+}
