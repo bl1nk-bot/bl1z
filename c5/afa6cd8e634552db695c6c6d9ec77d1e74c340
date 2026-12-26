@@ -1,0 +1,20 @@
+Cargo.lock
+  h_a25ade2a4fe7aa 1731,3988-4006,5555-5573
+crates/doc/Cargo.toml
+  h_a25ade2a4fe7aa 17,21-22
+crates/doc/src/converter/pdf.rs
+  h_a25ade2a4fe7aa 59-71,73
+crates/doc/tests/pdf.rs
+  h_a25ade2a4fe7aa 40-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c5afa6cd8e634552db695c6c6d9ec77d1e74c340",
+  "prompts": {},
+  "humans": {
+    "h_a25ade2a4fe7aa": {
+      "author": "bl1nk-team <billlzzz18@gmail.com>"
+    }
+  }
+}
