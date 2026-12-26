@@ -1,0 +1,18 @@
+crates/doc/README.md
+  h_a25ade2a4fe7aa 39,43-47,51
+crates/doc/SUPPORTED.md
+  h_a25ade2a4fe7aa 14
+crates/doc/src/lib.rs
+  h_a25ade2a4fe7aa 6-7,14-15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "303caf7202c22d01088d078db5366cefc8bcd485",
+  "prompts": {},
+  "humans": {
+    "h_a25ade2a4fe7aa": {
+      "author": "bl1nk-team <billlzzz18@gmail.com>"
+    }
+  }
+}
