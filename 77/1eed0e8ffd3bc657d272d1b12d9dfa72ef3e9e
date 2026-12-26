@@ -1,0 +1,14 @@
+crates/doc/tests/export.rs
+  h_a25ade2a4fe7aa 33-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "771eed0e8ffd3bc657d272d1b12d9dfa72ef3e9e",
+  "prompts": {},
+  "humans": {
+    "h_a25ade2a4fe7aa": {
+      "author": "bl1nk-team <billlzzz18@gmail.com>"
+    }
+  }
+}
