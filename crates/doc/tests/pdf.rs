@@ -37,3 +37,13 @@ fn pdf_to_markdown_keeps_text() {
         "missing paragraph: {markdown}"
     );
 }
+
+#[test]
+fn pdf_scanned_returns_ocr_hint() {
+    let err = PdfAdapter::read_bytes(include_bytes!("fixtures/scanned.pdf"))
+        .expect_err("scanned PDF should fail");
+    assert!(
+        err.to_string().contains("สแกน/ภาพ-only"),
+        "expected scanned classification, got: {err}"
+    );
+}

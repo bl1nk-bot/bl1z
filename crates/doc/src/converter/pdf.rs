@@ -56,8 +56,21 @@ impl PdfAdapter {
         }
 
         if blocks.is_empty() {
+            // ใช้ pdf-inspector แยกว่าเป็นไฟล์สแกน/ภาพ-only หรือไฟล์เสีย เพื่อให้ข้อผิดพลาดชัด
+            let hint = match pdf_inspector::classify_pdf_mem(bytes) {
+                Ok(info)
+                    if matches!(
+                        info.pdf_type,
+                        pdf_inspector::PdfType::Scanned | pdf_inspector::PdfType::ImageBased
+                    ) =>
+                {
+                    "ไฟล์สแกน/ภาพ-only — ต้อง OCR ก่อน (ตัวนี้อ่านข้อความไม่ได้)"
+                }
+                Ok(_) => "ไม่พบข้อความที่อ่านได้",
+                Err(_) => "ไฟล์ไม่ถูกต้องหรือเสีย",
+            };
             return Err(ConverterError::InvalidData(format!(
-                "No text extracted from PDF ({page_count} pages) — อาจเป็นไฟล์เสียหรือสแกน (ต้อง OCR)"
+                "No text extracted from PDF ({page_count} pages) — {hint}"
             )));
         }
 
