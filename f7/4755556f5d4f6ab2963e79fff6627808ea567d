@@ -1,0 +1,20 @@
+crates/doc/src/converter/pdf.rs
+  h_a25ade2a4fe7aa 18-20,26
+crates/doc/tests/pdf.rs
+  h_a25ade2a4fe7aa 24-28
+crates/mylist-core/src/preview.rs
+  h_a25ade2a4fe7aa 543,764-765
+crates/mylist-core/tests/pdf_preview.rs
+  h_a25ade2a4fe7aa 11-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f74755556f5d4f6ab2963e79fff6627808ea567d",
+  "prompts": {},
+  "humans": {
+    "h_a25ade2a4fe7aa": {
+      "author": "bl1nk-team <billlzzz18@gmail.com>"
+    }
+  }
+}
