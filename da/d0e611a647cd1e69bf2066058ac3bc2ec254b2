@@ -1,0 +1,22 @@
+.gitignore
+  h_a25ade2a4fe7aa 67-70
+AGENTS.md
+  h_a25ade2a4fe7aa 8,10
+apps/mylist/src/editor.rs
+  h_a25ade2a4fe7aa 703,985,2249,2417,2426-2428
+apps/mylist/src/palette.rs
+  h_a25ade2a4fe7aa 45-102,127-135,142-179
+apps/mylist/src/themes/adapter.rs
+  h_a25ade2a4fe7aa 144,149,153,155,159,161
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dad0e611a647cd1e69bf2066058ac3bc2ec254b2",
+  "prompts": {},
+  "humans": {
+    "h_a25ade2a4fe7aa": {
+      "author": "bl1nk-team <billlzzz18@gmail.com>"
+    }
+  }
+}
