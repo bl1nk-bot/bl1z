@@ -35,3 +35,14 @@ fn pdf_markdown_pdf_roundtrip_keeps_text() {
         "missing body after roundtrip: {text}"
     );
 }
+
+#[test]
+fn markdown_to_pdf_wraps_long_word() {
+    let word = "w".repeat(200);
+    let markdown = format!("T\n\n{word}\n");
+    let bytes = markdown_to_pdf(&markdown).expect("pdf");
+    let doc = lopdf::Document::load_mem(&bytes).expect("load");
+    let text = doc.extract_text(&[1]).expect("extract");
+    assert!(text.contains(&word[..25]), "missing word start");
+    assert!(text.contains(&word[190..]), "missing word end");
+}

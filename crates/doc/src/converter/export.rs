@@ -36,6 +36,17 @@ fn wrap(text: &str, max_chars: usize) -> Vec<String> {
     let mut lines = Vec::new();
     let mut current = String::new();
     for word in text.split_whitespace() {
+        if word.chars().count() > max_chars {
+            if !current.is_empty() {
+                lines.push(std::mem::take(&mut current));
+            }
+            let chars: Vec<char> = word.chars().collect();
+            for chunk in chars.chunks(max_chars) {
+                lines.push(chunk.iter().collect());
+            }
+            current.clear();
+            continue;
+        }
         if current.is_empty() {
             current = word.to_string();
         } else if current.chars().count() + 1 + word.chars().count() <= max_chars {
