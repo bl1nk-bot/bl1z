@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **breaking:** `bl1z plugins` moved to the `bl1z-plugins` binary (crate `plugin`); `bl1z eval` no longer loads installed plugins, pass them with `-p`.
+
 ## [0.3.0] - 2026-12-20
 
 ### Changed

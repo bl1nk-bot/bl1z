@@ -183,7 +183,7 @@ fn render_svg(text: &[u8], box_width: u32, box_height: u32) -> Result<RgbaImage,
 
 #[cfg(test)]
 mod tests {
-    use super::{decode_in_slot, DecodeSlots};
+    use super::{DecodeSlots, decode_in_slot};
     use base_view::asset::Preview;
     use image::RgbaImage;
     use std::sync::atomic::{AtomicUsize, Ordering};

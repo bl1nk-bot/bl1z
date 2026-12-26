@@ -88,7 +88,7 @@ docker/run.sh cargo test -p mylist-core
 | GitHub | release crate | เมื่อ version เปลี่ยน | ~10–20 |
 | GitHub | Linux image | ต่อ tag | ~0–40 |
 
-ตัวเลขนี้จะพังถ้า: เปิด workflow ที่ trigger หลาย event (`repo-assist.lock.yml`), เพิ่ม job ที่ build ทุก commit, หรือลบ `concurrency`
+ตัวเลขนี้จะพังถ้า: เปิด workflow ที่ trigger หลาย event, เพิ่ม job ที่ build ทุก commit, หรือลบ `concurrency`
 
 ## ของฟรีที่ยังไม่ได้ใช้ (เลือกได้ ไม่จำเป็น)
 

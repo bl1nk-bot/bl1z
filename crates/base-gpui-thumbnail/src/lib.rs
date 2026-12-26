@@ -5,7 +5,7 @@
 
 use base_view::dataset::DatasetError;
 use base_view::layout::{self, ViewKind};
-use base_view::{apply_limit, apply_sort, BaseFile, FilterError, Table, Vault, View};
+use base_view::{BaseFile, FilterError, Table, Vault, View, apply_limit, apply_sort};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -314,7 +314,7 @@ mod gpui_renderer;
 
 #[cfg(feature = "gpui-render")]
 pub use gpui_renderer::{
-    is_renderer_unavailable, painted_pixels, render_thumbnail, NO_ADAPTER, NO_RENDERER,
+    NO_ADAPTER, NO_RENDERER, is_renderer_unavailable, painted_pixels, render_thumbnail,
 };
 
 /// แบ่งเพดานแถวของภาพย่อให้คอลัมน์ kanban แบบวนทีละแถว (ทุกคอลัมน์ที่วาดได้อย่างน้อยหนึ่งแถว)
@@ -784,9 +784,11 @@ mod tests {
             Err(ThumbnailSizeError::OutOfRange { .. })
         ));
         assert!(ThumbnailSize::new(320, 0).validate().is_err());
-        assert!(ThumbnailSize::new(MAX_THUMBNAIL_SIDE + 1, 180)
-            .validate()
-            .is_err());
+        assert!(
+            ThumbnailSize::new(MAX_THUMBNAIL_SIDE + 1, 180)
+                .validate()
+                .is_err()
+        );
         assert!(ThumbnailSize::new(640, 360).validate().is_ok());
     }
 

@@ -10,7 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::table;
+mod table;
 use serde::{Deserialize, Serialize};
 
 use bl1z::error::{ErrorKind, FormulaError};
@@ -160,7 +160,7 @@ fn get<'a>(
         FormulaError::new(
             ErrorKind::PluginError,
             "E806",
-            &format!("ไม่มีปลั๊กอิน '{id}' — ดู `bl1z plugins list`"),
+            &format!("ไม่มีปลั๊กอิน '{id}' — ดู `bl1z-plugins list`"),
             None,
         )
     })
@@ -168,7 +168,7 @@ fn get<'a>(
 
 // ── subcommands ───────────────────────────────────────────────────────────
 
-/// Route `bl1z plugins <subcommand>` to the appropriate handler.
+/// Route `bl1z-plugins <subcommand>` to the appropriate handler.
 ///
 /// Subcommands: `install`, `list`, `uninstall`, `enable`, `disable`,
 /// `link`, `reload`, `debug`, `fmt`, `fix`. Returns cargo-style exit
@@ -195,7 +195,7 @@ pub fn run_plugins(args: &[String]) -> std::process::ExitCode {
         "fix" => sub_fmt(&args[1..], true),
         other => {
             eprintln!("error: unknown plugin command `{other}`");
-            if let Some(s) = crate::suggest(
+            if let Some(s) = suggest(
                 other,
                 &[
                     "install",
@@ -294,7 +294,7 @@ fn resolve_source(src: &str) -> Result<String, String> {
     }
     if Path::new(src).exists() {
         return Err(format!(
-            "`{src}` เป็นไฟล์ในเครื่อง — ใช้ `bl1z plugins link` แทน"
+            "`{src}` เป็นไฟล์ในเครื่อง — ใช้ `bl1z-plugins link` แทน"
         ));
     }
     let sub = if parts.len() > 2 {
@@ -437,7 +437,7 @@ fn sub_list(args: &[String]) -> std::process::ExitCode {
     };
     if state.is_empty() {
         println!(
-            "ยังไม่มีปลั๊กอิน — `bl1z plugins install <url|user/repo>` หรือ `bl1z plugins link <path>`"
+            "ยังไม่มีปลั๊กอิน — `bl1z-plugins install <url|user/repo>` หรือ `bl1z-plugins link <path>`"
         );
         return std::process::ExitCode::SUCCESS;
     }
@@ -804,10 +804,10 @@ fn report(e: &FormulaError) -> std::process::ExitCode {
 // ── help texts ────────────────────────────────────────────────────────────
 
 const PLUGINS_HELP: &str = "\
-Manage bl1z plugins
+Manage bl1z-plugins
 
 USAGE:
-    bl1z plugins <COMMAND>
+    bl1z-plugins <COMMAND>
 
 COMMANDS:
     install    Install a plugin from a URL or GitHub repo (user/repo)
@@ -832,23 +832,23 @@ const INSTALL_HELP: &str = "\
 Install a plugin from a URL or GitHub repo
 
 USAGE:
-    bl1z plugins install <SOURCE>
+    bl1z-plugins install <SOURCE>
 
 ARGS:
     <SOURCE>    URL ของ plugin.json, หรือ GitHub: user/repo[/subdir]
                 (subdir = โฟลเดอร์ปลั๊กอินใน repo ที่มี plugin.json)
 
 EXAMPLES:
-    bl1z plugins install https://example.com/plugin.json
-    bl1z plugins install github:bl1nk-bot/bl1z
-    bl1z plugins install bl1nk42/bl1z-plugins/math_extra
+    bl1z-plugins install https://example.com/plugin.json
+    bl1z-plugins install github:bl1nk-bot/bl1z
+    bl1z-plugins install bl1nk42/bl1z-plugins/math_extra
 ";
 
 const LIST_HELP: &str = "\
 List installed plugins
 
 USAGE:
-    bl1z plugins list [OPTIONS]
+    bl1z-plugins list [OPTIONS]
 
 OPTIONS:
     -h, --help       Print help
@@ -859,17 +859,17 @@ const UNINSTALL_HELP: &str = "\
 Remove an installed plugin
 
 USAGE:
-    bl1z plugins uninstall <ID>
+    bl1z-plugins uninstall <ID>
 
 ARGS:
-    <ID>    Plugin id (see `bl1z plugins list`)
+    <ID>    Plugin id (see `bl1z-plugins list`)
 ";
 
 const LINK_HELP: &str = "\
 Link a local plugin.json file or directory (no copy)
 
 USAGE:
-    bl1z plugins link <PATH>
+    bl1z-plugins link <PATH>
 
 ARGS:
     <PATH>    Path to plugin.json or a directory containing plugin.json
@@ -879,7 +879,7 @@ const RELOAD_HELP: &str = "\
 Re-scan the plugin store and validate all manifests
 
 USAGE:
-    bl1z plugins reload [OPTIONS]
+    bl1z-plugins reload [OPTIONS]
 
 OPTIONS:
     -h, --help    Print help
@@ -889,11 +889,41 @@ const DEBUG_HELP: &str = "\
 Show details of an installed plugin
 
 USAGE:
-    bl1z plugins debug <ID>
+    bl1z-plugins debug <ID>
 
 ARGS:
-    <ID>    Plugin id (see `bl1z plugins list`)
+    <ID>    Plugin id (see `bl1z-plugins list`)
 ";
+
+/// Levenshtein distance สำหรับ "did you mean?" (คัดลอกจาก bl1z CLI; bl1z ไม่ export)
+fn edit_distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    let mut cur = vec![0usize; b.len() + 1];
+    for (i, ca) in a.iter().enumerate() {
+        cur[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            cur[j + 1] = (prev[j + 1] + 1)
+                .min(cur[j] + 1)
+                .min(prev[j] + usize::from(ca != cb));
+        }
+        std::mem::swap(&mut prev, &mut cur);
+    }
+    prev[b.len()]
+}
+
+/// คำสั่งที่ใกล้ที่สุดภายในระยะ 2
+fn suggest(cmd: &str, known: &[&'static str]) -> Option<&'static str> {
+    let mut best: Option<(&str, usize)> = None;
+    for k in known {
+        let d = edit_distance(cmd, k);
+        if d <= 2 && best.is_none_or(|(_, bd)| d < bd) {
+            best = Some((k, d));
+        }
+    }
+    best.map(|(k, _)| k)
+}
 
 #[cfg(test)]
 mod tests {

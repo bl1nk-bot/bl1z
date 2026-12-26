@@ -1,15 +1,15 @@
 use crate::{
-    KanbanColumn, PlanLayout, RenderColumn, RenderPlan, RenderRow, ThumbnailPalette, ThumbnailSize,
-    MAX_THUMBNAIL_SIDE,
+    KanbanColumn, MAX_THUMBNAIL_SIDE, PlanLayout, RenderColumn, RenderPlan, RenderRow,
+    ThumbnailPalette, ThumbnailSize,
 };
 use anyhow::Result;
 use base_view::asset::{AssetError, AssetIndex, VaultImage};
-use base_view::card::{card_cover, CardCover, CardImageOrigin};
+use base_view::card::{CardCover, CardImageOrigin, card_cover};
 use base_view::layout::MapGraph;
-use base_view::{display_property_value, DisplayContext, DisplayValue};
+use base_view::{DisplayContext, DisplayValue, display_property_value};
 use gpui::{
-    canvas, div, img, point, prelude::*, px, relative, rgb, size, AnyElement, App, AppContext,
-    Bounds, Div, HeadlessAppContext, ImageSource, PathBuilder, Pixels, Render, RenderImage, Window,
+    AnyElement, App, AppContext, Bounds, Div, HeadlessAppContext, ImageSource, PathBuilder, Pixels,
+    Render, RenderImage, Window, canvas, div, img, point, prelude::*, px, relative, rgb, size,
 };
 use gpui_platform::current_headless_renderer;
 use gpui_wgpu::CosmicTextSystem;
@@ -604,7 +604,7 @@ fn render_cover(colors: ThumbnailPalette, cover: &CardCover, images: &CardImages
     let (image, origin) = match cover {
         CardCover::Image(card) => (&card.image, &card.origin),
         CardCover::Broken { source, error } => {
-            return warning(colors, format!("{source}: {error}"))
+            return warning(colors, format!("{source}: {error}"));
         }
     };
     let picture = match images.decode(image, CARD_IMAGE_H) {
