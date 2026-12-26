@@ -1,0 +1,24 @@
+crates/doc/SUPPORTED.md
+  h_a25ade2a4fe7aa 13
+crates/doc/src/converter.rs
+  h_a25ade2a4fe7aa 51
+crates/doc/src/converter/pdf.rs
+  h_a25ade2a4fe7aa 3,12,16,26,37-52,57-62
+crates/doc/tests/pdf.rs
+  h_a25ade2a4fe7aa 3
+crates/mylist-core/src/preview.rs
+  h_a25ade2a4fe7aa 765
+crates/mylist-core/tests/pdf_preview.rs
+  h_a25ade2a4fe7aa 20-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "edbcdef20c03efdfb2183b25c92b81fbd2ea8ec9",
+  "prompts": {},
+  "humans": {
+    "h_a25ade2a4fe7aa": {
+      "author": "bl1nk-team <billlzzz18@gmail.com>"
+    }
+  }
+}
