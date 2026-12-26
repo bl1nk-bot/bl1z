@@ -36,20 +36,19 @@ crate นี้จึงไม่มี network stack อยู่ใน depende
 
 ```toml
 [dependencies]
-editor = { path = "../../crates/editor" }
+doc = { path = "..", features = ["pdf"] }
 ```
 
 ```rust
-use editor::{FromPlatform, ToPlatform};
-use editor::converter::github_markdown::GithubMarkdownConverter;
+use doc::converter::PdfAdapter;
+use doc::converter::export::markdown_to_pdf;
 
-let doc = GithubMarkdownConverter::from_platform("# Title\n\nhello".to_string()).unwrap();
-let md = GithubMarkdownConverter::from_universal(&doc).unwrap();
+let _pdf = markdown_to_pdf("# Title").expect("pdf");
+").expect("pdf");
+
 ```
 
-หมายเหตุ: `apps/mylist` มี `mod editor` อยู่แล้ว ถ้าจะใช้ crate นี้ในนั้นให้เขียน
-`use ::editor::…` (นำหน้าด้วย `::`) หรือย้าย `apps/mylist/src/editor.rs` ไปเป็น
-`src/view/editor.rs` เพื่อไม่ให้ชื่อชนกัน
+แปลง markdown อื่น ๆ อยู่ที่ `converter::notion_markdown` (ดู [SUPPORTED.md](SUPPORTED.md))
 
 ## Verification
 
