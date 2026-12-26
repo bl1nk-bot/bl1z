@@ -46,7 +46,11 @@ def find_crate_allow(src):
         while j < len(code) and depth:
             depth += {"[": 1, "]": -1}.get(code[j], 0)
             j += 1
-        if re.search(r"\ballow\s*\(", code[m.end():j]):
+        body = code[m.end():j]
+        # นับเฉพาะ allow ที่เป็นชื่อ attribute: ตัวแรก หรือรายการใน cfg_attr
+        if re.match(r"\s*allow\s*\(", body) or (
+            re.match(r"\s*cfg_attr\b", body) and re.search(r",\s*allow\s*\(", body)
+        ):
             hits.append(code.count("\n", 0, m.start()) + 1)
     return hits
 
@@ -69,6 +73,7 @@ CASES = [
     ('#![expect(dead_code, reason = "do not allow(x)")]\n', False),
     ("#![expect(dead_code, reason = \"ok\")] // allow(y)\n", False),
     ("// #![allow(dead_code)]\n", False),
+    ("#![doc = stringify!(allow(dead_code))]\n", False),
 ]
 
 def self_test():
