@@ -1,0 +1,14 @@
+docs/NEXT-STEPS.md
+  h_a25ade2a4fe7aa 1-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "684755ad12199ea761b357c49a56ad1060c91b03",
+  "prompts": {},
+  "humans": {
+    "h_a25ade2a4fe7aa": {
+      "author": "bl1nk-team <billlzzz18@gmail.com>"
+    }
+  }
+}
