@@ -39,12 +39,20 @@ fn length_chain_error(bytes: &[u8]) -> Option<ConverterError> {
             continue;
         };
         let rest2 = rest[num_end..].trim_start();
-        if rest2.starts_with("0 R") {
+        let gen_end = rest2
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(rest2.len());
+        let Ok(_generation) = rest2[..gen_end].parse::<u32>() else {
+            search = after + num_end + gen_end;
+            continue;
+        };
+        let after_gen = rest2[gen_end..].trim_start();
+        if after_gen.starts_with("R") {
             if let Some((_, src)) = objs.iter().rev().find(|(pos, _)| *pos < after) {
                 edges.insert(*src, target);
             }
         }
-        search = after + num_end;
+        search = after + num_end + gen_end;
     }
 
     for start in edges.keys().copied().collect::<Vec<_>>() {

@@ -23,7 +23,7 @@ crate นี้มีไว้ทำสิ่งเดียว: **markdown ข�
 - PDF→IR: lopdf text extraction + heuristic `#` heading; no layout/table/image
   semantics, title is synthesized. PDF→markdown: pdf-inspector page markdown.
 - export: ASCII only, heading/bullet/paragraph, pagination; no tables/images/Thai.
-- `/Length` chain/cycle: `preflight` rejects before lopdf; known vector only.
+- plain `N 0 R` chain/cycle only; generation/whitespace/compressed bypasses remain open; not a full security boundary.
 
 ## 2) Block ที่รองรับ
 
