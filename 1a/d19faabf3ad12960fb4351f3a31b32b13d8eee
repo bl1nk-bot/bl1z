@@ -1,0 +1,14 @@
+docs/genoffice-rust-adaptation.md
+  h_a25ade2a4fe7aa 38-56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1ad19faabf3ad12960fb4351f3a31b32b13d8eee",
+  "prompts": {},
+  "humans": {
+    "h_a25ade2a4fe7aa": {
+      "author": "bl1nk-team <billlzzz18@gmail.com>"
+    }
+  }
+}
