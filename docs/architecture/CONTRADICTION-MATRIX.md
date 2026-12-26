@@ -27,7 +27,7 @@
 | P1 | legacy `dashboard.yaml` ใช้ `displayName`, `groupBy`, `filters`, `order`; canonical YAML ใช้ snake_case และ Query object | parser ใหม่อาจทำให้ vault เดิมใช้ไม่ได้ | compatibility normalizer เป็นหน้าที่ของ view-schema; writer canonical snake_case | แก้ใน spec/schema |
 | P1 | legacy `groupBy` ใช้ category/text ได้ แต่ Kanban ใหม่เน้น select | migration ที่บังคับ select จะทำข้อมูล legacy หาย | Kanban รับ group property ที่ resolver จัดกลุ่มได้; select/multi_select เป็น recommended board source ไม่ใช่ hard requirement | แก้ใน spec |
 | P1 | สคีมา `.base` เดิม (`views[].kind` enum) ปิด extension | ขัดกับ requirement future view type | ADR-0003: `type` เป็น string ตาม Obsidian, ชนิดที่ไม่รู้จัก = unsupported | แก้แล้ว |
-| P2 | `docs/PRD.md` และ `docs/achives/SPEC_V1.md` ใช้ scope bl1z formula library แต่ชื่อเอกสารอยู่ใต้ docs เดียวกับ Mylist | คนอ่านอาจคิดว่าเป็น current Mylist domain spec | ระบุสถานะ legacy/formula-runtime reference และให้ ADR/spec ใหม่เป็น canonical | ต้องติดป้ายเอกสาร |
+| P2 | `docs/PRD.md` และ archive ที่ถูกลบ (git history) ใช้ scope bl1z formula library แต่ชื่อเอกสารอยู่ใต้ docs เดียวกับ Mylist | คนอ่านอาจคิดว่าเป็น current Mylist domain spec | ระบุสถานะ legacy/formula-runtime reference และให้ ADR/spec ใหม่เป็น canonical | ต้องติดป้ายเอกสาร |
 | P2 | ZIP `vaultmeta.rs` tolerant ต่อ missing/corrupt metadata ขณะที่ document-store spec กำหนด diagnostics/path safety | ถ้าไม่ทำ contract จะเกิด behavior ต่างกันระหว่าง migration กับ native vault | รักษา missing/corrupt distinction และ diagnostics ใน document-store contract; migration ห้ามทับ source | แก้ใน spec; ต้องมี tests |
 | P2 | preference เดิมชอบ jsonbin แต่ filesystem scheme เป็น offline-first | network config source จะทำให้ checkout/migration reproducibility หาย | `jsonbin` ไม่เป็น source of truth; local repo/schema/vault เป็น canonical ตาม ADR-0002 | แก้แล้ว |
 
@@ -51,10 +51,10 @@
 
 ### P2 — เอกสารและ compatibility hygiene
 
-- [ ] ติดป้าย `docs/PRD.md` และ `docs/achives/SPEC_V1.md` เป็น formula-runtime historical/reference
+- [ ] ติดป้าย `docs/PRD.md` และ archive ที่ถูกลบ (git history) เป็น formula-runtime historical/reference
 - [ ] เก็บ migration matrix ของ root-level ZIP metadata ให้ตรงกับ document-store spec
 - [ ] ตรวจ `git diff --check`, JSON parse และ schema validation ใน CI เมื่อมี implementation
 
 ## Canonical document map
 
-เอกสารที่ใช้ตัดสินใจปัจจุบันคือ `docs/adr/0001-document-property-query-view.md`, `docs/adr/0002-schema-authority.md`, `docs/adr/0003-obsidian-schema.md`, `docs/specs/mylist-capability-map.md`, `docs/specs/SPEC-document-store.md`, `docs/specs/SPEC-property-system.md`, `docs/specs/SPEC-query-engine.md` (สคีมา `.base` ตาม Obsidian Bases แทน `SPEC-view-base-schema.md` ที่ถูกลบ). `docs/PRD.md` กับ `docs/achives/SPEC_V1.md` เป็นเอกสารอ้างอิงของ formula runtime ไม่ใช่ Mylist workspace spec
+เอกสารที่ใช้ตัดสินใจปัจจุบันคือ `docs/adr/0001-document-property-query-view.md`, `docs/adr/0002-schema-authority.md`, `docs/adr/0003-obsidian-schema.md`, `docs/specs/mylist-capability-map.md`, `docs/specs/SPEC-document-store.md`, `docs/specs/SPEC-property-system.md`, `docs/specs/SPEC-query-engine.md` (สคีมา `.base` ตาม Obsidian Bases แทน `SPEC-view-base-schema.md` ที่ถูกลบ). `docs/PRD.md` กับ archive ที่ถูกลบเป็นเอกสารอ้างอิงของ formula runtime ไม่ใช่ Mylist workspace spec

@@ -40,11 +40,9 @@ doc = { path = "..", features = ["pdf"] }
 ```
 
 ```rust
-use doc::converter::PdfAdapter;
 use doc::converter::export::markdown_to_pdf;
 
-let _pdf = markdown_to_pdf("# Title").expect("pdf");
-").expect("pdf");
+let pdf = markdown_to_pdf("# Title").expect("pdf");
 
 ```
 

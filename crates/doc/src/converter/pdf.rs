@@ -17,11 +17,10 @@ fn length_chain_error(bytes: &[u8]) -> Option<ConverterError> {
     while let Some(rel) = text[search..].find(" obj") {
         let pos = search + rel;
         let before = &text[..pos];
-        let num_start = before
-            .rfind(|c: char| !c.is_ascii_digit())
-            .map(|i| i + 1)
-            .unwrap_or(0);
-        if let Ok(id) = before[num_start..].trim().parse::<u32>() {
+        let mut parts = before.split_whitespace().rev();
+        let generation = parts.next().and_then(|v| v.parse::<u32>().ok());
+        let number = parts.next().and_then(|v| v.parse::<u32>().ok());
+        if let (Some(id), Some(_gen)) = (number, generation) {
             objs.push((pos, id));
         }
         search = pos + 4;

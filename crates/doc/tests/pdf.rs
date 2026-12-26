@@ -79,6 +79,27 @@ endobj
 "
         ));
     }
-    assert!(doc::converter::preflight(pdf.as_bytes()).is_err());
+    let error = doc::converter::preflight(pdf.as_bytes()).expect_err("chain should be rejected");
+    assert!(
+        error.to_string().contains("/Length") || error.to_string().contains("chain"),
+        "expected chain reason, got: {error}"
+    );
     assert!(doc::converter::preflight(include_bytes!("fixtures/sample.pdf")).is_ok());
+}
+
+#[test]
+fn read_bytes_chain_fixture_survives_subprocess() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/chain_valid.pdf");
+    let output = std::process::Command::new(env!("CARGO"))
+        .args(["run", "--quiet", "--example", "pdf_chain_check", "--features", "pdf"])
+        .stdin(std::fs::File::open(&fixture).unwrap())
+        .output()
+        .expect("run example");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "process crashed: {stdout}");
+    assert!(stdout.contains("ERR"), "expected preflight error, got: {stdout}");
+    assert!(
+        stdout.contains("/Length") || stdout.contains("chain"),
+        "expected chain reason, got: {stdout}"
+    );
 }

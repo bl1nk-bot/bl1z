@@ -23,7 +23,7 @@
 
 ## app layout target (language-agnostic)
 - app rail: Docs / Sheets / Slides / PDF / Markdown / HTML / Whiteboard
-- main pane: the active app's editor (ours: markdown editor now, PDF later)
+- main pane: the active app's editor (ours: markdown editor now, PDF inbound/outbound via lopdf today, PDFium in-place is target)
 - AI panel: reads only the visible/selected blocks, shows changes and rollback
 - file search: local index by name/folder/text, optional rerank
 - CLI/MCP: same core as the app, `--json` output
@@ -64,6 +64,7 @@ Now read 398-801:
 - How it works: archive original by hash, parse to block tree anchored to XML,
   splice dirty fragments, repack zip; untouched entries byte-for-byte.
 - Legacy/ODF: convert-once-as-copy, original never rewritten; .csv keeps identity.
-- PDF: PDFium content-stream edit with original fonts; PDF→docx/xlsx/pptx via
+- PDF target: PDFium content-stream edit with original fonts; PDF→docx/xlsx/pptx via
   PDFium extraction + geometry layout; system OCR for scans.
+  Current repo PDF: lopdf text extraction + heuristic headings + markdown_to_pdf (ASCII); no PDFium/in-place.
 - Dev/tests: workspace per app, Rust xlsx sidecar for sheets, fixtures, typecheck.

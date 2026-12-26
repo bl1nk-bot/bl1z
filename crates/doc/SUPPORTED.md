@@ -18,6 +18,13 @@ crate นี้มีไว้ทำสิ่งเดียว: **markdown ข�
 ที่ตัดเพราะ **ไม่มีใครเรียกใช้** ตามกฎ repo (#122: ไม่มีโค้ดสูญเปล่า) — ไม่ใช่เพราะทำไม่ได้
 ของที่ตัดยังอยู่ในประวัติ git และคืนได้เมื่อมีผู้ใช้จริง
 
+## 1a) PDF contract limits
+
+- PDF→IR: lopdf text extraction + heuristic `#` heading; no layout/table/image
+  semantics, title is synthesized. PDF→markdown: pdf-inspector page markdown.
+- export: ASCII only, heading/bullet/paragraph, pagination; no tables/images/Thai.
+- `/Length` chain/cycle: `preflight` rejects before lopdf; known vector only.
+
 ## 2) Block ที่รองรับ
 
 | Block | parse | render | เทสต์ |
