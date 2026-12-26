@@ -93,6 +93,12 @@ impl AppRegistry {
         kind.app()
     }
 
+    pub fn resolve_path(&self, path: &Path) -> Option<(AppId, DocumentRef)> {
+        let document = DocumentRef::new(path);
+        let app = self.resolve(document.kind)?;
+        Some((app, document))
+    }
+
     pub fn apps() -> &'static [AppId] {
         &[
             AppId::Docs,
@@ -121,6 +127,15 @@ mod tests {
     fn unknown_kind_has_no_app() {
         assert_eq!(DocumentKind::Unknown.app(), None);
         assert!(AppRegistry.resolve(DocumentKind::Unknown).is_none());
+    }
+
+    #[test]
+    fn resolve_path_returns_app_and_document() {
+        let registry = AppRegistry;
+        let (app, document) = registry.resolve_path(Path::new("notes/report.pdf")).unwrap();
+        assert_eq!(app, AppId::Pdf);
+        assert_eq!(document.kind, DocumentKind::Pdf);
+        assert_eq!(document.path, Path::new("notes/report.pdf"));
     }
 
     #[test]
