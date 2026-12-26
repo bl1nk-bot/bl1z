@@ -1,0 +1,42 @@
+.serena/.gitignore
+  h_a25ade2a4fe7aa 1-2
+.serena/project.yml
+  h_a25ade2a4fe7aa 1-208
+.zed/tasks.json
+  h_a25ade2a4fe7aa 1-23
+Cargo.lock
+  h_a25ade2a4fe7aa 383-386
+crates/doc/README.md
+  h_a25ade2a4fe7aa 45
+crates/doc/SUPPORTED.md
+  h_a25ade2a4fe7aa 21-27
+crates/doc/examples/lopdf_chain.rs
+  h_a25ade2a4fe7aa 1-10
+crates/doc/examples/pdf_chain_check.rs
+  h_a25ade2a4fe7aa 1-12
+crates/doc/src/converter/pdf.rs
+  h_a25ade2a4fe7aa 20-23
+crates/doc/tests/fixtures/chain_valid.pdf
+  h_a25ade2a4fe7aa 1-14010
+crates/doc/tests/pdf.rs
+  h_a25ade2a4fe7aa 82-86,89-105
+docs/NEXT-STEPS.md
+  h_a25ade2a4fe7aa 11
+docs/architecture/CONTRADICTION-MATRIX.md
+  h_a25ade2a4fe7aa 30,54,60
+docs/genoffice-rust-adaptation.md
+  h_a25ade2a4fe7aa 26,67,69
+tasks/plan.md
+  h_a25ade2a4fe7aa 33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "caa4b58d7c67c85bb0111f0cf4b6e50289bb7fe9",
+  "prompts": {},
+  "humans": {
+    "h_a25ade2a4fe7aa": {
+      "author": "bl1nk-team <billlzzz18@gmail.com>"
+    }
+  }
+}
