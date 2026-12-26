@@ -1,0 +1,16 @@
+crates/doc/src/converter/pdf.rs
+  h_a25ade2a4fe7aa 5-6,78-85
+crates/doc/tests/pdf.rs
+  h_a25ade2a4fe7aa 29-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "443ce7a2e2f3695dd93680a04e6efd9169d92064",
+  "prompts": {},
+  "humans": {
+    "h_a25ade2a4fe7aa": {
+      "author": "bl1nk-team <billlzzz18@gmail.com>"
+    }
+  }
+}
