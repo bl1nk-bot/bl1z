@@ -46,3 +46,13 @@ pub trait ToPlatform {
 pub mod notion_markdown;
 
 pub use notion_markdown::NotionMarkdownConverter;
+
+#[cfg(feature = "pdf")]
+mod pdf;
+
+#[cfg(feature = "pdf")]
+pub use pdf::PdfAdapter;
+pub use pdf::preflight;
+
+#[cfg(feature = "pdf")]
+pub mod export;
