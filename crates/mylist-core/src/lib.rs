@@ -3,24 +3,26 @@
 //! crate นี้ไม่มี UI, windowing, renderer หรือ ownership ของ asset โดยตั้งใจ
 //! แต่ละโมดูลโดเมนจะถูกเพิ่มทีละเฟสพร้อม contract test
 
+pub mod atomic_file;
 pub mod complete;
 mod document_store;
 pub mod i18n;
+pub mod log;
 pub mod markers;
 mod migration;
-pub mod plugin_host;
 pub mod search;
 pub mod symbols;
 
 pub use complete::{CompletionEngine, Symbol, SymbolKind};
+pub mod preview;
 pub use document_store::{
-    CleanupStatus, Dataset, Document, DocumentStore, DocumentStoreError, Link, PropertyValue,
-    RestoreReceipt, SourceSpec,
+    CleanupStatus, Dataset, Document, DocumentStore, DocumentStoreError, Fingerprint, Link,
+    PropertyValue, RestoreReceipt, SourceSpec,
 };
 pub use i18n::{I18n, I18nError};
-pub use markers::{MarkerKind, MarkerStore, Markers};
-pub use migration::{LegacyMigration, MigrationError, MigrationReport, migrate_legacy};
-pub use search::{SearchHit, VectorIndex, cosine, hashing_embed, search};
+pub use markers::{MarkerFile, MarkerFileError, MarkerKind, MarkerStore, Markers};
+pub use migration::{migrate_legacy, LegacyMigration, MigrationError, MigrationReport};
+pub use search::{cosine, hashing_embed, search, SearchHit, VectorIndex};
 
 /// ชื่อ package คงที่ ใช้ใน smoke check ของ workspace
 pub const PACKAGE_NAME: &str = "mylist-core";

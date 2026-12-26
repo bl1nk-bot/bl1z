@@ -8,7 +8,7 @@ pub fn len() -> BuiltinFunction {
         name: "len".to_string(),
         arity: 1,
         call: |args, _| match &args[0] {
-            Value::String(s) => Ok(Value::Number(s.len() as f64)),
+            Value::String(s) => Ok(Value::Number(s.chars().count() as f64)),
             Value::Array(arr) => Ok(Value::Number(arr.len() as f64)),
             _ => Err(FormulaError::new(
                 ErrorKind::FunctionError,
@@ -127,11 +127,14 @@ pub fn contains() -> BuiltinFunction {
             (Value::String(haystack), Value::String(needle)) => {
                 Ok(Value::Bool(haystack.contains(needle)))
             }
+            // list: มีสมาชิกที่เท่ากันไหม; ค่าว่าง (property ไม่มี) = ไม่มีอะไรอยู่ข้างใน
+            (Value::Array(items), needle) => Ok(Value::Bool(items.contains(needle))),
+            (Value::Null, _) => Ok(Value::Bool(false)),
             _ => Err(FormulaError::new(
                 ErrorKind::FunctionError,
                 "E501",
                 &format!(
-                    "contains ต้องการ String, String แต่ได้ {}, {}",
+                    "contains ต้องการ String หรือ Array แต่ได้ {}, {}",
                     args[0].type_name(),
                     args[1].type_name()
                 ),

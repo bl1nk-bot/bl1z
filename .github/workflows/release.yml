@@ -1,10 +1,24 @@
-name: Release
+name: Release (crate)
 
-# CI หลักอยู่ที่ Buildkite (.buildkite/pipeline.yml)
-# workflow นี้เหลือเฉพาะงานที่ Buildkite ทำแทนไม่ได้: publish + GitHub release
+# ⚠️ นโยบายค่า CI ของ repo นี้ (ดู docs/CI.md):
+#   งานหนัก → Buildkite (agent ของเราเอง, ไม่กินนาที GitHub)
+#   งาน Windows → CircleCI (นาทีฟรีของเขา + เครื่อง Windows จริง)
+#   GitHub Actions → เฉพาะงานที่ต้องใช้ API/token ของ GitHub เท่านั้น
+#
+# workflow นี้จึงถูกจำกัดให้รันเฉพาะเมื่อ **เวอร์ชันของ crate bl1z เปลี่ยน**
+# (เดิมรันทุก push ไป main → เสีย minutes ทุกครั้งที่ push ทั้งที่ version ไม่เปลี่ยน)
 on:
   push:
     branches: [ main ]
+    # เฉพาะไฟล์ที่ถือเลขเวอร์ชัน — แก้โค้ดอย่างเดียวไม่ต้อง publish ซ้ำ
+    paths:
+      - "crates/bl1z/Cargo.toml"
+  workflow_dispatch:
+
+# push ติดกันหลายครั้ง = ยกเลิกของเก่า ไม่ต้องจ่ายซ้ำ
+concurrency:
+  group: release-crate-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -18,20 +32,28 @@ jobs:
       id-token: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: actions/cache@v4
         with:
-          toolchain: stable
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: release-cargo-${{ hashFiles('Cargo.lock') }}
 
       - name: Get Version
         id: get_version
         run: echo "version=$(sed -n 's/^version = \"\([^\"]*\)\"/\1/p' crates/bl1z/Cargo.toml | head -n 1)" >> "$GITHUB_OUTPUT"
 
-      - name: Publish to crates.io
+      - name: Publish to crates.io (ข้ามถ้าเวอร์ชันนี้ขึ้นแล้ว)
         env:
           CRATES_IO_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
         run: |
@@ -48,14 +70,12 @@ jobs:
             fi
           fi
 
-      - name: Create Release
+      - name: Create Release (ถ้ายังไม่มี)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           git fetch --tags
           VERSION="v${{ steps.get_version.outputs.version }}"
           if ! gh release view "$VERSION" >/dev/null 2>&1; then
-            gh release create "$VERSION" \
-              --target "$GITHUB_SHA" \
-              --generate-notes
+            gh release create "$VERSION" --target "$GITHUB_SHA" --generate-notes
           fi

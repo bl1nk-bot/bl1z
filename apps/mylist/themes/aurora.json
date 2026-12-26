@@ -1,0 +1,147 @@
+{
+  "name": "Aurora",
+  "author": "Longbridge",
+  "themes": [
+    {
+      "name": "Aurora Light",
+      "appearance": "light",
+      "style": {
+        "editor.foreground": "#020617",
+        "editor.background": "#FFFFFF",
+        "editor.active_line.background": "#F8FAFC",
+        "editor.line_number": "#94A3B8",
+        "editor.active_line_number": "#0F172A",
+        "editor.invisible": "#64748B66",
+        "syntax": {
+          "attribute": {
+            "color": "#957931"
+          },
+          "boolean": {
+            "color": "#C5060B"
+          },
+          "comment": {
+            "color": "#007fff"
+          },
+          "comment.doc": {
+            "color": "#007fff"
+          },
+          "constant": {
+            "color": "#C5060B"
+          },
+          "constructor": {
+            "color": "#0433ff"
+          },
+          "embedded": {
+            "color": "#333333"
+          },
+          "emphasis": {
+            "font_style": "italic"
+          },
+          "emphasis.strong": {
+            "font_weight": 700
+          },
+          "function": {
+            "color": "#0000A2"
+          },
+          "keyword": {
+            "color": "#0433ff"
+          },
+          "link_text": {
+            "color": "#0000A2",
+            "font_style": "normal"
+          },
+          "link_uri": {
+            "color": "#6A7293",
+            "font_style": "italic"
+          },
+          "number": {
+            "color": "#0433ff"
+          },
+          "string": {
+            "color": "#036A07"
+          },
+          "string.escape": {
+            "color": "#036A07"
+          },
+          "string.regex": {
+            "color": "#036A07"
+          },
+          "string.special": {
+            "color": "#d21f07"
+          },
+          "string.special.symbol": {
+            "color": "#d21f07"
+          },
+          "tag": {
+            "color": "#0433ff"
+          },
+          "text.literal": {
+            "color": "#6F42C1"
+          },
+          "text.code.span": {
+            "color": "#6F42C1"
+          },
+          "title": {
+            "color": "#0433FF"
+          },
+          "type": {
+            "color": "#6f42c1"
+          },
+          "property": {
+            "color": "#333333"
+          },
+          "variable": {
+            "color": "#333333"
+          },
+          "variable.special": {
+            "color": "#C5060B"
+          }
+        },
+        "background": "#FFFFFF",
+        "text": "#020617",
+        "border": "#E2E8F0",
+        "border.focused": "#0F172A",
+        "element.hover": "#F1F5F9",
+        "surface.background": "#F1F5F9",
+        "text.muted": "#64748B",
+        "elevated_surface.background": "#FFFFFF",
+        "text.accent": "#1E293B",
+        "element.background": "#E2E8F0",
+        "element.active": "#CBD5E1",
+        "element.selected": "#BFDBFE33",
+        "ghost_element.hover": "#F1F5F9",
+        "tab_bar.background": "#F1F5F9",
+        "tab.inactive_background": "#00000000",
+        "tab.active_background": "#FFFFFF",
+        "title_bar.background": "#FFFFFF",
+        "status_bar.background": "#F8FAFC",
+        "panel.background": "#F8FAFC",
+        "scrollbar.track.background": "#F8FAFC00",
+        "scrollbar.thumb.background": "#CBD5E173",
+        "scrollbar.thumb.hover_background": "#CBD5E199",
+        "drop_target.background": "#3B82F640",
+        "link_text.hover": "#0F172A",
+        "border.selected": "#60A5FA",
+        "border.variant": "#E2E8F0",
+        "terminal.ansi.red": "#DC2626",
+        "terminal.ansi.green": "#16A34A",
+        "terminal.ansi.blue": "#2563EB",
+        "terminal.ansi.yellow": "#CA8A04",
+        "terminal.ansi.magenta": "#9333EA",
+        "terminal.ansi.cyan": "#0891B2",
+        "terminal.ansi.bright_red": "#F87171",
+        "terminal.ansi.bright_green": "#4ADE80",
+        "terminal.ansi.bright_blue": "#60A5FA",
+        "terminal.ansi.bright_yellow": "#FACC15",
+        "terminal.ansi.bright_magenta": "#C084FC",
+        "terminal.ansi.bright_cyan": "#22D3EE",
+        "players": [
+          {
+            "cursor": "#0F172A",
+            "selection": "#55A0FC4D"
+          }
+        ]
+      }
+    }
+  ]
+}

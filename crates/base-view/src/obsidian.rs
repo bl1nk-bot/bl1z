@@ -73,7 +73,12 @@ pub struct View {
 #[serde(deny_unknown_fields)]
 pub struct GroupBy {
     pub property: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// ASC หรือ DESC เท่านั้น (ค่าอื่น = error ไม่ใช่ ASC เงียบ ๆ)
+    #[serde(
+        default,
+        deserialize_with = "deserialize_sort_direction",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub direction: Option<String>,
 }
 
@@ -94,13 +99,12 @@ where
     D: serde::Deserializer<'de>,
 {
     let direction = Option::<String>::deserialize(deserializer)?;
-    if let Some(value) = &direction
-        && !value.eq_ignore_ascii_case("asc")
-        && !value.eq_ignore_ascii_case("desc")
-    {
-        return Err(serde::de::Error::custom(format!(
-            "invalid sort direction: {value}"
-        )));
+    if let Some(value) = &direction {
+        if !value.eq_ignore_ascii_case("asc") && !value.eq_ignore_ascii_case("desc") {
+            return Err(serde::de::Error::custom(format!(
+                "invalid sort direction: {value}"
+            )));
+        }
     }
     Ok(direction)
 }
@@ -112,16 +116,19 @@ impl BaseFile {
     }
 
     /// ชื่อคอลัมน์ของ view: `order` ตามลำดับ + displayName จาก `properties`
+    ///
+    /// ชื่อแบบ Obsidian `note.status` เป็นคอลัมน์ `status` (ช่องของแถวไม่มี `note.` นำหน้า)
+    /// displayName หาได้ทั้งจากชื่อที่เขียนและชื่อที่ตัด `note.` แล้ว
     pub fn columns(&self, view: &View) -> Vec<(String, String)> {
         view.order
             .iter()
             .map(|property| {
-                let label = self
-                    .properties
-                    .get(property)
-                    .and_then(|config| config.display_name.clone())
-                    .unwrap_or_else(|| property.clone());
-                (property.clone(), label)
+                let key = crate::project::note_property(property);
+                let label = [property.as_str(), key]
+                    .into_iter()
+                    .find_map(|name| self.properties.get(name)?.display_name.clone())
+                    .unwrap_or_else(|| key.to_owned());
+                (key.to_owned(), label)
             })
             .collect()
     }

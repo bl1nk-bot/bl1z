@@ -1,4 +1,6 @@
+# ตรึงระดับ minor: 1.100.x ทุกตัว OK แต่ไม่กระโดดไป 1.101 เอง
+# (ถ้าอยากเป๊ะระดับ patch ใส่ "1.100.1" — แต่ต้องอัปเองทุกครั้งที่มี patch)
 [toolchain]
-channel = "stable"
+channel = "1.100"
 profile = "minimal"
 components = ["rustfmt", "clippy"]

@@ -1,0 +1,107 @@
+//! จุดเริ่มต้นของแอป mylist
+//!
+//! หน้าต่าง GPUI ถูกกันไว้หลังฟีเจอร์ `desktop` เพื่อให้ build ปกติ/workspace
+//! ไม่ต้องใช้ system library ของ GPUI รัน GUI ด้วย:
+//! รัน GUI: `cargo run -p mylist --features desktop`
+
+#[cfg(feature = "desktop")]
+mod actions;
+#[cfg(feature = "desktop")]
+mod assets;
+#[cfg(feature = "desktop")]
+mod autocomplete;
+#[cfg(feature = "desktop")]
+mod editor;
+#[cfg(feature = "desktop")]
+mod fonts;
+#[cfg(feature = "desktop")]
+mod icons;
+#[cfg(feature = "desktop")]
+mod keymap;
+#[cfg(feature = "desktop")]
+mod metrics;
+#[cfg(feature = "desktop")]
+mod palette;
+#[cfg(feature = "desktop")]
+mod preview;
+#[cfg(feature = "desktop")]
+mod settings;
+#[cfg(feature = "desktop")]
+mod table;
+#[cfg(feature = "desktop")]
+mod themes;
+#[cfg(feature = "desktop")]
+mod views;
+
+#[cfg(not(feature = "desktop"))]
+fn main() {
+    println!(
+        "{} (เปิด GUI ด้วย `--features desktop`)",
+        mylist_core::PACKAGE_NAME
+    );
+}
+
+#[cfg(feature = "desktop")]
+fn main() {
+    gui::run();
+}
+
+#[cfg(feature = "desktop")]
+mod gui {
+    use crate::assets;
+    use crate::editor::EditorView;
+    use gpui::component::Root;
+    use gpui::prelude::*;
+    use gpui::{px, size, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions};
+
+    pub fn run() {
+        let settings = match crate::settings::Settings::load() {
+            Ok(settings) => settings,
+            Err(error) => {
+                // ไฟล์ตั้งค่าเสีย = หยุดพร้อมบอก path/บรรทัด ไม่ใช่รันด้วยค่าดีฟอลต์เงียบ ๆ
+                mylist_core::log::write(&error.to_string());
+                std::process::exit(1);
+            }
+        };
+        let locale = settings.locale.clone();
+
+        gpui_platform::application()
+            .with_assets(assets::AppAssets)
+            .run(move |cx| {
+                // ธีมทั้งหมดมาจาก JSON ตาม settings.theme; ภาษาตาม settings.locale
+                gpui::component::init(cx);
+                // ฟอนต์: ฝังมากับไบนารีและลงทะเบียนตรงนี้ — ไม่พึ่ง fontconfig ของเครื่อง
+                crate::fonts::install(cx, &settings);
+                crate::themes::init(cx, &settings);
+                crate::keymap::bind(cx, &settings);
+
+                let i18n = mylist_core::I18n::with_builtin(locale);
+                let title = i18n.t("app.window_title").to_string();
+
+                let window_options = WindowOptions {
+                    window_bounds: Some(WindowBounds::centered(None, size(px(900.), px(640.)), cx)),
+                    titlebar: Some(TitlebarOptions {
+                        title: Some(title.into()),
+                        appears_transparent: true,
+                        traffic_light_position: None,
+                    }),
+                    window_decorations: Some(WindowDecorations::Client),
+                    ..Default::default()
+                };
+
+                // gpui 0.3: open_window คืน Task (async) แทน Result
+                // เปิดหน้าต่างหลักไม่ได้ต้องจบแอป (เดิม .expect ทำให้ crash ดัง ๆ)
+                let opening = cx.open_window(window_options, move |window, cx| {
+                    let view = cx.new(|cx| EditorView::new(window, cx, settings.clone()));
+                    cx.new(|cx| Root::new(view, window, cx))
+                });
+                cx.spawn(async move |cx| {
+                    if let Err(err) = opening.await {
+                        mylist_core::log::write(&format!("เปิดหน้าต่างหลักไม่ได้: {err:#}"));
+                        cx.update(|cx| cx.quit());
+                    }
+                })
+                .detach();
+            });
+    }
+}

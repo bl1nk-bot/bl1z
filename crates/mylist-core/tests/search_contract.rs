@@ -1,6 +1,6 @@
 //! contract ของ search capability: literal, fuzzy, vector
 
-use mylist_core::{Dataset, Document, PropertyValue, VectorIndex, hashing_embed, search};
+use mylist_core::{hashing_embed, search, Dataset, Document, PropertyValue, VectorIndex};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -74,4 +74,37 @@ fn vector_index_ranks_by_similarity() {
 fn empty_query_returns_nothing() {
     let data = dataset();
     assert!(search(&data, "   ", 5).is_empty());
+}
+
+// ผู้ใช้พิมพ์ตัวพิมพ์ใหญ่ทีละตัวในช่องค้นหา ("J", "Ja", ... "Japan") ทุกคำค้นต้องไม่ทำให้แอปพัง
+// และ "Japan" ต้องเจอบันทึกการเดินทางก่อนไฟล์อื่น
+#[test]
+fn uppercase_queries_do_not_panic_and_still_match() {
+    let data = dataset();
+    for end in 1..="Japan".len() {
+        let _ = search(&data, &"Japan"[..end], 10);
+    }
+    let hits = search(&data, "Japan", 10);
+    assert_eq!(hits[0].document.filename, "travel.md");
+}
+
+// คำค้นที่มีตัวอักษรมีเครื่องหมาย (é) แบบไม่ติดกัน: "cfé" ต้องเจอโน้ตชื่อ café
+// (คำค้นต้องผ่านการเตรียมแบบเดียวกับข้อความที่ค้น ไม่ใช่แค่ to_lowercase)
+#[test]
+fn fuzzy_query_with_accented_letters_matches() {
+    let data = Dataset {
+        documents: vec![doc("notes/cafe.md", "", Some("café"))],
+    };
+    let hits = search(&data, "cfé", 10);
+    assert_eq!(hits.len(), 1);
+}
+
+// คำค้นไม่มีเครื่องหมาย ("cafe") เจอโน้ตที่ชื่อมีเครื่องหมาย ("café") ในไฟล์ที่ path และชื่อไฟล์
+// ไม่มีตัวอักษร c a f e เรียงกัน: เจอได้ทางเดียวคือเทียบตัวอักษรแบบตัดเครื่องหมาย
+#[test]
+fn query_without_accents_matches_accented_title() {
+    let data = Dataset {
+        documents: vec![doc("notes/n1.md", "", Some("café"))],
+    };
+    assert_eq!(search(&data, "cafe", 10).len(), 1);
 }

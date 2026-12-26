@@ -94,6 +94,77 @@ impl I18n {
             .unwrap_or(key)
     }
 
+    /// แปล `key` แล้วเติมช่อง `{ชื่อ}` ด้วยค่าใน `args` (ช่องที่ไม่มีค่าคงไว้ตามเดิม)
+    ///
+    /// # Arguments
+    ///
+    /// * `key` - key ของข้อความ
+    /// * `args` - คู่ (ชื่อช่อง, ค่า)
+    ///
+    /// # Returns
+    ///
+    /// ข้อความที่เติมค่าแล้ว
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let mut i18n = mylist_core::I18n::new("en");
+    /// i18n.add_catalog("en", "hello: \"Hi {name}\"\n").unwrap();
+    /// assert_eq!(i18n.format("hello", &[("name", "Ann")]), "Hi Ann");
+    /// ```
+    pub fn format(&self, key: &str, args: &[(&str, &str)]) -> String {
+        // อ่านข้อความแปลรอบเดียวจากซ้ายไปขวา ค่าที่เติมแล้วไม่ถูกอ่านซ้ำ
+        // (ค่าที่หน้าตาเหมือน `{ชื่อ}` จึงคงตามที่ส่งมา)
+        let mut out = String::new();
+        let mut rest = self.t(key);
+        while let Some(open) = rest.find('{') {
+            out.push_str(&rest[..open]);
+            let after = &rest[open + 1..];
+            let Some(close) = after.find('}') else {
+                rest = &rest[open..];
+                break;
+            };
+            let name = &after[..close];
+            // `{{name}}`: วงเล็บนอกเป็นตัวอักษรธรรมดา ให้เริ่มอ่านใหม่จาก `{` ตัวในสุด
+            if let Some(inner) = name.rfind('{') {
+                out.push_str(&rest[open..open + inner + 1]);
+                rest = &rest[open + inner + 1..];
+                continue;
+            }
+            match args.iter().find(|(wanted, _)| *wanted == name) {
+                Some((_, value)) => out.push_str(value),
+                None => out.push_str(&rest[open..open + close + 2]),
+            }
+            rest = &after[close + 1..];
+        }
+        // ส่วนที่เหลือ รวม `{` ที่ไม่มีวงเล็บปิด คงไว้ตามเดิม
+        out.push_str(rest);
+        out
+    }
+
+    /// key ทั้งหมดของ `locale` (เรียงแล้ว) ใช้ตรวจว่าทุกภาษามีข้อความครบ
+    ///
+    /// # Arguments
+    ///
+    /// * `locale` - รหัส locale เช่น `en`
+    ///
+    /// # Returns
+    ///
+    /// key ทั้งหมด หรือ list ว่างเมื่อไม่มี catalog ของ locale นั้น
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let i18n = mylist_core::I18n::with_builtin("en");
+    /// assert!(i18n.keys("en").contains(&"command.undo".to_string()));
+    /// ```
+    pub fn keys(&self, locale: &str) -> Vec<String> {
+        self.catalogs
+            .get(locale)
+            .map(|catalog| catalog.keys().cloned().collect())
+            .unwrap_or_default()
+    }
+
     fn lookup<'a>(&'a self, locale: &str, key: &str) -> Option<&'a str> {
         self.catalogs
             .get(locale)

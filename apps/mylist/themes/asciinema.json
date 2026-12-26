@@ -1,0 +1,125 @@
+{
+  "name": "Asciinema",
+  "author": "asciinema.org",
+  "themes": [
+    {
+      "name": "Asciinema",
+      "appearance": "dark",
+      "style": {
+        "editor.foreground": "#cccccc",
+        "editor.background": "#121314",
+        "editor.active_line.background": "#1a1b1c",
+        "editor.line_number": "#6d6d6d",
+        "editor.active_line_number": "#cccccc",
+        "editor.invisible": "#6d6d6d66",
+        "conflict": "#dd3c69",
+        "created": "#4ebf22",
+        "error": "#dd3c69",
+        "hidden": "#6d6d6d",
+        "hint": "#b954e1",
+        "info": "#26b0d7",
+        "modified": "#ddaf3c",
+        "predictive": "#2a2a2a",
+        "syntax": {
+          "attribute": {
+            "color": "#ddaf3c"
+          },
+          "boolean": {
+            "color": "#b954e1"
+          },
+          "comment": {
+            "color": "#5d5d5d"
+          },
+          "comment.doc": {
+            "color": "#5d5d5d"
+          },
+          "constant": {
+            "color": "#b954e1"
+          },
+          "constructor": {
+            "color": "#26b0d7"
+          },
+          "embedded": {
+            "color": "#cccccc"
+          },
+          "function": {
+            "color": "#54e1b9"
+          },
+          "keyword": {
+            "color": "#dd3c69"
+          },
+          "link_text": {
+            "color": "#26b0d7",
+            "font_style": "normal"
+          },
+          "link_uri": {
+            "color": "#54e1b9",
+            "font_style": "italic"
+          },
+          "number": {
+            "color": "#b954e1"
+          },
+          "string": {
+            "color": "#4ebf22"
+          },
+          "string.escape": {
+            "color": "#54e1b9"
+          },
+          "string.regex": {
+            "color": "#4ebf22"
+          },
+          "string.special": {
+            "color": "#ddaf3c"
+          },
+          "string.special.symbol": {
+            "color": "#ddaf3c"
+          },
+          "tag": {
+            "color": "#dd3c69"
+          },
+          "text.literal": {
+            "color": "#cccccc"
+          },
+          "title": {
+            "color": "#ddaf3c",
+            "font_weight": 600
+          },
+          "type": {
+            "color": "#26b0d7"
+          },
+          "property": {
+            "color": "#cccccc"
+          },
+          "variable.special": {
+            "color": "#dd3c69"
+          }
+        },
+        "background": "#121314",
+        "text": "#cccccc",
+        "border": "#303030",
+        "border.focused": "#5d5d5d",
+        "element.hover": "#262829",
+        "surface.background": "#1a1b1c",
+        "text.muted": "#6d6d6d",
+        "panel.background": "#181919",
+        "text.accent": "#26b0d7",
+        "element.background": "#181919",
+        "element.active": "#1f2020",
+        "element.selected": "#1a1b1c",
+        "tab.inactive_background": "#12131400",
+        "tab.active_background": "#121314",
+        "title_bar.background": "#181919",
+        "scrollbar.track.background": "#12131400",
+        "scrollbar.thumb.background": "#2a2a2a",
+        "border.selected": "#cccccc",
+        "border.variant": "#303030",
+        "terminal.ansi.red": "#dd3c69",
+        "terminal.ansi.green": "#4ebf22",
+        "terminal.ansi.blue": "#26b0d7",
+        "terminal.ansi.yellow": "#ddaf3c",
+        "terminal.ansi.magenta": "#b954e1",
+        "terminal.ansi.cyan": "#54e1b9"
+      }
+    }
+  ]
+}

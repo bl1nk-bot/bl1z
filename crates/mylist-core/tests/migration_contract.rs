@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use mylist_core::{LegacyMigration, MigrationError, migrate_legacy};
+use mylist_core::{migrate_legacy, LegacyMigration, MigrationError};
 
 fn temp_vault(name: &str) -> PathBuf {
     let path = std::env::temp_dir().join(format!("mylist-migration-{name}-{}", std::process::id()));
@@ -33,11 +33,9 @@ fn migrates_legacy_metadata_to_mylist_without_removing_sources() {
 
     let report = migrate_legacy(&root).expect("legacy migration");
 
-    assert!(
-        report
-            .migrated
-            .contains(&PathBuf::from("workspace-desktop.json"))
-    );
+    assert!(report
+        .migrated
+        .contains(&PathBuf::from("workspace-desktop.json")));
     assert_eq!(
         fs::read_to_string(root.join("dashboard.yaml")).unwrap(),
         dashboard

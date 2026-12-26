@@ -173,6 +173,7 @@ impl Default for PluginManager {
     }
 }
 
+// ---------------------------------------------------------------------------
 // Script plugins — the manifest (plugin.json) REGISTERS the plugin: metadata
 // plus the function names/params it exposes. The runner is something else:
 // a script (Python, Node, shell, ...) executed by its own interpreter. bl1z
@@ -211,6 +212,7 @@ impl Default for PluginManager {
 //   print(json.dumps(result))
 //
 // Load with `load_json_plugin(path)` (requires the `serialization` feature).
+// ---------------------------------------------------------------------------
 #[cfg(feature = "serialization")]
 mod json {
     use super::*;

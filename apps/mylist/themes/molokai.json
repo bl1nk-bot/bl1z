@@ -1,0 +1,260 @@
+{
+  "name": "Molokai",
+  "author": "Tomas Restrepo",
+  "themes": [
+    {
+      "name": "Molokai Light",
+      "appearance": "light",
+      "style": {
+        "editor.foreground": "#0a0a0a",
+        "editor.background": "#FEFAF9",
+        "editor.active_line.background": "#E4DEDA",
+        "editor.line_number": "#767676",
+        "editor.active_line_number": "#0a0a0a",
+        "editor.invisible": "#76767666",
+        "conflict": "#e14775",
+        "created": "#269D69",
+        "deleted": "#e14775",
+        "error": "#e14775",
+        "hidden": "#767676",
+        "hint": "#7058be",
+        "ignored": "#767676",
+        "info": "#1c8ca8",
+        "modified": "#cc7a0a",
+        "predictive": "#ADADB0",
+        "renamed": "#E14774",
+        "success": "#269D69",
+        "unreachable": "#767676",
+        "warning": "#cc7a0a",
+        "syntax": {
+          "attribute": {
+            "color": "#e14775"
+          },
+          "boolean": {
+            "color": "#cc7a0a"
+          },
+          "comment": {
+            "color": "#767676",
+            "font_style": "italic"
+          },
+          "comment.doc": {
+            "color": "#767676",
+            "font_style": "italic"
+          },
+          "constant": {
+            "color": "#7058be"
+          },
+          "constructor": {
+            "color": "#269D69"
+          },
+          "embedded": {
+            "color": "#1c8ca8"
+          },
+          "function": {
+            "color": "#e14775"
+          },
+          "keyword": {
+            "color": "#e14775",
+            "font_style": "normal"
+          },
+          "link_text": {
+            "color": "#cc7a0a",
+            "font_style": "underline"
+          },
+          "link_uri": {
+            "color": "#7058be",
+            "font_style": "italic"
+          },
+          "number": {
+            "color": "#cc7a0a"
+          },
+          "string": {
+            "color": "#269D69"
+          },
+          "string.escape": {
+            "color": "#7058be"
+          },
+          "string.regex": {
+            "color": "#269D69"
+          },
+          "string.special": {
+            "color": "#e14775"
+          },
+          "string.special.symbol": {
+            "color": "#e14775"
+          },
+          "tag": {
+            "color": "#e14775"
+          },
+          "text.literal": {
+            "color": "#7058be"
+          },
+          "title": {
+            "color": "#cc7a0a",
+            "font_weight": 600
+          },
+          "type": {
+            "color": "#1c8ca8"
+          },
+          "property": {
+            "color": "#7058be"
+          },
+          "variable.special": {
+            "color": "#e14775"
+          }
+        },
+        "background": "#FEFAF9",
+        "text": "#0a0a0a",
+        "border": "#E4DEDA",
+        "border.focused": "#a0a0ab",
+        "element.hover": "#EBE4E1",
+        "surface.background": "#f1eded",
+        "text.muted": "#767676",
+        "panel.background": "#FEFAF9",
+        "elevated_surface.background": "#FEFAF9",
+        "text.accent": "#E14774",
+        "element.background": "#E4DEDA",
+        "element.selected": "#E1477411",
+        "title_bar.background": "#e8e3e0",
+        "scrollbar.track.background": "#FEFAF900",
+        "scrollbar.thumb.background": "#ADADB0",
+        "border.selected": "#E14774AA",
+        "border.variant": "#d5ccc6",
+        "terminal.ansi.red": "#e17047",
+        "terminal.ansi.green": "#82cc0a",
+        "terminal.ansi.blue": "#e16032",
+        "terminal.ansi.yellow": "#ccac0a",
+        "terminal.ansi.magenta": "#7058be",
+        "terminal.ansi.cyan": "#0acc78",
+        "terminal.ansi.bright_blue": "#e16032"
+      }
+    },
+    {
+      "name": "Molokai Dark",
+      "appearance": "dark",
+      "style": {
+        "editor.foreground": "#DDDDDD",
+        "editor.background": "#000000",
+        "editor.active_line.background": "#131313",
+        "editor.line_number": "#8F8F8F",
+        "editor.active_line_number": "#DDDDDD",
+        "editor.invisible": "#76767666",
+        "conflict": "#D2602D",
+        "created": "#3f72e2",
+        "created.background": "#0C4619",
+        "deleted.background": "#46190C",
+        "error.background": "#46190C",
+        "error.border": "#802207",
+        "hidden": "#9E9E9E",
+        "hint": "#b283f8",
+        "hint.background": "#250c4b",
+        "hint.border": "#3f0891",
+        "info.background": "#0C194D",
+        "info.border": "#082190",
+        "modified": "#B0A878",
+        "modified.background": "#3A310E",
+        "predictive": "#5D5945",
+        "success.background": "#0C4619",
+        "warning.background": "#3A310E",
+        "warning.border": "#7B6508",
+        "syntax": {
+          "attribute": {
+            "color": "#be9a52"
+          },
+          "boolean": {
+            "color": "#E1D797"
+          },
+          "comment": {
+            "color": "#9E9E9E"
+          },
+          "comment.doc": {
+            "color": "#9E9E9E"
+          },
+          "constant": {
+            "color": "#E1D797"
+          },
+          "constructor": {
+            "color": "#b5af9a"
+          },
+          "embedded": {
+            "color": "#CACCCA"
+          },
+          "function": {
+            "color": "#E1D797"
+          },
+          "keyword": {
+            "color": "#E19773"
+          },
+          "link_text": {
+            "color": "#A86D3B",
+            "font_style": "normal"
+          },
+          "link_uri": {
+            "color": "#6F6D66",
+            "font_style": "italic"
+          },
+          "number": {
+            "color": "#E19773"
+          },
+          "string": {
+            "color": "#76BA53"
+          },
+          "string.escape": {
+            "color": "#76BA53"
+          },
+          "string.regex": {
+            "color": "#76BA53"
+          },
+          "string.special": {
+            "color": "#E1D797"
+          },
+          "string.special.symbol": {
+            "color": "#E1D797"
+          },
+          "tag": {
+            "color": "#b5af9a"
+          },
+          "text.literal": {
+            "color": "#E1D797"
+          },
+          "title": {
+            "color": "#A76D3B",
+            "font_weight": 600
+          },
+          "type": {
+            "color": "#A86D3B"
+          },
+          "property": {
+            "color": "#CACCCA"
+          },
+          "variable.special": {
+            "color": "#E19773"
+          }
+        },
+        "background": "#1b1d1e",
+        "text": "#f8f8f2",
+        "border": "#393939",
+        "element.hover": "#2b2f30",
+        "surface.background": "#232526",
+        "text.muted": "#5b5a54",
+        "panel.background": "#1b1d1e",
+        "elevated_surface.background": "#1b1d1e",
+        "text.accent": "#dc1860",
+        "element.background": "#292c2e",
+        "element.active": "#303436",
+        "element.selected": "#f9267211",
+        "title_bar.background": "#202223",
+        "scrollbar.track.background": "#1b1d1e00",
+        "scrollbar.thumb.background": "#4b4b4b",
+        "border.selected": "#f9267288",
+        "border.variant": "#3b3b3b",
+        "terminal.ansi.red": "#dc1860",
+        "terminal.ansi.green": "#82cc0a",
+        "terminal.ansi.blue": "#075880",
+        "terminal.ansi.yellow": "#807607",
+        "terminal.ansi.magenta": "#800780",
+        "terminal.ansi.cyan": "#07807e"
+      }
+    }
+  ]
+}

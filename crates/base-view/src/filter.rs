@@ -1,5 +1,5 @@
-use crate::expr::{CompiledFilter, compile};
-use crate::{Table, dataset::Row};
+use crate::expr::{compile, CompiledExpr};
+use crate::{dataset::Row, Table};
 use serde_yaml::Value;
 use std::collections::{BTreeMap, HashMap};
 
@@ -65,7 +65,7 @@ pub fn matches(filters: &Value, eval: &mut dyn FnMut(&str) -> bool) -> Result<bo
 
 fn validate(
     filters: &Value,
-    cache: &mut HashMap<String, Result<CompiledFilter, String>>,
+    cache: &mut HashMap<String, Result<CompiledExpr, String>>,
     empty_row: &Row,
 ) -> Result<(), FilterError> {
     if let Some(expression) = filters.as_str() {
@@ -124,7 +124,7 @@ fn validate(
 /// `Ok(())` เมื่อกรองสำเร็จ หรือ `FilterError` โดยตารางจะยังไม่ถูกแก้เมื่อ
 /// validation/evaluation ล้มเหลว
 pub fn apply(table: &mut Table, filters: &Value) -> Result<(), FilterError> {
-    let mut cache: HashMap<String, Result<CompiledFilter, String>> = HashMap::new();
+    let mut cache: HashMap<String, Result<CompiledExpr, String>> = HashMap::new();
     let empty_row = Row {
         path: String::new(),
         cells: BTreeMap::new(),

@@ -1,12 +1,52 @@
-# เกตอิสระสองตัว ไม่มี `wait` และไม่มี `depends_on`: desktop ล้มเหลวจะไม่บล็อก headless
-# และ headless ไม่รอ desktop
-#   headless -> scripts/verify.sh          (agent ไหนก็ได้ ไม่ต้องมี GUI library)
-#   desktop  -> scripts/verify-desktop.sh  (agent ต้องมี dependency ของ GPUI: scripts/setup-gpui-env.sh --check)
+# Buildkite = บ้านของ "test pipeline" ของโปรเจ็คนี้
+#
+# จุดแข็งที่เราใช้จริง (แบบเดียวกับ GH Actions ไม่ได้):
+#   - pipeline as code + group/depends_on → เห็นลำดับงานชัด
+#   - emoji ใน label → กวาดตาแล้วรู้ว่าขั้นไหนคืออะไร ไม่ต้องอ่านชื่อยาว
+#   - `buildkite-agent annotate` → สรุป "สาเหตุที่พัง" บนหัวหน้า build (ไม่ต้องไล่ log)
+#   - artifact_paths → เก็บ log/ภาพ probe ไว้ดูย้อนหลัง
+#   - concurrency_group → push รัว ๆ ไม่ต่อคิว build ซ้อน
+#
+# gate ของ GitHub/CircleCI ไม่รัน fmt/test/clippy ซ้ำ (ดู docs/CI.md)
 steps:
-  - label: ":rust: headless gate"
-    command: ./scripts/verify.sh
-    timeout_in_minutes: 45
+  - group: ":rust: Gate (Linux)"
+    key: gate
+    steps:
+      - label: ":test_tube: verify · fmt / check / test / clippy"
+        key: verify
+        command: .buildkite/verify.sh
+        timeout_in_minutes: 45
+        concurrency: 1
+        concurrency_group: bl1z-verify
+        artifact_paths:
+          - "verify.log"
+        agents:
+          queue: "${BUILDKITE_AGENT_QUEUE:-default}"
+        retry:
+          automatic:
+            # agent หลุด/เน็ตสะดุด ไม่ใช่โค้ดพัง — ลองใหม่ครั้งเดียว
+            - exit_status: -1
+              limit: 1
+            - exit_status: 255
+              limit: 1
 
-  - label: ":desktop_computer: desktop gate"
-    command: ./scripts/verify-desktop.sh
-    timeout_in_minutes: 60
+      - label: ":frame_with_selector_rulers: gpui render probe"
+        key: probe
+        depends_on: verify
+        # exit 2 = agent ไม่มี graphics adapter (ข้ามได้); ภาพว่างหรือ error อื่น = fail
+        command: |-
+          set +e
+          cargo run -p base-gpui-thumbnail --features gpui-render --example render_probe
+          code=$$?
+          if [ "$$code" -eq 2 ]; then
+            echo "headless renderer unavailable on this agent; skipping"
+            buildkite-agent annotate --style warning --context probe \
+              "### :warning: ข้าม render probe — agent นี้ไม่มี graphics adapter" || true
+            exit 0
+          fi
+          exit "$$code"
+        timeout_in_minutes: 30
+        concurrency: 1
+        concurrency_group: bl1z-render-probe
+        artifact_paths:
+          - "**/base-gpui-thumbnail-probe.png"

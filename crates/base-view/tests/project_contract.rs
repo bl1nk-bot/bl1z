@@ -1,7 +1,7 @@
-use base_view::Table;
 use base_view::dataset::Row;
 use base_view::obsidian::Sort;
 use base_view::project::{apply_limit, apply_sort};
+use base_view::Table;
 use std::collections::BTreeMap;
 
 fn table(rows: &[(&str, &str)]) -> Table {

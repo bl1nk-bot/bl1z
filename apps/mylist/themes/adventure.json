@@ -1,0 +1,265 @@
+{
+  "name": "Adventure",
+  "author": "iTerm2-Color-Schemes",
+  "themes": [
+    {
+      "name": "Adventure",
+      "appearance": "dark",
+      "style": {
+        "editor.foreground": "#feffff",
+        "editor.background": "#040404",
+        "editor.active_line.background": "#0e0e0e",
+        "editor.line_number": "#5d6165",
+        "editor.active_line_number": "#feffff",
+        "editor.invisible": "#5d616566",
+        "conflict": "#d84a33",
+        "created": "#5da602",
+        "deleted": "#d84a33",
+        "error": "#d84a33",
+        "hidden": "#5d6165",
+        "hint": "#99b52c",
+        "ignored": "#5d6165",
+        "info": "#417ab3",
+        "modified": "#eebb6e",
+        "predictive": "#5d6165",
+        "renamed": "#5da602",
+        "success": "#5da602",
+        "unreachable": "#5d6165",
+        "warning": "#eebb6e",
+        "syntax": {
+          "attribute": {
+            "color": "#eebb6e"
+          },
+          "boolean": {
+            "color": "#5da602"
+          },
+          "comment": {
+            "color": "#5d6165",
+            "font_style": "italic"
+          },
+          "comment.doc": {
+            "color": "#5d6165",
+            "font_style": "italic"
+          },
+          "constant": {
+            "color": "#d84a33"
+          },
+          "constructor": {
+            "color": "#eebb6e"
+          },
+          "embedded": {
+            "color": "#feffff"
+          },
+          "function": {
+            "color": "#5da602"
+          },
+          "keyword": {
+            "color": "#417ab3"
+          },
+          "link_text": {
+            "color": "#97d7ef",
+            "font_style": "normal"
+          },
+          "link_uri": {
+            "color": "#4b6479",
+            "font_style": "italic"
+          },
+          "number": {
+            "color": "#d84a33"
+          },
+          "string": {
+            "color": "#5da602"
+          },
+          "string.escape": {
+            "color": "#5da602"
+          },
+          "string.regex": {
+            "color": "#5da602"
+          },
+          "string.special": {
+            "color": "#eebb6e"
+          },
+          "string.special.symbol": {
+            "color": "#eebb6e"
+          },
+          "tag": {
+            "color": "#eebb6e"
+          },
+          "text.literal": {
+            "color": "#d84a33"
+          },
+          "title": {
+            "color": "#97d7ef",
+            "font_weight": 600
+          },
+          "type": {
+            "color": "#eebb6e"
+          },
+          "property": {
+            "color": "#feffff"
+          },
+          "variable.special": {
+            "color": "#d84a33"
+          }
+        },
+        "background": "#040404",
+        "text": "#feffff",
+        "border": "#282828",
+        "border.focused": "#5da602",
+        "element.hover": "#25292d",
+        "surface.background": "#171717",
+        "text.muted": "#5d6165",
+        "panel.background": "#003a5b",
+        "elevated_surface.background": "#040404",
+        "text.accent": "#4384ad",
+        "element.background": "#171a1c",
+        "element.active": "#191d1e",
+        "element.selected": "#5da60222",
+        "tab_bar.background": "#040404",
+        "tab.inactive_background": "#04040400",
+        "tab.active_background": "#040404",
+        "title_bar.background": "#0f1112",
+        "scrollbar.track.background": "#003a5b00",
+        "scrollbar.thumb.background": "#606060",
+        "border.selected": "#5da602",
+        "border.variant": "#282828",
+        "terminal.ansi.red": "#d84a33",
+        "terminal.ansi.green": "#5da602",
+        "terminal.ansi.blue": "#417ab3",
+        "terminal.ansi.yellow": "#aa7900",
+        "terminal.ansi.magenta": "#882252",
+        "terminal.ansi.cyan": "#41b3a9",
+        "terminal.ansi.bright_red": "#d76b42",
+        "terminal.ansi.bright_green": "#99b52c",
+        "terminal.ansi.bright_blue": "#97d7ef",
+        "terminal.ansi.bright_yellow": "#ffb670",
+        "terminal.ansi.bright_magenta": "#e599bc",
+        "terminal.ansi.bright_cyan": "#97efd6"
+      }
+    },
+    {
+      "name": "Adventure Time",
+      "appearance": "dark",
+      "style": {
+        "editor.foreground": "#f8dcc0",
+        "editor.background": "#1f1d45",
+        "editor.active_line.background": "#36345f",
+        "editor.line_number": "#8F8F8F",
+        "editor.active_line_number": "#DDDDDD",
+        "editor.invisible": "#5d616566",
+        "conflict": "#D2602D",
+        "created": "#3f72e2",
+        "hidden": "#9E9E9E",
+        "hint": "#b283f8",
+        "modified": "#B0A878",
+        "predictive": "#5D5945",
+        "syntax": {
+          "attribute": {
+            "color": "#be9a52"
+          },
+          "boolean": {
+            "color": "#E1D797"
+          },
+          "comment": {
+            "color": "#9E9E9E"
+          },
+          "comment.doc": {
+            "color": "#9E9E9E"
+          },
+          "constant": {
+            "color": "#E1D797"
+          },
+          "constructor": {
+            "color": "#b5af9a"
+          },
+          "embedded": {
+            "color": "#CACCCA"
+          },
+          "function": {
+            "color": "#E1D797"
+          },
+          "keyword": {
+            "color": "#E19773"
+          },
+          "link_text": {
+            "color": "#A86D3B",
+            "font_style": "normal"
+          },
+          "link_uri": {
+            "color": "#6F6D66",
+            "font_style": "italic"
+          },
+          "number": {
+            "color": "#E19773"
+          },
+          "string": {
+            "color": "#76BA53"
+          },
+          "string.escape": {
+            "color": "#76BA53"
+          },
+          "string.regex": {
+            "color": "#76BA53"
+          },
+          "string.special": {
+            "color": "#E1D797"
+          },
+          "string.special.symbol": {
+            "color": "#E1D797"
+          },
+          "tag": {
+            "color": "#b5af9a"
+          },
+          "text.literal": {
+            "color": "#E1D797"
+          },
+          "title": {
+            "color": "#A76D3B",
+            "font_weight": 600
+          },
+          "type": {
+            "color": "#A86D3B"
+          },
+          "property": {
+            "color": "#CACCCA"
+          },
+          "variable.special": {
+            "color": "#E19773"
+          }
+        },
+        "background": "#1f1d45",
+        "text": "#C7C7D4",
+        "border": "#333150",
+        "element.hover": "#36345f",
+        "surface.background": "#29274a",
+        "text.muted": "#717192",
+        "panel.background": "#003a5b",
+        "elevated_surface.background": "#1f1d45",
+        "text.accent": "#5f72c6",
+        "element.background": "#2e2c51",
+        "element.active": "#36345f",
+        "element.selected": "#4ab11822",
+        "tab_bar.background": "#1f1d45",
+        "tab.inactive_background": "#1f1d4500",
+        "tab.active_background": "#1f1d45",
+        "title_bar.background": "#1c1a3e",
+        "scrollbar.track.background": "#003a5b00",
+        "scrollbar.thumb.background": "#555465",
+        "border.selected": "#549235",
+        "border.variant": "#333150",
+        "terminal.ansi.red": "#a02733",
+        "terminal.ansi.green": "#549235",
+        "terminal.ansi.blue": "#2b53ab",
+        "terminal.ansi.yellow": "#ce7837",
+        "terminal.ansi.magenta": "#665993",
+        "terminal.ansi.cyan": "#26977b",
+        "terminal.ansi.bright_red": "#fc5f5a",
+        "terminal.ansi.bright_green": "#9eff6e",
+        "terminal.ansi.bright_blue": "#1997c6",
+        "terminal.ansi.bright_yellow": "#efc11a",
+        "terminal.ansi.bright_magenta": "#9b5953",
+        "terminal.ansi.bright_cyan": "#5afcd4"
+      }
+    }
+  ]
+}

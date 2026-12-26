@@ -108,13 +108,11 @@ fn generated_alias_skips_name_used_in_expression() {
 fn generated_aliases_stay_unique_when_skipping() {
     // property หลายตัวพร้อมชื่อที่เลี่ยงไว้: alias ต้องไม่ซ้ำกัน
     let row = row_with(&[("file.ext", "md"), ("file.name", "a"), ("__mylist_k0", "x")]);
-    assert!(
-        eval_bool(
-            r#"file.ext == "md" && file.name == "a" && __mylist_k0 == "x""#,
-            &row
-        )
-        .unwrap()
-    );
+    assert!(eval_bool(
+        r#"file.ext == "md" && file.name == "a" && __mylist_k0 == "x""#,
+        &row
+    )
+    .unwrap());
 }
 
 #[test]
@@ -149,13 +147,11 @@ fn bracket_reference_preserves_escaped_backslash_and_quote() {
     let mut r = row();
     r.cells.insert("cost\\usd".to_string(), "3".to_string());
     r.cells.insert("owner\"name".to_string(), "x".to_string());
-    assert!(
-        eval_bool(
-            r#"note["cost\\usd"] == 3 && note["owner\"name"] == "x""#,
-            &r
-        )
-        .unwrap()
-    );
+    assert!(eval_bool(
+        r#"note["cost\\usd"] == 3 && note["owner\"name"] == "x""#,
+        &r
+    )
+    .unwrap());
 }
 
 #[test]

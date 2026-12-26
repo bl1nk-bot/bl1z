@@ -1,0 +1,13 @@
+[package]
+name = "bl1z-plugins"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90.0"
+publish = false
+description = "Plugin host for bl1z: install and manage the plugin store"
+
+[dependencies]
+bl1z = { path = "../bl1z" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+unicode-width = "0.2"

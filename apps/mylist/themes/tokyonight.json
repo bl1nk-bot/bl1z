@@ -1,0 +1,378 @@
+{
+  "name": "Tokyo",
+  "author": "Folke Lemaitre",
+  "themes": [
+    {
+      "name": "Tokyo Night",
+      "appearance": "dark",
+      "style": {
+        "editor.foreground": "#c0caf5",
+        "editor.background": "#1a1b26",
+        "editor.active_line.background": "#292e42",
+        "editor.line_number": "#565f89",
+        "editor.active_line_number": "#c0caf5",
+        "editor.invisible": "#565f8966",
+        "conflict": "#f7768e",
+        "created": "#9ece6a",
+        "deleted": "#f7768e",
+        "error": "#f7768e",
+        "hidden": "#565f89",
+        "hint": "#7dcfff",
+        "ignored": "#565f89",
+        "info": "#7aa2f7",
+        "modified": "#e0af68",
+        "predictive": "#565f89",
+        "renamed": "#7aa2f7",
+        "success": "#9ece6a",
+        "unreachable": "#565f89",
+        "warning": "#e0af68",
+        "syntax": {
+          "attribute": {
+            "color": "#e0af68"
+          },
+          "boolean": {
+            "color": "#9ece6a"
+          },
+          "comment": {
+            "color": "#565f89",
+            "font_style": "italic"
+          },
+          "comment.doc": {
+            "color": "#565f89",
+            "font_style": "italic"
+          },
+          "constant": {
+            "color": "#7aa2f7"
+          },
+          "constructor": {
+            "color": "#e0af68"
+          },
+          "embedded": {
+            "color": "#c0caf5"
+          },
+          "function": {
+            "color": "#7aa2f7"
+          },
+          "keyword": {
+            "color": "#f7768e"
+          },
+          "link_text": {
+            "color": "#7dcfff",
+            "font_style": "underline"
+          },
+          "link_uri": {
+            "color": "#7aa2f7",
+            "font_style": "italic"
+          },
+          "number": {
+            "color": "#e0af68"
+          },
+          "string": {
+            "color": "#9ece6a"
+          },
+          "string.escape": {
+            "color": "#7dcfff"
+          },
+          "string.regex": {
+            "color": "#9ece6a"
+          },
+          "string.special": {
+            "color": "#e0af68"
+          },
+          "string.special.symbol": {
+            "color": "#e0af68"
+          },
+          "tag": {
+            "color": "#f7768e"
+          },
+          "text.literal": {
+            "color": "#c0caf5"
+          },
+          "title": {
+            "color": "#7aa2f7",
+            "font_weight": 600
+          },
+          "type": {
+            "color": "#7dcfff"
+          },
+          "property": {
+            "color": "#c0caf5"
+          },
+          "variable.special": {
+            "color": "#f7768e"
+          }
+        },
+        "background": "#1a1b26",
+        "text": "#c0caf5",
+        "border": "#292e42",
+        "border.focused": "#7aa2f7",
+        "element.hover": "#2C3045",
+        "surface.background": "#2C304544",
+        "text.muted": "#565f89",
+        "panel.background": "#292e42",
+        "elevated_surface.background": "#1a1b26",
+        "text.accent": "#7aa2f7",
+        "element.background": "#292e42",
+        "element.active": "#292e42",
+        "element.selected": "#7aa2f722",
+        "title_bar.background": "#161720",
+        "scrollbar.track.background": "#1a1b2600",
+        "scrollbar.thumb.background": "#414868",
+        "border.selected": "#7aa2f7",
+        "border.variant": "#292e42",
+        "terminal.ansi.red": "#f7768e",
+        "terminal.ansi.green": "#9ece6a",
+        "terminal.ansi.blue": "#7aa2f7",
+        "terminal.ansi.yellow": "#e0af68",
+        "terminal.ansi.magenta": "#565f89",
+        "terminal.ansi.cyan": "#7dcfff"
+      }
+    },
+    {
+      "name": "Tokyo Storm",
+      "appearance": "dark",
+      "style": {
+        "editor.foreground": "#B0B9E2",
+        "editor.background": "#24283B",
+        "editor.active_line.background": "#292E42",
+        "editor.line_number": "#363C58",
+        "editor.active_line_number": "#B0B9E2",
+        "editor.invisible": "#565f8966",
+        "conflict": "#D2602D",
+        "created": "#3f72e2",
+        "deleted": "#f7768e",
+        "error": "#f7768e",
+        "hidden": "#9E9E9E",
+        "hint": "#b283f8",
+        "modified": "#B0A878",
+        "predictive": "#5D5945",
+        "success": "#9ece6a",
+        "warning": "#e0af68",
+        "syntax": {
+          "attribute": {
+            "color": "#be9a52"
+          },
+          "boolean": {
+            "color": "#E1D797"
+          },
+          "comment": {
+            "color": "#9E9E9E"
+          },
+          "comment.doc": {
+            "color": "#9E9E9E"
+          },
+          "constant": {
+            "color": "#E1D797"
+          },
+          "constructor": {
+            "color": "#b5af9a"
+          },
+          "embedded": {
+            "color": "#CACCCA"
+          },
+          "function": {
+            "color": "#E1D797"
+          },
+          "keyword": {
+            "color": "#E19773"
+          },
+          "link_text": {
+            "color": "#A86D3B",
+            "font_style": "normal"
+          },
+          "link_uri": {
+            "color": "#6F6D66",
+            "font_style": "italic"
+          },
+          "number": {
+            "color": "#E19773"
+          },
+          "string": {
+            "color": "#76BA53"
+          },
+          "string.escape": {
+            "color": "#76BA53"
+          },
+          "string.regex": {
+            "color": "#76BA53"
+          },
+          "string.special": {
+            "color": "#E1D797"
+          },
+          "string.special.symbol": {
+            "color": "#E1D797"
+          },
+          "tag": {
+            "color": "#b5af9a"
+          },
+          "text.literal": {
+            "color": "#E1D797"
+          },
+          "title": {
+            "color": "#A76D3B",
+            "font_weight": 600
+          },
+          "type": {
+            "color": "#A86D3B"
+          },
+          "property": {
+            "color": "#CACCCA"
+          },
+          "variable.special": {
+            "color": "#E19773"
+          }
+        },
+        "background": "#24283b",
+        "text": "#c0caf5",
+        "border": "#3d4462",
+        "border.focused": "#7aa2f7",
+        "element.hover": "#414868",
+        "surface.background": "#292e42",
+        "text.muted": "#565f89",
+        "panel.background": "#292e42",
+        "elevated_surface.background": "#24283b",
+        "text.accent": "#7aa2f7",
+        "element.background": "#292e42",
+        "element.active": "#323750",
+        "element.selected": "#7aa2f711",
+        "title_bar.background": "#202435",
+        "scrollbar.track.background": "#24283b00",
+        "scrollbar.thumb.background": "#414868",
+        "border.selected": "#7aa2f7",
+        "border.variant": "#3d4462",
+        "terminal.ansi.red": "#f7768e",
+        "terminal.ansi.green": "#9ece6a",
+        "terminal.ansi.blue": "#7aa2f7",
+        "terminal.ansi.yellow": "#e0af68",
+        "terminal.ansi.magenta": "#b283f8",
+        "terminal.ansi.cyan": "#7dcfff"
+      }
+    },
+    {
+      "name": "Tokyo Moon",
+      "appearance": "dark",
+      "style": {
+        "editor.foreground": "#c0caf5",
+        "editor.background": "#222436",
+        "editor.active_line.background": "#2d3149",
+        "editor.line_number": "#6e738d",
+        "editor.active_line_number": "#c0caf5",
+        "editor.invisible": "#565f8966",
+        "conflict": "#ed8796",
+        "created": "#c3e88d",
+        "deleted": "#ed8796",
+        "error": "#ed8796",
+        "hidden": "#6e738d",
+        "hint": "#86e1fc",
+        "ignored": "#6e738d",
+        "info": "#82aaff",
+        "modified": "#ffc777",
+        "predictive": "#6e738d",
+        "renamed": "#82aaff",
+        "success": "#c3e88d",
+        "unreachable": "#6e738d",
+        "warning": "#ffc777",
+        "syntax": {
+          "attribute": {
+            "color": "#ffc777"
+          },
+          "boolean": {
+            "color": "#c3e88d"
+          },
+          "comment": {
+            "color": "#6e738d",
+            "font_style": "italic"
+          },
+          "comment.doc": {
+            "color": "#6e738d",
+            "font_style": "italic"
+          },
+          "constant": {
+            "color": "#82aaff"
+          },
+          "constructor": {
+            "color": "#ffc777"
+          },
+          "embedded": {
+            "color": "#c0caf5"
+          },
+          "function": {
+            "color": "#82aaff"
+          },
+          "keyword": {
+            "color": "#ed8796"
+          },
+          "link_text": {
+            "color": "#86e1fc",
+            "font_style": "underline"
+          },
+          "link_uri": {
+            "color": "#82aaff",
+            "font_style": "italic"
+          },
+          "number": {
+            "color": "#ffc777"
+          },
+          "string": {
+            "color": "#c3e88d"
+          },
+          "string.escape": {
+            "color": "#86e1fc"
+          },
+          "string.regex": {
+            "color": "#c3e88d"
+          },
+          "string.special": {
+            "color": "#ffc777"
+          },
+          "string.special.symbol": {
+            "color": "#ffc777"
+          },
+          "tag": {
+            "color": "#ed8796"
+          },
+          "text.literal": {
+            "color": "#c0caf5"
+          },
+          "title": {
+            "color": "#82aaff",
+            "font_weight": 600
+          },
+          "type": {
+            "color": "#86e1fc"
+          },
+          "property": {
+            "color": "#c0caf5"
+          },
+          "variable.special": {
+            "color": "#ed8796"
+          }
+        },
+        "background": "#222436",
+        "text": "#c0caf5",
+        "border": "#323752",
+        "border.focused": "#82aaff",
+        "element.hover": "#32364E",
+        "surface.background": "#2d3149",
+        "text.muted": "#6e738d",
+        "panel.background": "#2d3149",
+        "elevated_surface.background": "#222436",
+        "text.accent": "#82aaff",
+        "element.background": "#2d3149",
+        "element.active": "#2f334c",
+        "element.selected": "#82aaff22",
+        "title_bar.background": "#1e2030",
+        "scrollbar.track.background": "#22243600",
+        "scrollbar.thumb.background": "#444b6a",
+        "border.selected": "#82aaff",
+        "border.variant": "#323752",
+        "terminal.ansi.red": "#ff757f",
+        "terminal.ansi.green": "#c3e88d",
+        "terminal.ansi.blue": "#82aaff",
+        "terminal.ansi.yellow": "#ffc777",
+        "terminal.ansi.magenta": "#6e738d",
+        "terminal.ansi.cyan": "#86e1fc"
+      }
+    }
+  ]
+}

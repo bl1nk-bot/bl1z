@@ -1,0 +1,26 @@
+[package]
+name = "doc"
+version = "0.1.0"
+edition = "2024"
+description = "Universal document IR + offline converters สำหรับ editor ของ mylist"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+thiserror = "2"
+# docx-rs 0.4 ยัง pin zip ^8.6.0 ซึ่งมีช่องโหว่ critical (GHSA-m665-v7pm-7grj,
+# GHSA-qj9v-x93c-xqv3, GHSA-hjqx-j4rw-g7xv, GHSA-9hj8-73fh-9963) และตัวแก้อยู่ที่ zip 9
+# → ตัด feature docx ออกก่อน คืนเมื่อ docx-rs อัปเป็น zip 9 (ดู #110 importer)
+# docx-rs = { version = "0.4", optional = true }
+lopdf = { version = "0.45", optional = true }
+pdf-inspector = { version = "1.27.2", optional = true }
+
+[features]
+default = []
+pdf = ["dep:lopdf", "dep:pdf-inspector"]
+pdf-inspector = ["dep:pdf-inspector"]
+
+[lib]
+name = "doc"
+path = "src/lib.rs"
