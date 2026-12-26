@@ -37,6 +37,25 @@ def blank_comments_and_strings(src):
             out.append(src[i]); i += 1
     return "".join(out)
 
+def is_allow(attr):
+    """allow(...) โดยตรง หรือเป็นรายการชั้นบนสุดใน cfg_attr (ไม่นับ token ที่ซ้อนในค่าอื่น)"""
+    if re.match(r"\s*allow\s*\(", attr):
+        return True
+    m = re.match(r"\s*cfg_attr\s*\(", attr)
+    if not m:
+        return False
+    parts, depth, start = [], 0, m.end()
+    for i in range(m.end(), len(attr)):
+        c = attr[i]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}" and depth:
+            depth -= 1
+        elif c in ",)" and not depth:
+            parts.append(attr[start:i])
+            start = i + 1
+    return any(is_allow(p) for p in parts[1:])
+
 def find_crate_allow(src):
     """คืนตำแหน่งของ #![...] ที่มี allow(...) อยู่ข้างใน"""
     code = blank_comments_and_strings(src)
@@ -46,11 +65,7 @@ def find_crate_allow(src):
         while j < len(code) and depth:
             depth += {"[": 1, "]": -1}.get(code[j], 0)
             j += 1
-        body = code[m.end():j]
-        # นับเฉพาะ allow ที่เป็นชื่อ attribute: ตัวแรก หรือรายการใน cfg_attr
-        if re.match(r"\s*allow\s*\(", body) or (
-            re.match(r"\s*cfg_attr\b", body) and re.search(r",\s*allow\s*\(", body)
-        ):
+        if is_allow(code[m.end():j - 1]):
             hits.append(code.count("\n", 0, m.start()) + 1)
     return hits
 
@@ -66,6 +81,9 @@ def scan(roots):
     return found
 
 CASES = [
+    ("#![cfg_attr(test, doc = stringify!(a, allow(dead_code)))]\n", False),
+    ("#![cfg_attr(test, cfg_attr(unix, allow(dead_code)))]\n", True),
+    ("#![cfg_attr(any(test, unix), allow(dead_code))]\n", True),
     ("#![allow(dead_code)]\n", True),
     ("#!\n[\n  allow\n  (dead_code)]\n", True),
     ("#![/* ] */ allow(dead_code)]\n", True),
