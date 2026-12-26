@@ -1,0 +1,246 @@
+Cargo.lock
+  h_a25ade2a4fe7aa 1222,1231,1234-1246,1745,4480-4519,4733-4742,4986-4994,5638,6421-6431,7163-7172,7320-7325,7593,7602-7611,7686,7691-7701,8305-8342
+crates/doc/Cargo.toml
+  h_a25ade2a4fe7aa 16
+crates/doc/tests/pdf.rs
+  h_a25ade2a4fe7aa 85-96
+crates/doc/vendor_lopdf/.cargo-checksum.json
+  h_a25ade2a4fe7aa 1
+crates/doc/vendor_lopdf/.cargo_vcs_info.json
+  h_a25ade2a4fe7aa 1-7
+crates/doc/vendor_lopdf/.editorconfig
+  h_a25ade2a4fe7aa 1-12
+crates/doc/vendor_lopdf/CHANGELOG.md
+  h_a25ade2a4fe7aa 1-1750
+crates/doc/vendor_lopdf/Cargo.lock
+  h_a25ade2a4fe7aa 1-2392
+crates/doc/vendor_lopdf/Cargo.toml
+  h_a25ade2a4fe7aa 1-465
+crates/doc/vendor_lopdf/Cargo.toml.orig
+  h_a25ade2a4fe7aa 1-107
+crates/doc/vendor_lopdf/LICENSE
+  h_a25ade2a4fe7aa 1-21
+crates/doc/vendor_lopdf/README.md
+  h_a25ade2a4fe7aa 1-862
+crates/doc/vendor_lopdf/examples/add_barcode.rs
+  h_a25ade2a4fe7aa 1-105
+crates/doc/vendor_lopdf/examples/analyze_object_streams.rs
+  h_a25ade2a4fe7aa 1-211
+crates/doc/vendor_lopdf/examples/analyze_page_contents.rs
+  h_a25ade2a4fe7aa 1-173
+crates/doc/vendor_lopdf/examples/analyze_pdf.rs
+  h_a25ade2a4fe7aa 1-102
+crates/doc/vendor_lopdf/examples/analyze_references.rs
+  h_a25ade2a4fe7aa 1-178
+crates/doc/vendor_lopdf/examples/check_raw_objstream.rs
+  h_a25ade2a4fe7aa 1-136
+crates/doc/vendor_lopdf/examples/compress_existing_pdf.rs
+  h_a25ade2a4fe7aa 1-107
+crates/doc/vendor_lopdf/examples/create.rs
+  h_a25ade2a4fe7aa 1-130
+crates/doc/vendor_lopdf/examples/create_text_heavy_pdf.rs
+  h_a25ade2a4fe7aa 1-179
+crates/doc/vendor_lopdf/examples/debug_compression_detailed.rs
+  h_a25ade2a4fe7aa 1-111
+crates/doc/vendor_lopdf/examples/debug_compression_full.rs
+  h_a25ade2a4fe7aa 1-524
+crates/doc/vendor_lopdf/examples/debug_object_stream.rs
+  h_a25ade2a4fe7aa 1-66
+crates/doc/vendor_lopdf/examples/debug_save_with_objstreams.rs
+  h_a25ade2a4fe7aa 1-86
+crates/doc/vendor_lopdf/examples/decompression_bomb.rs
+  h_a25ade2a4fe7aa 1-123
+crates/doc/vendor_lopdf/examples/decrypt.rs
+  h_a25ade2a4fe7aa 1-60
+crates/doc/vendor_lopdf/examples/delete_outlines.rs
+  h_a25ade2a4fe7aa 1-46
+crates/doc/vendor_lopdf/examples/encrypt.rs
+  h_a25ade2a4fe7aa 1-252
+crates/doc/vendor_lopdf/examples/extract_text.rs
+  h_a25ade2a4fe7aa 1-189
+crates/doc/vendor_lopdf/examples/extract_toc.rs
+  h_a25ade2a4fe7aa 1-142
+crates/doc/vendor_lopdf/examples/final_compression_test.rs
+  h_a25ade2a4fe7aa 1-149
+crates/doc/vendor_lopdf/examples/inspect_object_stream.rs
+  h_a25ade2a4fe7aa 1-135
+crates/doc/vendor_lopdf/examples/merge.rs
+  h_a25ade2a4fe7aa 1-294
+crates/doc/vendor_lopdf/examples/object_streams.rs
+  h_a25ade2a4fe7aa 1-133
+crates/doc/vendor_lopdf/examples/print_annotations.rs
+  h_a25ade2a4fe7aa 1-96
+crates/doc/vendor_lopdf/examples/replace_partial_text.rs
+  h_a25ade2a4fe7aa 1-170
+crates/doc/vendor_lopdf/examples/rotate.rs
+  h_a25ade2a4fe7aa 1-63
+crates/doc/vendor_lopdf/examples/test_better_compression.rs
+  h_a25ade2a4fe7aa 1-205
+crates/doc/vendor_lopdf/examples/test_decryption.rs
+  h_a25ade2a4fe7aa 1-118
+crates/doc/vendor_lopdf/examples/test_direct_objstream.rs
+  h_a25ade2a4fe7aa 1-84
+crates/doc/vendor_lopdf/examples/test_filter_roundtrip.rs
+  h_a25ade2a4fe7aa 1-65
+crates/doc/vendor_lopdf/examples/test_metadata.rs
+  h_a25ade2a4fe7aa 1-33
+crates/doc/vendor_lopdf/examples/test_object_stream_creation.rs
+  h_a25ade2a4fe7aa 1-126
+crates/doc/vendor_lopdf/examples/test_object_stream_roundtrip.rs
+  h_a25ade2a4fe7aa 1-124
+crates/doc/vendor_lopdf/examples/test_real_pdf_compression_with_fix.rs
+  h_a25ade2a4fe7aa 1-92
+crates/doc/vendor_lopdf/examples/test_structural_compression.rs
+  h_a25ade2a4fe7aa 1-143
+crates/doc/vendor_lopdf/examples/verify_decryption.rs
+  h_a25ade2a4fe7aa 1-245
+crates/doc/vendor_lopdf/examples/verify_page_compression.rs
+  h_a25ade2a4fe7aa 1-95
+crates/doc/vendor_lopdf/examples/verify_pdf.rs
+  h_a25ade2a4fe7aa 1-64
+crates/doc/vendor_lopdf/examples/verify_trailer_compression_fix.rs
+  h_a25ade2a4fe7aa 1-90
+crates/doc/vendor_lopdf/rustfmt.toml
+  h_a25ade2a4fe7aa 1-6
+crates/doc/vendor_lopdf/src/bookmarks.rs
+  h_a25ade2a4fe7aa 1-156
+crates/doc/vendor_lopdf/src/cmap_section.rs
+  h_a25ade2a4fe7aa 1-28
+crates/doc/vendor_lopdf/src/common_data_structures/mod.rs
+  h_a25ade2a4fe7aa 1-106
+crates/doc/vendor_lopdf/src/content.rs
+  h_a25ade2a4fe7aa 1-46
+crates/doc/vendor_lopdf/src/creator.rs
+  h_a25ade2a4fe7aa 1-431
+crates/doc/vendor_lopdf/src/datetime.rs
+  h_a25ade2a4fe7aa 1-381
+crates/doc/vendor_lopdf/src/destinations.rs
+  h_a25ade2a4fe7aa 1-83
+crates/doc/vendor_lopdf/src/document.rs
+  h_a25ade2a4fe7aa 1-964
+crates/doc/vendor_lopdf/src/encodings/cmap.rs
+  h_a25ade2a4fe7aa 1-281
+crates/doc/vendor_lopdf/src/encodings/differences.rs
+  h_a25ade2a4fe7aa 1-48
+crates/doc/vendor_lopdf/src/encodings/glyphnames.rs
+  h_a25ade2a4fe7aa 1-3803
+crates/doc/vendor_lopdf/src/encodings/mappings.rs
+  h_a25ade2a4fe7aa 1-1820
+crates/doc/vendor_lopdf/src/encodings/mod.rs
+  h_a25ade2a4fe7aa 1-248
+crates/doc/vendor_lopdf/src/encryption.rs
+  h_a25ade2a4fe7aa 1-1048
+crates/doc/vendor_lopdf/src/encryption/algorithms.rs
+  h_a25ade2a4fe7aa 1-1577
+crates/doc/vendor_lopdf/src/encryption/crypt_filters.rs
+  h_a25ade2a4fe7aa 1-275
+crates/doc/vendor_lopdf/src/encryption/pkcs5.rs
+  h_a25ade2a4fe7aa 1-49
+crates/doc/vendor_lopdf/src/encryption/rc4.rs
+  h_a25ade2a4fe7aa 1-66
+crates/doc/vendor_lopdf/src/error.rs
+  h_a25ade2a4fe7aa 1-170
+crates/doc/vendor_lopdf/src/filters/mod.rs
+  h_a25ade2a4fe7aa 1
+crates/doc/vendor_lopdf/src/filters/png.rs
+  h_a25ade2a4fe7aa 1-153
+crates/doc/vendor_lopdf/src/font.rs
+  h_a25ade2a4fe7aa 1-188
+crates/doc/vendor_lopdf/src/incremental_document.rs
+  h_a25ade2a4fe7aa 1-132
+crates/doc/vendor_lopdf/src/lib.rs
+  h_a25ade2a4fe7aa 1-60
+crates/doc/vendor_lopdf/src/load_options.rs
+  h_a25ade2a4fe7aa 1-91
+crates/doc/vendor_lopdf/src/object.rs
+  h_a25ade2a4fe7aa 1-1733
+crates/doc/vendor_lopdf/src/object_stream.rs
+  h_a25ade2a4fe7aa 1-348
+crates/doc/vendor_lopdf/src/outlines.rs
+  h_a25ade2a4fe7aa 1-168
+crates/doc/vendor_lopdf/src/parser/cmap_parser.rs
+  h_a25ade2a4fe7aa 1-1163
+crates/doc/vendor_lopdf/src/parser/mod.rs
+  h_a25ade2a4fe7aa 1-1336
+crates/doc/vendor_lopdf/src/parser_aux.rs
+  h_a25ade2a4fe7aa 1-947
+crates/doc/vendor_lopdf/src/processor.rs
+  h_a25ade2a4fe7aa 1-308
+crates/doc/vendor_lopdf/src/reader.rs
+  h_a25ade2a4fe7aa 1-2007
+crates/doc/vendor_lopdf/src/save_options.rs
+  h_a25ade2a4fe7aa 1-83
+crates/doc/vendor_lopdf/src/toc.rs
+  h_a25ade2a4fe7aa 1-222
+crates/doc/vendor_lopdf/src/writer.rs
+  h_a25ade2a4fe7aa 1-834
+crates/doc/vendor_lopdf/src/xobject.rs
+  h_a25ade2a4fe7aa 1-259
+crates/doc/vendor_lopdf/src/xref.rs
+  h_a25ade2a4fe7aa 1-314
+crates/doc/vendor_lopdf/tests/annotation.rs
+  h_a25ade2a4fe7aa 1-100
+crates/doc/vendor_lopdf/tests/brotli_decode.rs
+  h_a25ade2a4fe7aa 1-92
+crates/doc/vendor_lopdf/tests/catalog_compression_integration_test.rs
+  h_a25ade2a4fe7aa 1-88
+crates/doc/vendor_lopdf/tests/decompression_bomb.rs
+  h_a25ade2a4fe7aa 1-318
+crates/doc/vendor_lopdf/tests/decryption.rs
+  h_a25ade2a4fe7aa 1-1604
+crates/doc/vendor_lopdf/tests/document_load_performance.rs
+  h_a25ade2a4fe7aa 1-40
+crates/doc/vendor_lopdf/tests/encrypted_object_stream_test.rs
+  h_a25ade2a4fe7aa 1-185
+crates/doc/vendor_lopdf/tests/extract_test.rs
+  h_a25ade2a4fe7aa 1-211
+crates/doc/vendor_lopdf/tests/font_test.rs
+  h_a25ade2a4fe7aa 1-35
+crates/doc/vendor_lopdf/tests/incremental_document.rs
+  h_a25ade2a4fe7aa 1-495
+crates/doc/vendor_lopdf/tests/linearized_objstm_test.rs
+  h_a25ade2a4fe7aa 1-131
+crates/doc/vendor_lopdf/tests/load_options_test.rs
+  h_a25ade2a4fe7aa 1-216
+crates/doc/vendor_lopdf/tests/metadata_test.rs
+  h_a25ade2a4fe7aa 1-335
+crates/doc/vendor_lopdf/tests/modify.rs
+  h_a25ade2a4fe7aa 1-168
+crates/doc/vendor_lopdf/tests/object_stream_comprehensive_test.rs
+  h_a25ade2a4fe7aa 1-532
+crates/doc/vendor_lopdf/tests/object_stream_edge_cases_test.rs
+  h_a25ade2a4fe7aa 1-186
+crates/doc/vendor_lopdf/tests/object_stream_methods_test.rs
+  h_a25ade2a4fe7aa 1-482
+crates/doc/vendor_lopdf/tests/object_stream_performance_test.rs
+  h_a25ade2a4fe7aa 1-166
+crates/doc/vendor_lopdf/tests/page_content.rs
+  h_a25ade2a4fe7aa 1-45
+crates/doc/vendor_lopdf/tests/save_options_xref_streams_test.rs
+  h_a25ade2a4fe7aa 1-128
+crates/doc/vendor_lopdf/tests/simple_object_stream_test.rs
+  h_a25ade2a4fe7aa 1-168
+crates/doc/vendor_lopdf/tests/stream_length_recovery.rs
+  h_a25ade2a4fe7aa 1-306
+crates/doc/vendor_lopdf/tests/trailer_reference_compression_test.rs
+  h_a25ade2a4fe7aa 1-360
+crates/doc/vendor_lopdf/tests/unicode.rs
+  h_a25ade2a4fe7aa 1-147
+crates/doc/vendor_lopdf/tests/utils.rs
+  h_a25ade2a4fe7aa 1-37
+crates/doc/vendor_lopdf/tests/xref_reconstruction.rs
+  h_a25ade2a4fe7aa 1-382
+crates/doc/vendor_lopdf/tests/xref_stream_bounds.rs
+  h_a25ade2a4fe7aa 1-231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ac881c76e262acb85197a76854359b134caa9cc2",
+  "prompts": {},
+  "humans": {
+    "h_a25ade2a4fe7aa": {
+      "author": "bl1nk-team <billlzzz18@gmail.com>"
+    }
+  }
+}
