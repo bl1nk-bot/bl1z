@@ -4,8 +4,9 @@
 ถ้าคุยกันในแชทแล้วตกลงร่วมกันในเรื่องที่ทำให้วิธีทำงานเปลี่ยน ให้เขียนลงไฟล์นี้ทันที (อย่าปล่อยเป็นคำพูด) เรื่องที่ไม่ทำให้วิธีทำงานเปลี่ยน และวิธีทำงานส่วนตัวของฝ่ายใดฝ่ายหนึ่ง ไม่ต้องเขียน
 
 ## ภาษา
-- คอมเมนต์ในโค้ด: **ภาษาไทย กระชับ** — ไม่ต้องมี `# Arguments` / `# Returns` / `# Examples` หรือ doctest รัว ๆ ในคอมเมนต์ที่ไม่ใช่ public API; public API (`pub`) ต้องมีตาม REVIEW.md และ STYLE.md
+- คอมเมนต์ในโค้ด: **ภาษาไทย กระชับ** — ไม่ต้องมี `# Arguments` / `# Returns` / `# Examples` หรือ doctest รัว ๆ ในคอมเมนต์ที่ไม่ใช่ public API; public API (`pub`) ต้องมี doc comment ที่มี `# Arguments`, `# Returns`, `# Examples` (doctest ต้องผ่าน)
 - เอกสารใน `docs/`: ภาษาไทย
+- **CHANGELOG ห้ามลบ** (ทุกภาษา) เพราะเป็นประวัติ — ตัดสินโดยเจ้าของ
 - ข้อความ UI ของแอป: อังกฤษก่อน แล้วค่อย i18n เป็นไทย
 
 ## สถาปัตยกรรม
@@ -13,10 +14,11 @@
 - core crates ห้ามมี GPUI / window / renderer; GUI อยู่ที่ `apps/mylist` และปิดหลัง feature `desktop`
 - search เป็น Query capability ตาม ADR-0001 ไม่ใช่ semantics แยก
 - local-first: แอปห้ามพึ่ง cloud service (เช่น mgrep); ใช้ capability ใน repo
-- ธีมใช้ชื่อคีย์และไฟล์ตามรูปแบบ Zed (schema v0.2.0) เพื่อให้ผู้ใช้ Zed ใช้ธีมของตนได้เลย (VSCode ยังไม่รองรับ); ตัวแปลงอยู่ที่ `mylist-core::zed_theme`
+- ธีมใช้ชื่อคีย์และไฟล์ตามรูปแบบ Zed (schema v0.2.0) เพื่อให้ผู้ใช้ Zed ใช้ธีมของตนได้เลย (VSCode ยังไม่รองรับ)
 - ปลั๊กอินมี 2 ชั้น core กับ external ตามนิยามใน `GLOSSARY.md`
 - **import เป็น core เท่านั้น** ห้ามเปิดให้ปลั๊กอินภายนอกทำ import (ตัวเดียวพังคือแอปตาย และเป็นทางเดียวที่ดึงลูกค้ามา); ยังไม่เริ่มเขียน importer จนกว่าเจ้าของสั่ง
 - วิว (บอร์ด ปฏิทิน แกลเลอรี) เป็นสินค้าของเรา ปลั๊กอินภายนอกไม่วาดวิว ปรับได้แค่ไฟล์ตั้งค่าวิว
+- **สรุปตาราง (summary) ข้ามค่าที่ไม่ใช่ตัวเลขจริงเงียบ ๆ** (NaN, inf) เหมือน Excel และ Notion ไม่แสดง error และไม่แจ้งผู้ใช้ — ตกลงโดยเจ้าของ (ก่อนหน้านี้เอไอเคยทำเป็นแสดง error ซึ่งถูกย้อน)
 
 ## วิธีทำงานกับเจ้าของ
 - คำพูดเจ้าของเชื่อถือได้ แต่ต้องตีความตามเจตนา ห้ามตีความตรงตัวอักษร
@@ -32,6 +34,10 @@
 - ติดตั้ง/ตรวจ system deps ของ GPUI: `scripts/setup-gpui-env.sh --check` หรือ `--install`;
   ทาง Docker: `docker compose -f docker/compose.dev.yml run --rm dev`
 - host แบบ headless เปิดหน้าต่าง GUI ไม่ได้ — ให้บอกคำสั่ง `cargo run -p mylist --features desktop` แทนการอ้างว่าตรวจด้วยตา
+- `scripts/verify.sh` ข้าม render probe เองเมื่อไม่มี `/dev/dri` และไม่มี `DISPLAY`/`WAYLAND_DISPLAY` จึงไม่ต้องใส่ `--no-render` บนเครื่องที่ไม่มี GPU
+- `.claude/settings.json` ของ repo มี hook ที่รัน `scripts/verify.sh --no-render` ก่อนทุก `git commit` (timeout 1200 วินาที เพราะ cold test ราว 10 นาที) ถ้าไม่ผ่านจะบล็อก commit
+- ก่อนลบ/รวมเอกสารหรือคอมเมนต์: `python3 tools/doc_inventory.py` แล้วอ่าน `dist/inventory.md` (~50 บรรทัด) แทนการเปิดอ่านทุกไฟล์; `dist/inventory.json` คือของให้เอไอเจาะต่อ
+- ก่อน `git rm` เอกสารทุกครั้ง: `python3 tools/doc_inventory.py --check <ไฟล์>` — `safe: true` เท่านั้นจึงลบ; `safe: false` แปลว่ายังมี refs ให้แก้/ย้ายก่อน
 
 ## กติกาแก้ไข
 ข้อตกลงตามที่นิยามไว้ต้นไฟล์ต้องถูกเขียนไว้ในไฟล์นี้; ถ้าโค้ดไม่ตรงกับข้อตกลง ให้แก้โค้ดหรืออัปเดตไฟล์นี้ทันที

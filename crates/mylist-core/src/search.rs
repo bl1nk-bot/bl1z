@@ -7,6 +7,7 @@
 //!   (`hashing_embed` เป็น baseline ที่ deterministic ไม่ต้องใช้โมเดล)
 
 use crate::{Dataset, Document};
+use nucleo_matcher::pattern::{Atom, AtomKind, CaseMatching, Normalization};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 
 /// ผลลัพธ์หนึ่งรายการ
@@ -24,9 +25,17 @@ pub fn search<'a>(dataset: &'a Dataset, query: &str, limit: usize) -> Vec<Search
     }
 
     let lower = needle.to_lowercase();
+    // คำค้นต้องผ่าน case folding และ Unicode normalization แบบเดียวกับที่ matcher
+    // ทำกับข้อความ ไม่งั้นคำค้นที่มี é จับ "café" ไม่ได้ (to_lowercase อย่างเดียวไม่พอ)
+    let atom = Atom::new(
+        needle,
+        CaseMatching::Ignore,
+        Normalization::Smart,
+        AtomKind::Fuzzy,
+        false,
+    );
     let mut matcher = Matcher::new(Config::DEFAULT);
     let mut hay_buf = Vec::new();
-    let mut needle_buf = Vec::new();
     let mut hits = Vec::new();
 
     for document in &dataset.documents {
@@ -55,7 +64,8 @@ pub fn search<'a>(dataset: &'a Dataset, query: &str, limit: usize) -> Vec<Search
             } else {
                 0
             };
-            let fuzzy = fuzzy_score(&mut matcher, text, needle, &mut hay_buf, &mut needle_buf)
+            let fuzzy = atom
+                .score(Utf32Str::new(text, &mut hay_buf), &mut matcher)
                 .map(|score| u32::from(score).saturating_mul(weight))
                 .unwrap_or(0);
             best = best.max(exact.saturating_add(fuzzy));
@@ -77,18 +87,6 @@ pub fn search<'a>(dataset: &'a Dataset, query: &str, limit: usize) -> Vec<Search
     });
     hits.truncate(limit);
     hits
-}
-
-fn fuzzy_score(
-    matcher: &mut Matcher,
-    haystack: &str,
-    needle: &str,
-    hay_buf: &mut Vec<char>,
-    needle_buf: &mut Vec<char>,
-) -> Option<u16> {
-    let haystack = Utf32Str::new(haystack, hay_buf);
-    let needle = Utf32Str::new(needle, needle_buf);
-    matcher.fuzzy_match(haystack, needle)
 }
 
 fn snippet(body: &str, lower_query: &str) -> String {

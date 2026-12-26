@@ -1,13 +1,29 @@
+# ทางเลือกของ docker/run.sh (สำหรับคนที่ถนัด compose)
+#
+#   docker compose -f docker/compose.dev.yml run --rm dev
+#   docker compose -f docker/compose.dev.yml run --rm dev cargo test -p mylist-core
+#
+# หลักการเดียวกับ run.sh: โค้ดอยู่บนเครื่อง (mount) — image มีแค่เครื่องมือ
 services:
   dev:
     build:
-      context: ..
-      dockerfile: docker/dev.Dockerfile
+      context: .
+      dockerfile: dev.Dockerfile
+    image: bl1z-dev
     working_dir: /work
     volumes:
       - ..:/work
-      - cargo-registry:/usr/local/cargo/registry
-    command: ["cargo", "check", "-p", "mylist", "--features", "desktop"]
+      - bl1z-cargo:/cargo
+      - bl1z-target:/target
+    environment:
+      CARGO_HOME: /cargo
+      CARGO_TARGET_DIR: /target
+      CARGO_TERM_COLOR: always
+    stdin_open: true
+    tty: true
+    init: true
+    command: ["bash"]
 
 volumes:
-  cargo-registry:
+  bl1z-cargo:
+  bl1z-target:

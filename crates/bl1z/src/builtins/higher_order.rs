@@ -320,7 +320,26 @@ pub fn range_to_array() -> BuiltinFunction {
         arity: 1,
         call: |args, _| match &args[0] {
             Value::Range { start, end, step } => {
-                let mut arr = Vec::new();
+                // range ที่ใหญ่เกินต้องเป็น error ก่อนจองหน่วยความจำ (สูตรมาจากไฟล์ใน vault)
+                const MAX_RANGE_ITEMS: i128 = 1_000_000;
+                let span = i128::from(*end) - i128::from(*start);
+                let step_size = i128::from(*step);
+                let count = if step_size == 0 || span.signum() != step_size.signum() {
+                    0
+                } else {
+                    (span.abs() + step_size.abs() - 1) / step_size.abs()
+                };
+                if count > MAX_RANGE_ITEMS {
+                    return Err(FormulaError::new(
+                        ErrorKind::FunctionError,
+                        "E501",
+                        &format!(
+                            "range_to_array สร้างได้ไม่เกิน {MAX_RANGE_ITEMS} ค่า แต่ range นี้มี {count}"
+                        ),
+                        None,
+                    ));
+                }
+                let mut arr = Vec::with_capacity(count as usize);
                 if *step > 0 {
                     let mut i = *start;
                     while i < *end {

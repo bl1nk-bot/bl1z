@@ -25,6 +25,12 @@ pub struct Settings {
     pub keymap: Vec<KeyBindingSpec>,
     #[serde(default, skip_serializing_if = "is_default_workspace")]
     pub workspace: WorkspaceSettings,
+    /// ฟอนต์ที่แอปใช้ (ค่าตั้ง — ไม่ hardcode ในโค้ดวิดเจ็ต)
+    #[serde(default, skip_serializing_if = "is_default_fonts")]
+    pub fonts: FontSettings,
+    /// รูปแบบไอคอน UI (ไอคอนหลักไม่สนใจค่านี้ — outline เสมอ)
+    #[serde(default, skip_serializing_if = "is_default_icons")]
+    pub icons: IconSettings,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -32,6 +38,47 @@ pub struct Settings {
 pub struct EditorSettings {
     pub autocomplete: bool,
     pub font_size: f32,
+}
+
+/// นโยบายรูปแบบไอคอน UI — มีผลกับไอคอนที่ไม่ใช่ "ไอคอนหลัก" เท่านั้น
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IconStyleSetting {
+    /// ตามสถานะ: ปิด = outline, เลือก/เปิดอยู่ = filled
+    #[default]
+    Auto,
+    /// เส้นทั้งหมด
+    Outline,
+    /// ทึบทั้งหมด (ยกเว้นไอคอนหลัก)
+    Filled,
+}
+
+/// ค่าตั้งไอคอน
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct IconSettings {
+    pub style: IconStyleSetting,
+}
+
+/// บทบาทของฟอนต์ในแอป — ค่าเริ่มต้นคือฟอนต์ที่ฝังมากับไบนารี
+///
+/// `ui` = chrome ทั้งแอป, `editor` = เนื้อหาโน้ต, `mono` = โค้ด/ตารางที่ต้องกว้างเท่ากัน
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FontSettings {
+    pub ui: String,
+    pub editor: String,
+    pub mono: String,
+}
+
+impl Default for FontSettings {
+    fn default() -> Self {
+        Self {
+            ui: "Geist".into(),
+            editor: "Geist".into(),
+            mono: "Geist Mono".into(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -61,6 +108,8 @@ impl Default for Settings {
             editor: EditorSettings::default(),
             keymap: Vec::new(),
             workspace: WorkspaceSettings::default(),
+            fonts: FontSettings::default(),
+            icons: IconSettings::default(),
         }
     }
 }
@@ -104,6 +153,14 @@ fn is_default_workspace(value: &WorkspaceSettings) -> bool {
     *value == WorkspaceSettings::default()
 }
 
+fn is_default_fonts(value: &FontSettings) -> bool {
+    *value == FontSettings::default()
+}
+
+fn is_default_icons(value: &IconSettings) -> bool {
+    *value == IconSettings::default()
+}
+
 impl Settings {
     /// `$XDG_CONFIG_HOME/mylist` หรือ `~/.config/mylist`
     pub fn config_dir() -> PathBuf {
@@ -119,15 +176,24 @@ impl Settings {
         Self::config_dir().join("settings.json")
     }
 
-    /// โหลด; ไม่มีไฟล์/ไฟล์เสีย = ใช้ค่าดีฟอลต์โดยไม่เขียนไฟล์
+    /// โหลด; ไม่มีไฟล์ = ใช้ค่าดีฟอลต์ (ไม่เขียนไฟล์)
     ///
-    /// ค่าดีฟอลต์อยู่ในโค้ด ไม่ต้อง materialize ลง `settings.json`;
-    /// ไฟล์เก็บเฉพาะค่าที่ผู้ใช้เปลี่ยน
-    pub fn load() -> Self {
-        match std::fs::read_to_string(Self::path()) {
-            Ok(text) => serde_json::from_str::<Settings>(&text).unwrap_or_default(),
-            Err(_) => Settings::default(),
-        }
+    /// ไฟล์ที่ **อ่านไม่ได้หรือ JSON เสีย = error** ไม่ใช่ค่าดีฟอลต์เงียบ ๆ —
+    /// ผู้ใช้ต้องรู้ว่าตั้งค่าถูกเพิกเฉย เพราะอ่านไม่ออก
+    pub fn load() -> Result<Self, SettingsError> {
+        let path = Self::path();
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(Settings::default());
+            }
+            Err(error) => return Err(SettingsError::Read { path, error }),
+        };
+        serde_json::from_str(&text).map_err(|error| SettingsError::Parse {
+            path,
+            line: error.line(),
+            message: error.to_string(),
+        })
     }
 
     pub fn save(&self) -> std::io::Result<()> {
@@ -136,11 +202,54 @@ impl Settings {
             std::fs::create_dir_all(parent)?;
         }
         let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        std::fs::write(path, text)
+        // atomic: ปิดแอปหรือไฟดับกลางการเขียนต้องไม่ทิ้ง settings.json ครึ่งไฟล์ (issue 89)
+        mylist_core::atomic_file::replace(&path, text.as_bytes())
     }
 
     pub fn is_dark(&self) -> bool {
         self.mode != "light"
+    }
+}
+
+/// อ่าน/แปลง settings.json ไม่ได้ — ต้องรายงานพร้อม path และบรรทัด
+#[derive(Debug)]
+pub enum SettingsError {
+    Read {
+        path: PathBuf,
+        error: std::io::Error,
+    },
+    Parse {
+        path: PathBuf,
+        line: usize,
+        message: String,
+    },
+}
+
+impl std::fmt::Display for SettingsError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Read { path, error } => {
+                write!(formatter, "อ่าน settings ไม่ได้: {} ({error})", path.display())
+            }
+            Self::Parse {
+                path,
+                line,
+                message,
+            } => write!(
+                formatter,
+                "settings.json ผิดรูปแบบที่ {} บรรทัด {line}: {message}",
+                path.display()
+            ),
+        }
+    }
+}
+
+impl std::error::Error for SettingsError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Read { error, .. } => Some(error),
+            Self::Parse { .. } => None,
+        }
     }
 }
 
@@ -162,6 +271,21 @@ mod tests {
         };
         let json = serde_json::to_string(&settings).unwrap();
         assert_eq!(json, r#"{"theme":"Tokyo Night"}"#);
+    }
+
+    #[test]
+    fn malformed_settings_file_is_an_error_not_a_silent_default() {
+        let dir = std::env::temp_dir().join(format!("mylist-settings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("mylist")).unwrap();
+        std::fs::write(dir.join("mylist/settings.json"), "{ not json").unwrap();
+        std::env::set_var("XDG_CONFIG_HOME", &dir);
+
+        let result = Settings::load();
+        std::env::remove_var("XDG_CONFIG_HOME");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(matches!(result, Err(SettingsError::Parse { .. })));
     }
 
     #[test]

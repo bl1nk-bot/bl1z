@@ -1,6 +1,6 @@
 # Rust build artifacts
+# (Cargo.lock ถูก commit — workspace นี้มี binary/app และ CI ใช้ --locked)
 target/
-Cargo.lock
 
 # Node.js / npm
 node_modules/
@@ -64,3 +64,7 @@ tests/snapshots/
 __pycache__/
 *.pyc
 skills-log.json
+
+# สถานะและโน้ตของเครื่องมือ AI บนเครื่องแต่ละคน
+.learning-mode/
+.cursor/hooks/state/

@@ -1,0 +1,66 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":dependencyDashboard", ":semanticCommits"],
+  "timezone": "Asia/Bangkok",
+  "schedule": ["before 6am on the first day of the month"],
+  "prConcurrentLimit": 2,
+  "prHourlyLimit": 1,
+  "rangeStrategy": "bump",
+  "rebaseWhen": "conflicted",
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 6am on the first day of the month"]
+  },
+  "packageRules": [
+    {
+      "description": "Cargo patch/minor รวมเป็น PR เดียว + automerge เมื่อ CI เขียว",
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["patch", "minor"],
+      "groupName": "cargo patch+minor",
+      "automerge": true,
+      "automergeType": "pr",
+      "labels": ["dependencies", "rust"]
+    },
+    {
+      "description": "major แยก PR และไม่ automerge (ต้องอ่าน breaking changes)",
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["major"],
+      "groupName": null,
+      "automerge": false,
+      "labels": ["dependencies", "rust", "major"]
+    },
+    {
+      "description": "dev-dependencies ไม่กระทบผู้ใช้ → รวมกัน automerge ได้",
+      "matchManagers": ["cargo"],
+      "matchDepTypes": ["dev-dependencies"],
+      "groupName": "cargo dev-deps",
+      "automerge": true
+    },
+    {
+      "description": "GPUI ถูก pin ด้วย rev และ API เปลี่ยนบ่อย → อัปเดตมือเท่านั้น",
+      "matchPackageNames": ["gpui", "gpui_platform", "gpui-component", "gpui-kit"],
+      "enabled": false
+    },
+    {
+      "description": "GitHub Actions: รวมเป็น PR เดียว automerge ได้ (Renovate คงรูปแบบ SHA)",
+      "matchManagers": ["github-actions"],
+      "groupName": "github-actions",
+      "automerge": true,
+      "pinDigests": true,
+      "labels": ["ci"]
+    },
+    {
+      "description": "image ของ docker (dev/app) — ขยับเมื่อตั้งใจ ไม่ automerge",
+      "matchManagers": ["dockerfile"],
+      "groupName": "docker images",
+      "automerge": false,
+      "labels": ["docker"]
+    }
+  ],
+  "pinDigests": true,
+  "ignorePaths": ["docs/**", "target/**"],
+  "vulnerabilityAlerts": {
+    "labels": ["security"],
+    "schedule": ["at any time"]
+  }
+}
