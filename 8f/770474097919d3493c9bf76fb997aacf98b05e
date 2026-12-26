@@ -1,0 +1,32 @@
+crates/doc/README.md
+  h_a25ade2a4fe7aa 1,4,19-20,50-51
+crates/doc/SUPPORTED.md
+  h_a25ade2a4fe7aa 26
+crates/doc/src/converter/pdf.rs
+  h_a25ade2a4fe7aa 42-50,55
+crates/doc/src/lib.rs
+  h_a25ade2a4fe7aa 4
+crates/doc/tests/pdf.rs
+  h_a25ade2a4fe7aa 106-130
+docs/NEXT-STEPS.md
+  h_a25ade2a4fe7aa 11
+docs/checkpoints/2026-12-02-document-store.md
+  h_a25ade2a4fe7aa 1-74
+docs/checkpoints/2026-12-06-mylist-app.md
+  h_a25ade2a4fe7aa 1-23
+docs/checkpoints/index.md
+  h_a25ade2a4fe7aa 1-6
+tasks/plan.md
+  h_a25ade2a4fe7aa 33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8f770474097919d3493c9bf76fb997aacf98b05e",
+  "prompts": {},
+  "humans": {
+    "h_a25ade2a4fe7aa": {
+      "author": "bl1nk-team <billlzzz18@gmail.com>"
+    }
+  }
+}
