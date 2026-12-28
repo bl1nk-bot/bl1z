@@ -38,3 +38,6 @@ gpui-wgpu = { package = "gpui_renderer_wgpu", version = "=0.3.0", optional = tru
 
 [dev-dependencies]
 tempfile = "3"
+
+[lints]
+workspace = true
