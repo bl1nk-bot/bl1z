@@ -89,17 +89,17 @@ fn render_markdown(markdown: &str) -> Vec<RenderedLine> {
                 continue;
             }
         }
-        if let Some(rest) = line.strip_prefix("- ") {
-            if !rest.is_empty() {
-                for wrapped in wrap(&format!("- {rest}"), chars_for(12.0)) {
-                    out.push(RenderedLine {
-                        text: wrapped,
-                        size: 12.0,
-                        bold: false,
-                    });
-                }
-                continue;
+        if let Some(rest) = line.strip_prefix("- ")
+            && !rest.is_empty()
+        {
+            for wrapped in wrap(&format!("- {rest}"), chars_for(12.0)) {
+                out.push(RenderedLine {
+                    text: wrapped,
+                    size: 12.0,
+                    bold: false,
+                });
             }
+            continue;
         }
         for wrapped in wrap(line, chars_for(12.0)) {
             out.push(RenderedLine {

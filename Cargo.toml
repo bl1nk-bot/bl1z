@@ -9,8 +9,16 @@ members = [
     "crates/base-view",
     "crates/bl1z",
     "crates/doc",
+    "crates/plugin",
     "crates/mylist-core",
 ]
+# บิ้ว dev: crate ของเราเก็บแค่ตารางบรรทัด dependency ไม่เก็บ debuginfo (target/ เล็กลงมาก)
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 opt-level = 3
 lto = true
