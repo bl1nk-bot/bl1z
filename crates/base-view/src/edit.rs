@@ -56,18 +56,35 @@ pub fn set_formula(
     }
     formulas.insert(name.into(), expression.into());
     let label = label.trim();
-    let labelled = top
-        .get("properties")
-        .and_then(|all| all.get(&column))
-        .is_some_and(|property| property.get("displayName").is_some());
+    // คีย์ชื่อที่หัวคอลัมน์ใช้จริง: ตามที่ `order` เขียน (`note.formula.x`) ถ้าคีย์นั้นตั้งชื่อไว้
+    let has_label = |key: &str| {
+        top.get("properties")
+            .and_then(|all| all.get(key))
+            .is_some_and(|property| property.get("displayName").is_some())
+    };
+    let written = top
+        .get("views")
+        .and_then(|views| views.get(view_index))
+        .and_then(|view| view.get("order")?.as_sequence())
+        .and_then(|order| {
+            order
+                .iter()
+                .filter_map(Value::as_str)
+                .find(|item| crate::project::note_property(item) == column)
+        });
+    let key = written
+        .filter(|key| has_label(key))
+        .unwrap_or(&column)
+        .to_owned();
+    let labelled = has_label(&key);
     if label.is_empty() {
         if labelled {
-            let property = entry(mapping(entry(top, "properties"))?, &column);
+            let property = entry(mapping(entry(top, "properties"))?, &key);
             mapping(property)?.remove("displayName");
         }
     } else if new || labelled || label != name {
         // แก้แค่สูตรของคอลัมน์ที่ไม่เคยตั้งชื่อ ต้องไม่ทำให้หัวคอลัมน์เปลี่ยน
-        let property = entry(mapping(entry(top, "properties"))?, &column);
+        let property = entry(mapping(entry(top, "properties"))?, &key);
         mapping(property)?.insert("displayName".into(), label.into());
     }
     let view = top
@@ -80,7 +97,11 @@ pub fn set_formula(
         *order = Value::Sequence(shown.iter().map(|key| key.as_str().into()).collect());
     }
     let order = order.as_sequence_mut().ok_or("order must be a list")?;
-    if !order.iter().any(|item| item.as_str() == Some(&column)) {
+    let listed = order
+        .iter()
+        .filter_map(Value::as_str)
+        .any(|item| crate::project::note_property(item) == column);
+    if !listed {
         order.push(column.into());
     }
     let new = serde_yaml::to_string(&root).map_err(|error| error.to_string())?;
@@ -174,6 +195,15 @@ mod tests {
         // ลบชื่อในกล่อง = กลับไปไม่มีชื่อ ไม่ใช่หัวคอลัมน์ว่าง
         let cleared = set_formula(&named, 0, "m", " ", "2", &[], false).unwrap();
         assert_eq!(label(&cleared, "formula.m"), None);
+    }
+
+    #[test]
+    fn note_prefixed_column_is_edited_in_place() {
+        let yaml = "formulas:\n  m: '1'\nproperties:\n  note.formula.m:\n    displayName: Old\nviews:\n  - type: table\n    name: T\n    order: [note.formula.m]\n";
+        let new = set_formula(yaml, 0, "m", "New", "2", &[], false).unwrap();
+        let base = crate::BaseFile::parse(&new).unwrap();
+        assert_eq!(base.views[0].order, ["note.formula.m"]);
+        assert_eq!(base.display_name(&base.views[0], "formula.m"), Some("New"));
     }
 
     #[test]

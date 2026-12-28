@@ -2,16 +2,18 @@
 
 use crate::palette::Palette;
 use crate::views::ViewModel;
+use base_view::formula::FormulaError;
 use base_view::Table;
 use gpui::component::input::{Input, InputState};
 use gpui::prelude::*;
 use gpui::{div, px, App, Entity, SharedString};
 use mylist_core::i18n::I18n;
+use std::time::Duration;
 
 /// จำนวนแถวที่ลองคำนวณระหว่างพิมพ์ (รันบน UI thread จึงต้องเล็ก)
 const PREVIEW_ROWS: usize = 20;
-/// เวลาสูงสุดของการตรวจหนึ่งครั้ง สูตรหนักต้องไม่ทำให้พิมพ์ค้าง
-const PREVIEW_LIMIT: std::time::Duration = std::time::Duration::from_millis(200);
+/// เวลาสูงสุดของการตรวจตอนพิมพ์ สูตรหนักต้องไม่ทำให้พิมพ์ค้าง
+pub const PREVIEW_LIMIT: Duration = Duration::from_millis(200);
 
 pub struct FormulaEditor {
     /// ชื่อสูตรที่กำลังแก้; None = คอลัมน์ใหม่ (ใช้ชื่อที่แสดงเป็นชื่อสูตร)
@@ -20,7 +22,8 @@ pub struct FormulaEditor {
     // shortcut: ช่องสูตรบรรทัดเดียว; สูตรยาวค่อยเปลี่ยนเป็น textarea
     pub expression: Entity<InputState>,
     /// ผลตรวจล่าสุด คิดเมื่อข้อความเปลี่ยน ไม่คิดตอนวาดจอ
-    pub status: Result<(), String>,
+    /// `Ok(false)` = ยังตรวจไม่จบในงบเวลา
+    pub status: Result<bool, String>,
 }
 
 impl FormulaEditor {
@@ -31,7 +34,13 @@ impl FormulaEditor {
     }
 
     /// `Err` = ข้อความบอกว่าสูตรผิดตรงไหน (ลองกับแถวที่เห็นอยู่จริง)
-    pub fn check(&self, model: &ViewModel, i18n: &I18n, cx: &App) -> Result<(), String> {
+    pub fn check(
+        &self,
+        model: &ViewModel,
+        i18n: &I18n,
+        limit: Duration,
+        cx: &App,
+    ) -> Result<bool, String> {
         let name = self.target(cx).0;
         if let Some(key) = name_problem(&model.formulas, self.name.is_none(), &name) {
             return Err(i18n.t(key).to_owned());
@@ -41,6 +50,7 @@ impl FormulaEditor {
             &model.formulas,
             &name,
             self.expression.read(cx).value().as_ref(),
+            limit,
         )
     }
 }
@@ -65,7 +75,8 @@ fn check(
     formulas: &std::collections::BTreeMap<String, String>,
     name: &str,
     expression: &str,
-) -> Result<(), String> {
+    limit: Duration,
+) -> Result<bool, String> {
     base_view::expr::compile(expression).map_err(|error| error.to_string())?;
     let mut formulas = formulas.clone();
     formulas.insert(name.to_owned(), expression.to_owned());
@@ -73,13 +84,17 @@ fn check(
         columns: table.columns.clone(),
         rows: table.rows.iter().take(PREVIEW_ROWS).cloned().collect(),
     };
-    let budget = base_view::formula::TableBudget::new(PREVIEW_LIMIT);
+    let budget = base_view::formula::TableBudget::new(limit);
     let column = format!("formula.{name}");
-    let report = base_view::formula::apply(&mut sample, &formulas, &[column], &budget)
-        .map_err(|error| error.to_string())?;
+    let report = match base_view::formula::apply(&mut sample, &formulas, &[column], &budget) {
+        Ok(report) => report,
+        // หมดงบ = ยังไม่รู้ว่าใช้ได้ไหม ไม่ใช่สูตรผิด
+        Err(FormulaError::Timeout { .. }) => return Ok(false),
+        Err(error) => return Err(error.to_string()),
+    };
     match report.cell_errors.into_iter().find(|e| e.formula == name) {
         Some(error) => Err(error.message),
-        None => Ok(()),
+        None => Ok(true),
     }
 }
 
@@ -151,8 +166,12 @@ mod tests {
             }],
         };
         let none = Default::default();
-        assert!(check(&table, &none, "m", "price / 12").is_ok());
-        assert!(check(&table, &none, "m", "price +").is_err());
-        assert!(check(&table, &none, "m", "nope(price)").is_err());
+        let full = super::Duration::from_secs(2);
+        assert_eq!(check(&table, &none, "m", "price / 12", full), Ok(true));
+        // หมดงบไม่ใช่สูตรผิด
+        let zero = super::Duration::ZERO;
+        assert_eq!(check(&table, &none, "m", "price / 12", zero), Ok(false));
+        assert!(check(&table, &none, "m", "price +", full).is_err());
+        assert!(check(&table, &none, "m", "nope(price)", full).is_err());
     }
 }

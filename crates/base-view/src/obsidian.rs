@@ -115,6 +115,39 @@ impl BaseFile {
         serde_yaml::from_str(yaml)
     }
 
+    /// `displayName` ที่หัวคอลัมน์ของวิวใช้: ดูคีย์ตามที่เขียนใน `order` (เช่น `note.formula.m`)
+    /// ก่อน แล้วจึงดูชื่อคอลัมน์
+    ///
+    /// # Arguments
+    ///
+    /// * `view` - วิวที่กำลังแสดง
+    /// * `column` - ชื่อคอลัมน์ที่ตัด `note.` แล้ว
+    ///
+    /// # Returns
+    ///
+    /// ชื่อที่ตั้งไว้ หรือ `None`
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let base = base_view::BaseFile::parse(
+    ///     "properties:\n  note.formula.m:\n    displayName: M\nviews:\n  - type: table\n    name: T\n    order: [note.formula.m]\n",
+    /// )
+    /// .unwrap();
+    /// assert_eq!(base.display_name(&base.views[0], "formula.m"), Some("M"));
+    /// ```
+    pub fn display_name(&self, view: &View, column: &str) -> Option<&str> {
+        let written = view
+            .order
+            .iter()
+            .find(|property| crate::project::note_property(property) == column);
+        written
+            .map(String::as_str)
+            .into_iter()
+            .chain([column])
+            .find_map(|name| self.properties.get(name)?.display_name.as_deref())
+    }
+
     /// ชื่อคอลัมน์ของ view: `order` ตามลำดับ + displayName จาก `properties`
     ///
     /// ชื่อแบบ Obsidian `note.status` เป็นคอลัมน์ `status` (ช่องของแถวไม่มี `note.` นำหน้า)

@@ -66,6 +66,8 @@ mode:
   edit: Edit
   preview: Preview
 formula:
+  unchecked: "Too slow to check while typing; it is checked again on save."
+  too_slow: "This formula takes too long for this table, so it was not saved."
   name_missing: "Name the column first."
   name_taken: "A formula with this name already exists."
   name: "Display name"

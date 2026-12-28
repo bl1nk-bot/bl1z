@@ -482,14 +482,15 @@ impl EditorView {
             name: name.map(str::to_owned),
             label,
             expression,
-            status: Ok(()),
+            status: Ok(true),
         });
         self.check_formula(cx);
     }
 
     fn check_formula(&mut self, cx: &mut Context<Self>) {
         if let (Some(editor), Some(model)) = (&mut self.formula_editor, &self.view) {
-            editor.status = editor.check(model, &self.i18n, cx);
+            let limit = crate::formula_editor::PREVIEW_LIMIT;
+            editor.status = editor.check(model, &self.i18n, limit, cx);
         }
         cx.notify();
     }
@@ -502,8 +503,18 @@ impl EditorView {
         let Some(path) = model.base_path.clone() else {
             return;
         };
-        // สูตรที่กล่องบอกว่าใช้ไม่ได้ ห้ามเขียนลงไฟล์ (ข้อความอยู่บนกล่องแล้ว)
-        if editor.check(model, &self.i18n, cx).is_err() {
+        // ก่อนเขียนตรวจด้วยงบเต็มเท่าตอนโหลดตาราง ไม่ใช่งบสั้นของตอนพิมพ์
+        let limit = base_view::formula::TABLE_EVAL_LIMIT;
+        let problem = match editor.check(model, &self.i18n, limit, cx) {
+            Ok(true) => None,
+            Ok(false) => Some(self.i18n.t("formula.too_slow").to_owned()),
+            Err(message) => Some(message),
+        };
+        if let Some(problem) = problem {
+            if let Some(editor) = &mut self.formula_editor {
+                editor.status = Err(problem);
+            }
+            cx.notify();
             return;
         }
         let (name, label) = editor.target(cx);
@@ -545,7 +556,13 @@ impl EditorView {
         let status = editor
             .status
             .clone()
-            .map(|()| text("formula.valid"))
+            .map(|checked| {
+                text(if checked {
+                    "formula.valid"
+                } else {
+                    "formula.unchecked"
+                })
+            })
             .map_err(SharedString::from);
         let save = text_button("formula-save", text("formula.save"))
             .on_click(cx.listener(|this, _, _, cx| this.save_formula(cx)))
@@ -1932,8 +1949,8 @@ fn prepare_view(
         .formulas
         .keys()
         .filter_map(|name| {
-            let property = base.properties.get(&format!("formula.{name}"))?;
-            Some((name.clone(), property.display_name.clone()?))
+            let label = base.display_name(view, &format!("formula.{name}"))?;
+            Some((name.clone(), label.to_owned()))
         })
         .collect();
     model.base_path = Some(path.clone());
