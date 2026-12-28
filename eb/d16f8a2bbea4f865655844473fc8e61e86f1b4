@@ -1,0 +1,14 @@
+.gitignore
+  h_a25ade2a4fe7aa 70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ebd16f8a2bbea4f865655844473fc8e61e86f1b4",
+  "prompts": {},
+  "humans": {
+    "h_a25ade2a4fe7aa": {
+      "author": "bl1nk-team <billlzzz18@gmail.com>"
+    }
+  }
+}
