@@ -54,7 +54,6 @@ criterion-*
 *.cdx.json
 sbom.json
 nul
-context*.json
 
 # Snapshot files (insta)
 *.snap
@@ -63,9 +62,9 @@ tests/snapshots/
 # Python
 __pycache__/
 *.pyc
-skills-log.json
 
 # สถานะและโน้ตของเครื่องมือ AI บนเครื่องแต่ละคน
 .learning-mode/
 .cursor/hooks/state/
 zed-neon/
+skills-lock.json
