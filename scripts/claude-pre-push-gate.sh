@@ -60,6 +60,9 @@ def alias_pushes(sub, depth):
 
 def pushes(cmd, depth=0):
     cmd = cmd.replace("\\\n", "")  # ต่อบรรทัดที่ลงท้ายด้วย backslash
+    # ในคำพูดเดี่ยว $( กับ ` เป็นตัวหนังสือ จึงซ่อนไว้จนกว่าจะส่งให้ shell อีกชั้น
+    cmd = re.sub(r""""(?:\\.|[^"\\])*"|\\.|'[^']*'""",
+                 lambda m: m[0].replace("$(", "\1(").replace("`", "\2") if m[0][0] == "'" else m[0], cmd)
     cmd = re.sub(r"`([^`]*)`", r"$(\1)", cmd).replace("\n", " ; ")
     try:
         lex = shlex.shlex(cmd, posix=True, punctuation_chars=True)
@@ -69,7 +72,7 @@ def pushes(cmd, depth=0):
         return bool(re.search(r"\bgit\b.*\bpush\b", cmd, re.S))
     for i, tok in enumerate(t):
         # ข้อความที่ซ้อนคำสั่ง เช่น bash -c 'git push'
-        if depth < 5 and re.search(r"\s", tok) and runs_as_command(t, i) and pushes(tok, depth + 1):
+        if depth < 5 and re.search(r"\s", tok) and runs_as_command(t, i) and pushes(tok.replace("\1", "$").replace("\2", "`"), depth + 1):
             return True
         if os.path.basename(tok) != "git" or not at_command_position(t, i):
             continue

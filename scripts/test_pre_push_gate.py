@@ -3,7 +3,9 @@
 import json
 import pathlib
 import re
+import subprocess
 import sys
+import tempfile
 
 root = pathlib.Path(__file__).resolve().parent.parent
 sh = (root / "scripts/claude-pre-push-gate.sh").read_text(encoding="utf-8")
@@ -18,6 +20,7 @@ PUSH = [
     "git \\\npush", "git push \\\n  origin x", "{ git push; }",
     "if false; then :; elif git push; then :; fi", "eval git push", "eval 'git push'",
     "bash -cx 'git push'", "bash -ce 'git push'", "sh -c -x 'git push'",
+    "bash -c 'echo $(git push)'", "bash -c 'echo `git push`'",
     "sudo -E git push", "env -i git push", "nice -n 5 git push", "timeout 60 git push",
     "/usr/bin/env git push", ">log git push", "2>&1 git push", "A=1 git push",
     'echo "$(git push)"', 'echo "`git push`"', "echo `git push`", "a; git push",
@@ -25,14 +28,25 @@ PUSH = [
 NOT_PUSH = [
     'echo "git push"', 'git commit -m "git push"', "grep -r 'git push' .",
     "echo git push", "git status", "a; echo git push", "grep -rc 'git push' .",
+    "echo '`git push`'", "echo '$(git push)'",
 ]
 bad = [f"ควรจับ: {c!r}" for c in PUSH if not ns["pushes"](c)]
 bad += [f"ไม่ควรจับ: {c!r}" for c in NOT_PUSH if ns["pushes"](c)]
 
+# alias ของ git ที่ชี้ไป push ทั้งแบบตรง ซ้อน และแบบ shell (!)
+with tempfile.TemporaryDirectory() as repo:
+    subprocess.run(["git", "init", "-q", repo], check=True)
+    for name, value in {"zz-p": "push", "zz-pp": "zz-p -f", "zz-sh": "!git push", "zz-st": "status"}.items():
+        subprocess.run(["git", "-C", repo, "config", "alias." + name, value], check=True)
+    ns["cwd"] = repo
+    bad += [f"ควรจับ alias: {a}" for a in ("zz-p", "zz-pp", "zz-sh") if not ns["pushes"](f"git {a}")]
+    if ns["pushes"]("git zz-st"):
+        bad.append("ไม่ควรจับ alias: zz-st")
+
 settings = json.loads((root / ".claude/settings.json").read_text(encoding="utf-8"))
-hooks = [h for e in settings["hooks"]["PreToolUse"] for h in e["hooks"]]
+hooks = [h for e in settings["hooks"]["PreToolUse"] if e.get("matcher") == "Bash" for h in e["hooks"]]
 if not any("claude-pre-push-gate.sh" in h["command"] for h in hooks):
     bad.append("ยังไม่ได้ลงทะเบียน hook ใน .claude/settings.json")
 
-print("\n".join(bad) or f"pre-push gate ok: {len(PUSH) + len(NOT_PUSH)} กรณี")
+print("\n".join(bad) or f"pre-push gate ok: {len(PUSH) + len(NOT_PUSH) + 4} กรณี")
 sys.exit(1 if bad else 0)
