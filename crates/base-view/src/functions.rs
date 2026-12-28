@@ -3,6 +3,7 @@
 //! bl1z เป็นเจ้าของ runtime; ไฟล์นี้แค่เพิ่มฟังก์ชันที่ Bases กำหนด (`today`/`duration`/`list`/`number` และชุดที่ต้องรู้จัก `file`)
 //! เรียกแบบ method ได้: `file.hasTag("x")` = `hasTag(file, "x")`
 
+use bl1z::builtins::date::parse_timestamp;
 use bl1z::error::ErrorKind;
 use bl1z::functions::BuiltinFunction;
 use bl1z::value::Duration;
@@ -148,12 +149,23 @@ pub(crate) fn register(registry: &mut FunctionRegistry) {
         call: |args, _| match &args[0] {
             Value::Number(n) => Ok(Value::Number(*n)),
             Value::Bool(b) => Ok(Value::Number(f64::from(u8::from(*b)))),
-            Value::String(text) => text.trim().parse::<f64>().map(Value::Number).map_err(|_| {
-                error(
-                    ErrorKind::FunctionError,
-                    format!("number แปลง `{text}` ไม่ได้"),
-                )
-            }),
+            // ข้อความวันที่ (เช่น `file.mtime`) ได้ millisecond เหมือน DateTime
+            Value::String(text) => text
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .or_else(|| {
+                    parse_timestamp(text.trim())
+                        .ok()
+                        .map(|ts| ts.as_millisecond() as f64)
+                })
+                .map(Value::Number)
+                .ok_or_else(|| {
+                    error(
+                        ErrorKind::FunctionError,
+                        format!("number แปลง `{text}` ไม่ได้"),
+                    )
+                }),
             Value::DateTime(ts) => Ok(Value::Number(ts.as_millisecond() as f64)),
             other => Err(error(
                 ErrorKind::TypeError,
@@ -282,6 +294,19 @@ mod tests {
         register(&mut registry);
         let ast = parse(&tokenize(source)?)?;
         evaluate(&ast, &Context::new(), &registry)
+    }
+
+    #[test]
+    fn number_reads_date_strings_as_milliseconds() {
+        assert_eq!(
+            eval(r#"number("1970-01-02")"#),
+            Ok(Value::Number(86_400_000.0))
+        );
+        assert_eq!(
+            eval(r#"number("1970-01-01T00:00:01Z")"#),
+            Ok(Value::Number(1000.0))
+        );
+        assert!(eval(r#"number("abc")"#).is_err());
     }
 
     #[test]
