@@ -574,7 +574,6 @@ fn render_labeled_input(
 /// value from `resolved` and subscribing for write-back to `value_binding`'s
 /// path. The entity is cached in [`Walk::text_states`]; the subscription lives
 /// in [`Walk::subscriptions`].
-#[expect(clippy::too_many_arguments, reason = "ยังไม่ได้รวมพารามิเตอร์เป็น struct")]
 fn ensure_input_state(
     walk: &Walk,
     ctx: &ComponentContext,
@@ -714,7 +713,6 @@ pub(super) fn render_slider(
 
 /// Lazily create (or fetch) the [`SliderState`] for `id`, configuring min/max/
 /// step and seeding `value`. Subscribed once for write-back to the binding.
-#[expect(clippy::too_many_arguments, reason = "ยังไม่ได้รวมพารามิเตอร์เป็น struct")]
 fn ensure_slider_state(
     walk: &Walk,
     id: &str,
