@@ -29,8 +29,8 @@ fn require_datetime_or_string(value: &Value) -> Result<jiff::Timestamp, FormulaE
 
 /// แปลงข้อความวันที่ ISO 8601 เป็น `jiff::Timestamp` ด้วยกติกาเดียวกับฟังก์ชันวันที่ในสูตร
 ///
-/// ลองแบบมีเวลาและ offset ก่อน (`2024-01-15T10:30:00+07:00`) แล้วจึงลองวันที่ล้วน
-/// (`2024-01-15` นับเป็นเที่ยงคืน UTC)
+/// ลองแบบมีเวลาและ offset ก่อน (`2024-01-15T10:30:00+07:00`) แล้วจึงลองแบบไม่มี offset
+/// ซึ่งนับเป็น UTC: มีเวลา (`2024-01-15T10:30:00`) หรือวันที่ล้วน (`2024-01-15` คือเที่ยงคืน)
 ///
 /// # Arguments
 ///
@@ -47,6 +47,8 @@ fn require_datetime_or_string(value: &Value) -> Result<jiff::Timestamp, FormulaE
 /// let early = parse_timestamp("2024-03-01T10:00:00+07:00").unwrap();
 /// let late = parse_timestamp("2024-03-01T09:00:00Z").unwrap();
 /// assert!(early < late);
+/// // ไม่มี offset นับเป็น UTC
+/// assert_eq!(parse_timestamp("2024-03-01T09:00:00").unwrap(), late);
 /// assert!(parse_timestamp("1 มีนา").is_err());
 /// ```
 pub fn parse_timestamp(s: &str) -> Result<jiff::Timestamp, FormulaError> {
