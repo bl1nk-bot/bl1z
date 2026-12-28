@@ -52,7 +52,8 @@ fn require_datetime_or_string(value: &Value) -> Result<jiff::Timestamp, FormulaE
 pub fn parse_timestamp(s: &str) -> Result<jiff::Timestamp, FormulaError> {
     jiff::Timestamp::from_str(s)
         .or_else(|_| {
-            jiff::civil::Date::from_str(s)
+            // civil::DateTime รับวันที่ล้วนด้วย (เป็นเที่ยงคืน) และไม่ทิ้งเวลา
+            jiff::civil::DateTime::from_str(s)
                 .and_then(|d| d.to_zoned_datetime(jiff::tz::TimeZone::UTC).map(|z| z.timestamp()))
         })
         .map_err(|_| {
@@ -382,6 +383,18 @@ pub fn date_diff() -> BuiltinFunction {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn datetime_without_offset_keeps_its_time() {
+        let ts = super::parse_timestamp("1970-01-01T00:00:01").unwrap();
+        assert_eq!(ts.as_millisecond(), 1000);
+        // literal @ ต้องได้ค่าเดียวกัน
+        let ast = crate::parse(&crate::tokenize(r#"@"1970-01-01T00:00:01""#).unwrap()).unwrap();
+        assert_eq!(
+            crate::evaluate(&ast, &crate::Context::new(), &Default::default()),
+            Ok(crate::Value::DateTime(ts))
+        );
+    }
+
     use super::*;
 
     fn call_fn(f: BuiltinFunction, args: Vec<Value>) -> Result<Value, FormulaError> {

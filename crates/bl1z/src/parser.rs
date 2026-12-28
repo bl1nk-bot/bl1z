@@ -398,29 +398,14 @@ impl<'a> Parser<'a> {
                 };
                 let date_str = self.tokens[self.pos - 1].lexeme.clone();
 
-                // Use a robust parsing logic: try Timestamp directly, then Civil Date
-                let parsed = date_str
-                    .parse::<jiff::Timestamp>()
-                    .or_else(|_| {
-                        date_str.parse::<jiff::civil::Date>().and_then(|d| {
-                            d.to_zoned_datetime(jiff::tz::TimeZone::UTC)
-                                .map(|z| z.timestamp())
-                        })
-                    })
-                    .or_else(|_| {
-                        date_str.parse::<jiff::civil::DateTime>().and_then(|dt| {
-                            dt.to_zoned_datetime(jiff::tz::TimeZone::UTC)
-                                .map(|z| z.timestamp())
-                        })
-                    })
-                    .map_err(|_| {
-                        FormulaError::new(
-                            ErrorKind::ParseError,
-                            "E210",
-                            &format!("Cannot parse DateTime from '{}'", date_str),
-                            Some(span),
-                        )
-                    })?;
+                let parsed = crate::builtins::date::parse_timestamp(&date_str).map_err(|_| {
+                    FormulaError::new(
+                        ErrorKind::ParseError,
+                        "E210",
+                        &format!("Cannot parse DateTime from '{}'", date_str),
+                        Some(span),
+                    )
+                })?;
                 Ok(SpannedExpr::new(
                     Expr::Literal(crate::value::Value::DateTime(parsed)),
                     Span {
