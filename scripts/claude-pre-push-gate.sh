@@ -10,17 +10,32 @@ import json, os, re, shlex, subprocess, sys
 d = json.load(sys.stdin)
 cwd = d.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or "."
 TAKES_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
-# คำที่ตามด้วยคำสั่งจริงได้: git ตามหลังคำเหล่านี้ยังนับเป็นตำแหน่งคำสั่ง
-PREFIX = {"sudo", "env", "command", "time", "nohup", "exec", "xargs", "nice",
-          "if", "then", "do", "else", "while", "until", "!"}
+# คำสั่งหน้าที่รันคำสั่งอื่นต่อ (มี option ของตัวเองได้) และคำสำคัญของ shell
+PREFIX = {"sudo", "env", "command", "time", "nohup", "exec", "xargs", "nice", "eval", "timeout"}
+KEYWORDS = {"if", "then", "do", "else", "elif", "while", "until", "!", "{"}
 
 
 def at_command_position(t, i):
-    if i == 0:
-        return True
-    p = t[i - 1]
-    return (bool(re.fullmatch(r"[;&|()<>]+", p)) or p in PREFIX
-            or bool(re.fullmatch(r"\w+=.*", p)))
+    start = i
+    while start and not re.fullmatch(r"[;&|()]+", t[start - 1]):
+        start -= 1
+    k = start
+    while k < i:
+        if t[k].isdigit() and re.search(r"[<>]", t[k + 1]):  # เลข fd เช่น 2>&1
+            k += 1
+        elif re.search(r"[<>]", t[k]):  # redirect กับปลายทางของมัน
+            k += 2
+        elif t[k] in KEYWORDS or re.fullmatch(r"\w+=.*", t[k]):
+            k += 1
+        else:
+            return os.path.basename(t[k]) in PREFIX
+    return k == i
+
+
+def runs_as_command(t, i):
+    """ข้อความในคำพูดถูกรันเป็นคำสั่งเมื่อตามหลัง -c หรือ eval หรือมี $(...)"""
+    prev = t[i - 1] if i else ""
+    return prev == "eval" or bool(re.fullmatch(r"-[a-z]*c", prev)) or "$(" in t[i]
 
 
 def alias_pushes(sub, depth):
@@ -38,7 +53,8 @@ def alias_pushes(sub, depth):
 
 
 def pushes(cmd, depth=0):
-    cmd = cmd.replace("\n", " ; ").replace("`", " ; ")
+    cmd = cmd.replace("\\\n", "")  # ต่อบรรทัดที่ลงท้ายด้วย backslash
+    cmd = re.sub(r"`([^`]*)`", r"$(\1)", cmd).replace("\n", " ; ")
     try:
         lex = shlex.shlex(cmd, posix=True, punctuation_chars=True)
         lex.whitespace_split = True
@@ -47,7 +63,7 @@ def pushes(cmd, depth=0):
         return bool(re.search(r"\bgit\b.*\bpush\b", cmd, re.S))
     for i, tok in enumerate(t):
         # ข้อความที่ซ้อนคำสั่ง เช่น bash -c 'git push'
-        if depth < 5 and re.search(r"\s", tok) and pushes(tok, depth + 1):
+        if depth < 5 and re.search(r"\s", tok) and runs_as_command(t, i) and pushes(tok, depth + 1):
             return True
         if os.path.basename(tok) != "git" or not at_command_position(t, i):
             continue

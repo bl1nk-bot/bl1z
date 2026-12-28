@@ -27,6 +27,7 @@ cargo test --workspace --all-features
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 # กัน drift: actions ต้องเป็น SHA, docker ต้องมี digest, toolchain/gpui ต้อง exact
 python3 tools/check_pinning.py
+python3 -I scripts/test_pre_push_gate.py
 if [ "$run_render" = 1 ]; then
     set +e
     cargo run -p base-gpui-thumbnail --features gpui-render --example render_probe
