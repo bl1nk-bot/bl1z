@@ -1,8 +1,7 @@
-# editor
+# doc
 
 Document model ของ mylist — Universal Document IR + offline converters
-(Notion-Flavored Markdown, GitHub Markdown, Obsidian Base, Lark Sheets และ
-DOCX/PDF เบื้องหลัง feature flag)
+(Notion-Flavored Markdown, PDF inbound/outbound และ
 
 แยกมาจาก [`kept-doc`](https://github.com/billlzzz18/bl1nk-kept/tree/main/crate/kept-doc)
 เฉพาะส่วนที่แปลงเอกสารแบบ **offline** ล้วน ๆ: `kept-doc` ตัวเต็มมี Notion API SDK
@@ -17,7 +16,8 @@ crate นี้จึงไม่มี network stack อยู่ใน depende
 |--------|---------|
 | `ir` | `UniversalDocument`, `UniversalBlock`, inline runs, tables, styles, metadata, YAML front-matter |
 | `converter::notion_markdown` | Notion-Flavored-Markdown ⇄ IR (hand-written parser, no pulldown-cmark) |
-| `converter` | `Reader`/`Writer`, `FromPlatform`/`ToPlatform`, `ConverterRegistry`, errors |
+| `converter::pdf` | PDF → IR/markdown (`PdfAdapter`) |
+| `converter::export` | markdown → PDF พื้นฐาน (ASCII, heading/bullet/paragraph) |
 
 ## What was left out (and why)
 
@@ -36,20 +36,19 @@ crate นี้จึงไม่มี network stack อยู่ใน depende
 
 ```toml
 [dependencies]
-editor = { path = "../../crates/editor" }
+doc = { path = "..", features = ["pdf"] }
 ```
 
 ```rust
-use editor::{FromPlatform, ToPlatform};
-use editor::converter::github_markdown::GithubMarkdownConverter;
+use doc::converter::export::markdown_to_pdf;
 
-let doc = GithubMarkdownConverter::from_platform("# Title\n\nhello".to_string()).unwrap();
-let md = GithubMarkdownConverter::from_universal(&doc).unwrap();
+let pdf = markdown_to_pdf("# Title").expect("pdf");
+
 ```
 
-หมายเหตุ: `apps/mylist` มี `mod editor` อยู่แล้ว ถ้าจะใช้ crate นี้ในนั้นให้เขียน
-`use ::editor::…` (นำหน้าด้วย `::`) หรือย้าย `apps/mylist/src/editor.rs` ไปเป็น
-`src/view/editor.rs` เพื่อไม่ให้ชื่อชนกัน
+แปลง markdown อื่น ๆ อยู่ที่ `converter::notion_markdown` (ดู [SUPPORTED.md](SUPPORTED.md))
+| `converter::pdf` | PDF → IR/markdown (`PdfAdapter`) |
+| `converter::export` | markdown → PDF พื้นฐาน (ASCII, heading/bullet/paragraph) |
 
 ## Verification
 
