@@ -76,8 +76,9 @@ def alias_pushes(sub, depth):
 def pushes(cmd, depth=0):
     cmd = cmd.replace("\\\n", "")  # ต่อบรรทัดที่ลงท้ายด้วย backslash
     # ในคำพูดเดี่ยว $( กับ ` เป็นตัวหนังสือ จึงซ่อนไว้จนกว่าจะส่งให้ shell อีกชั้น
-    cmd = re.sub(r""""(?:\\.|[^"\\])*"|\\.|'[^']*'""",
-                 lambda m: m[0].replace("$(", "\1(").replace("`", "\2") if m[0][0] == "'" else m[0], cmd)
+    cmd = re.sub(r""""(?:\\.|[^"\\])*"|\\.|'[^']*'|(?<![^\s;&|()])#[^\n]*""",
+                 lambda m: "" if m[0][0] == "#" else
+                 m[0].replace("$(", "\1(").replace("`", "\2") if m[0][0] == "'" else m[0], cmd)
     # ในคำพูดคู่ $(...) ถูกรันทันที แม้ข้างในจะมีคำพูดเดี่ยวครอบอยู่
     for q in re.findall(r'"((?:\\.|[^"\\])*)"', cmd):
         for sub in re.findall(r"\$\(([^()]*)\)|`([^`]*)`", q):

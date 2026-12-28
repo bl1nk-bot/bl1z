@@ -35,6 +35,7 @@ NOT_PUSH = [
     'echo "git push"', 'git commit -m "git push"', "grep -r 'git push' .",
     "echo git push", "git status", "a; echo git push", "grep -rc 'git push' .",
     "echo $(which bash) -c 'git push'", 'git -c "$cfg" commit -m "git push later"',
+    'echo ok # "$(git push)"', "echo ok # `git push`",
     "echo '`git push`'", "echo '$(git push)'", "echo '\"$(git push)\"'",
 ]
 bad = [f"ควรจับ: {c!r}" for c in PUSH if not ns["pushes"](c)]
