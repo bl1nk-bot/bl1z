@@ -57,6 +57,11 @@ jobs:
         env:
           CRATES_IO_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
         run: |
+          # secret ว่าง = cargo ตอบแค่ "please provide a non-empty token" (exit 101) จนล้มทุกรอบ
+          if [ -z "$CRATES_IO_TOKEN" ]; then
+            echo "::error title=CRATES_IO_TOKEN missing::ตั้ง repository secret CRATES_IO_TOKEN (crates.io API token ที่มีสิทธิ์ publish-new และ publish-update) ที่ Settings > Secrets and variables > Actions"
+            exit 1
+          fi
           set +e
           output=$(cargo publish -p bl1z --token "$CRATES_IO_TOKEN" 2>&1)
           status=$?
