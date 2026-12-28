@@ -56,7 +56,9 @@ impl DocumentKind {
 
     pub fn app(self) -> Option<AppId> {
         match self {
-            DocumentKind::Docx | DocumentKind::Odt | DocumentKind::Hwp | DocumentKind::Hwpx => Some(AppId::Docs),
+            DocumentKind::Docx | DocumentKind::Odt | DocumentKind::Hwp | DocumentKind::Hwpx => {
+                Some(AppId::Docs)
+            }
             DocumentKind::Xlsx | DocumentKind::Ods => Some(AppId::Sheets),
             DocumentKind::Pptx | DocumentKind::Odp => Some(AppId::Slides),
             DocumentKind::Pdf => Some(AppId::Pdf),
@@ -132,7 +134,9 @@ mod tests {
     #[test]
     fn resolve_path_returns_app_and_document() {
         let registry = AppRegistry;
-        let (app, document) = registry.resolve_path(Path::new("notes/report.pdf")).unwrap();
+        let (app, document) = registry
+            .resolve_path(Path::new("notes/report.pdf"))
+            .unwrap();
         assert_eq!(app, AppId::Pdf);
         assert_eq!(document.kind, DocumentKind::Pdf);
         assert_eq!(document.path, Path::new("notes/report.pdf"));
