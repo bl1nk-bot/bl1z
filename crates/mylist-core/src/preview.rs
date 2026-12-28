@@ -540,7 +540,7 @@ fn styled(text: &str, style: Option<&TextStyle>) -> Span {
 
 #[cfg(test)]
 mod tests {
-    use super::{Line, MediaKind, lines};
+    use super::{lines, Line, MediaKind};
 
     fn text_of(line: &Line) -> String {
         line.text()
