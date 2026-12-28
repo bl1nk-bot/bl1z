@@ -1,0 +1,28 @@
+.gitignore
+  h_a25ade2a4fe7aa 71
+.grok/hooks/imported-from-claude.json
+  h_a25ade2a4fe7aa 1-16
+GLOSSARY.md
+  h_a25ade2a4fe7aa 6-19
+clippy.toml
+  h_a25ade2a4fe7aa 2-8
+crates/app-core/src/lib.rs
+  h_a25ade2a4fe7aa 59-61,137-139
+crates/doc/examples/pdf_chain_check.rs
+  h_a25ade2a4fe7aa 7-9
+crates/doc/tests/pdf.rs
+  h_a25ade2a4fe7aa 92-93,95-102,108-111,123-125,127-132,137-138,140-147
+crates/mylist-core/src/preview.rs
+  h_a25ade2a4fe7aa 543
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f5f3f5a53e4f10b1b21795ca8d221b529dd62c6e",
+  "prompts": {},
+  "humans": {
+    "h_a25ade2a4fe7aa": {
+      "author": "bl1nk-team <billlzzz18@gmail.com>"
+    }
+  }
+}
