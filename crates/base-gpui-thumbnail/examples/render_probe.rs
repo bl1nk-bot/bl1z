@@ -1,8 +1,8 @@
 //! Execution probe ของเส้นทาง GPUI แบบ offscreen: render plan คงที่หนึ่งอัน
 //! แล้ว exit 1 ถ้าภาพว่างหรือเป็นสีเดียว (รวมภาพดำล้วน)
 use base_gpui_thumbnail::{
-    is_renderer_unavailable, painted_pixels, render_thumbnail, RenderColumn, RenderPlan, RenderRow,
-    ThumbnailPalette, ThumbnailSize,
+    RenderColumn, RenderPlan, RenderRow, ThumbnailPalette, ThumbnailSize, is_renderer_unavailable,
+    painted_pixels, render_thumbnail,
 };
 use std::collections::{BTreeMap, BTreeSet};
 

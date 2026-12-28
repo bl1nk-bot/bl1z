@@ -29,8 +29,8 @@ fn require_datetime_or_string(value: &Value) -> Result<jiff::Timestamp, FormulaE
 
 /// แปลงข้อความวันที่ ISO 8601 เป็น `jiff::Timestamp` ด้วยกติกาเดียวกับฟังก์ชันวันที่ในสูตร
 ///
-/// ลองแบบมีเวลาและ offset ก่อน (`2024-01-15T10:30:00+07:00`) แล้วจึงลองวันที่ล้วน
-/// (`2024-01-15` นับเป็นเที่ยงคืน UTC)
+/// ลองแบบมีเวลาและ offset ก่อน (`2024-01-15T10:30:00+07:00`) แล้วจึงลองแบบไม่มี offset
+/// ซึ่งนับเป็น UTC: มีเวลา (`2024-01-15T10:30:00`) หรือวันที่ล้วน (`2024-01-15` คือเที่ยงคืน)
 ///
 /// # Arguments
 ///
@@ -47,12 +47,15 @@ fn require_datetime_or_string(value: &Value) -> Result<jiff::Timestamp, FormulaE
 /// let early = parse_timestamp("2024-03-01T10:00:00+07:00").unwrap();
 /// let late = parse_timestamp("2024-03-01T09:00:00Z").unwrap();
 /// assert!(early < late);
+/// // ไม่มี offset นับเป็น UTC
+/// assert_eq!(parse_timestamp("2024-03-01T09:00:00").unwrap(), late);
 /// assert!(parse_timestamp("1 มีนา").is_err());
 /// ```
 pub fn parse_timestamp(s: &str) -> Result<jiff::Timestamp, FormulaError> {
     jiff::Timestamp::from_str(s)
         .or_else(|_| {
-            jiff::civil::Date::from_str(s)
+            // civil::DateTime รับวันที่ล้วนด้วย (เป็นเที่ยงคืน) และไม่ทิ้งเวลา
+            jiff::civil::DateTime::from_str(s)
                 .and_then(|d| d.to_zoned_datetime(jiff::tz::TimeZone::UTC).map(|z| z.timestamp()))
         })
         .map_err(|_| {
@@ -382,6 +385,18 @@ pub fn date_diff() -> BuiltinFunction {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn datetime_without_offset_keeps_its_time() {
+        let ts = super::parse_timestamp("1970-01-01T00:00:01").unwrap();
+        assert_eq!(ts.as_millisecond(), 1000);
+        // literal @ ต้องได้ค่าเดียวกัน
+        let ast = crate::parse(&crate::tokenize(r#"@"1970-01-01T00:00:01""#).unwrap()).unwrap();
+        assert_eq!(
+            crate::evaluate(&ast, &crate::Context::new(), &Default::default()),
+            Ok(crate::Value::DateTime(ts))
+        );
+    }
+
     use super::*;
 
     fn call_fn(f: BuiltinFunction, args: Vec<Value>) -> Result<Value, FormulaError> {

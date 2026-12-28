@@ -96,13 +96,6 @@ impl CompletionEngine {
         Self { symbols }
     }
 
-    /// สร้างจาก iterator ของ symbol
-    pub fn from_symbols(symbols: impl IntoIterator<Item = Symbol>) -> Self {
-        Self {
-            symbols: symbols.into_iter().collect(),
-        }
-    }
-
     /// candidate ของ identifier ที่อยู่ซ้ายของ `cursor`
     ///
     /// `cursor` เป็น **character index** (ตรงกับ selection ของ editor) ไม่ใช่
