@@ -10,6 +10,8 @@ use mylist_core::i18n::I18n;
 
 /// จำนวนแถวที่ลองคำนวณระหว่างพิมพ์ (รันบน UI thread จึงต้องเล็ก)
 const PREVIEW_ROWS: usize = 20;
+/// เวลาสูงสุดของการตรวจหนึ่งครั้ง สูตรหนักต้องไม่ทำให้พิมพ์ค้าง
+const PREVIEW_LIMIT: std::time::Duration = std::time::Duration::from_millis(200);
 
 pub struct FormulaEditor {
     /// ชื่อสูตรที่กำลังแก้; None = คอลัมน์ใหม่ (ใช้ชื่อที่แสดงเป็นชื่อสูตร)
@@ -71,7 +73,7 @@ fn check(
         columns: table.columns.clone(),
         rows: table.rows.iter().take(PREVIEW_ROWS).cloned().collect(),
     };
-    let budget = base_view::formula::TableBudget::new(base_view::formula::TABLE_EVAL_LIMIT);
+    let budget = base_view::formula::TableBudget::new(PREVIEW_LIMIT);
     let column = format!("formula.{name}");
     let report = base_view::formula::apply(&mut sample, &formulas, &[column], &budget)
         .map_err(|error| error.to_string())?;

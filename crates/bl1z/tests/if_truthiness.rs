@@ -28,6 +28,16 @@ fn non_bool_conditions_follow_truthiness() {
 }
 
 #[test]
+fn date_fields_include_milliseconds_and_accept_a_space_separator() {
+    let at = bl1z::builtins::date::parse_timestamp("2026-08-15 10:30:00.123").unwrap();
+    let mut context = Context::new();
+    context.set("at", Value::DateTime(at));
+    let expr = parse(&tokenize("at.hour * 1000 + at.millisecond").unwrap()).unwrap();
+    let value = evaluate(&expr, &context, &FunctionRegistry::new()).unwrap();
+    assert_eq!(value, Value::Number(10_123.0));
+}
+
+#[test]
 fn missing_false_branch_is_null() {
     assert_eq!(run("if(false, 1)"), Value::Null);
     assert_eq!(run("if(true, 1)"), Value::Number(1.0));

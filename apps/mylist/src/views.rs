@@ -25,6 +25,8 @@ pub struct ViewModel {
     pub table: Table,
     /// สูตรใน `.base` และ path ของไฟล์ (None = เปิดจาก csv/tsv ซึ่งไม่มีที่เก็บสูตร)
     pub formulas: BTreeMap<String, String>,
+    /// `displayName` ของสูตรตามที่เขียนในไฟล์ (ชื่อสูตร → ชื่อที่แสดง)
+    pub formula_labels: BTreeMap<String, String>,
     pub base_path: Option<std::path::PathBuf>,
     /// ตัวหารูปของ vault ที่อ้างใน property (เก็บผลไว้ใช้ซ้ำทุกเฟรมของวิวนี้)
     pub assets: Option<AssetIndex>,

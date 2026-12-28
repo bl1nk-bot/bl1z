@@ -459,14 +459,10 @@ impl EditorView {
             .and_then(|name| model.formulas.get(name))
             .cloned()
             .unwrap_or_default();
+        // อ่านจากไฟล์ ไม่ใช่หัวตาราง: วิวที่ไม่มี `order` ไม่มีหัวตารางให้ดู
         let label = name.map_or_else(String::new, |name| {
-            let column = format!("formula.{name}");
-            let shown = model.labels.iter().find(|(key, _)| *key == column);
-            shown
-                .map(|(_, label)| label.as_str())
-                .filter(|label| *label != column)
-                .unwrap_or(name)
-                .to_owned()
+            let configured = model.formula_labels.get(name);
+            configured.map_or(name, String::as_str).to_owned()
         });
         let mut input = |value: String, cx: &mut Context<Self>| {
             let state = cx.new(|cx| InputState::new(window, cx));
@@ -511,13 +507,22 @@ impl EditorView {
             return;
         }
         let (name, label) = editor.target(cx);
+        let new = editor.name.is_none();
         let expression = editor.expression.read(cx).value().to_string();
         let shown = model.table.columns.clone();
         let index = self.view_index;
         let saved = std::fs::read_to_string(&path)
             .map_err(|error| error.to_string())
             .and_then(|source| {
-                base_view::edit::set_formula(&source, index, &name, &label, &expression, &shown)
+                base_view::edit::set_formula(
+                    &source,
+                    index,
+                    &name,
+                    &label,
+                    &expression,
+                    &shown,
+                    new,
+                )
             })
             .and_then(|new| {
                 mylist_core::atomic_file::replace(&path, new.as_bytes())
@@ -1923,6 +1928,14 @@ fn prepare_view(
     let mut model = view_model(request, kind, table, root);
     model.labels = labels;
     model.formulas = base.formulas.clone();
+    model.formula_labels = base
+        .formulas
+        .keys()
+        .filter_map(|name| {
+            let property = base.properties.get(&format!("formula.{name}"))?;
+            Some((name.clone(), property.display_name.clone()?))
+        })
+        .collect();
     model.base_path = Some(path.clone());
     match kind {
         ViewKind::Table => {
@@ -2009,6 +2022,7 @@ fn view_model(
     }
     ViewModel {
         formulas: Default::default(),
+        formula_labels: Default::default(),
         base_path: None,
         kind,
         table,

@@ -4,8 +4,8 @@ use base_view::{dataset, formula, BaseFile};
 
 #[test]
 fn quarter_formula_from_obsidian_runs() {
-    let dir = std::env::temp_dir().join(format!("quarter-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().to_path_buf();
     std::fs::write(dir.join("a.md"), "---\ndate: 2026-08-15\n---\n").unwrap();
     std::fs::write(dir.join("b.md"), "---\nx: 1\n---\n").unwrap();
     let base = BaseFile::parse(
@@ -24,7 +24,6 @@ views:
     let mut table = dataset::load(&dir, &files, &view.order).unwrap();
     let budget = formula::TableBudget::new(formula::TABLE_EVAL_LIMIT);
     let report = formula::apply(&mut table, &base.formulas, &view.order, &budget).unwrap();
-    std::fs::remove_dir_all(dir).unwrap();
 
     assert!(report.cell_errors.is_empty(), "{:?}", report.cell_errors);
     let cells: Vec<&str> = table
