@@ -68,3 +68,4 @@ skills-log.json
 # สถานะและโน้ตของเครื่องมือ AI บนเครื่องแต่ละคน
 .learning-mode/
 .cursor/hooks/state/
+zed-neon/
