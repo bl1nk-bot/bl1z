@@ -10,12 +10,20 @@ crate นี้มีไว้ทำสิ่งเดียว: **markdown ข�
 | มี | ไม่มี (ตัดออกแล้ว) |
 |---|---|
 | `ir` — Universal Document IR (blocks/inline/table/style/metadata/frontmatter) | DOCX (docx-rs pin `zip` 8.6.0 ที่มีช่องโหว่ critical — คืนเมื่ออัปเป็น zip 9) |
-| `converter::notion_markdown` — NFM/GFM-ish ⇄ IR | PDF / importer (รออนุมัติเจ้าของ — งาน inbound import) |
+| `converter::notion_markdown` — NFM/GFM-ish ⇄ IR | — (ใช้ปกติ) |
+| `converter::pdf` + `converter::export` (feature `pdf`) — PDF → IR/markdown, markdown → PDF พื้นฐาน (heading/bullet/paragraph, ASCII) | DOCX ยังถูกตัดเพราะ docx-rs pin zip 8.6.0 ที่มีช่องโหว่; export ไม่รองรับ Thai/tabel/rูป |
 | traits `FromPlatform`/`ToPlatform` + `ConverterError` | `ConverterRegistry` / `Reader`/`Writer` (ไม่มีผู้เรียก — ตัดออก) |
 | `DocumentMetadata::raw_frontmatter` — เก็บบล็อก YAML ดิบ | Obsidian Base, Lark Sheet, GitHub adapter, FilterPipeline (ThaiSanitization) |
 
 ที่ตัดเพราะ **ไม่มีใครเรียกใช้** ตามกฎ repo (#122: ไม่มีโค้ดสูญเปล่า) — ไม่ใช่เพราะทำไม่ได้
 ของที่ตัดยังอยู่ในประวัติ git และคืนได้เมื่อมีผู้ใช้จริง
+
+## 1a) PDF contract limits
+
+- PDF→IR: lopdf text extraction + heuristic `#` heading; no layout/table/image
+  semantics, title is synthesized. PDF→markdown: pdf-inspector page markdown.
+- export: ASCII only, heading/bullet/paragraph, pagination; no tables/images/Thai.
+- plain `N 0 R` chain/cycle only; generation/whitespace/compressed bypasses remain open; not a full security boundary.
 
 ## 2) Block ที่รองรับ
 
