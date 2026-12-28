@@ -34,3 +34,6 @@ tempfile = "3"
 [[example]]
 name = "render_probe"
 required-features = ["gpui-render"]
+
+[lints]
+workspace = true

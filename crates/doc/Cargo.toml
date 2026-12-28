@@ -24,3 +24,6 @@ pdf-inspector = ["dep:pdf-inspector"]
 [lib]
 name = "doc"
 path = "src/lib.rs"
+
+[lints]
+workspace = true

@@ -109,7 +109,10 @@ fn evaluate_builtin_pi() {
 }
 
 #[test]
-#[allow(clippy::approx_constant)]
+#[expect(
+    clippy::approx_constant,
+    reason = "เทสต์ใช้ 3.1415 เป็นข้อมูลเข้าของ round ไม่ได้ตั้งใจหมายถึงค่าคงที่ PI"
+)]
 fn evaluate_math_builtins() {
     assert_eq!(eval_formula("round(3.1415, 2)"), Ok(Value::Number(3.14)));
     assert_eq!(eval_formula("ceil(3.1)"), Ok(Value::Number(4.0)));
