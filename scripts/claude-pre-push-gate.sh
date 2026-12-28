@@ -46,6 +46,7 @@ def runs_as_command(t, i):
                 open_ += t[j].count(")") - t[j].count("(")
                 j -= 1
             if j >= 0 and t[j] == "$" and not at_command_position(t, j):
+                seg += [(n, t[n]) for n in range(j + 1, k) if re.fullmatch(r"-[A-Za-z]*c", t[n])]
                 k = j
                 continue
         seg.append((k, t[k]))
@@ -76,7 +77,7 @@ def alias_pushes(sub, depth):
 def pushes(cmd, depth=0):
     cmd = cmd.replace("\\\n", "")  # ต่อบรรทัดที่ลงท้ายด้วย backslash
     # ในคำพูดเดี่ยว $( กับ ` เป็นตัวหนังสือ จึงซ่อนไว้จนกว่าจะส่งให้ shell อีกชั้น
-    cmd = re.sub(r""""(?:\\.|[^"\\])*"|\\.|'[^']*'|(?<![^\s;&|()])#[^\n]*""",
+    cmd = re.sub(r""""(?:\\.|[^"\\])*"|\\.#?|'[^']*'|(?<![^\s;&|()])#[^\n]*""",
                  lambda m: "" if m[0][0] == "#" else
                  m[0].replace("$(", "\1(").replace("`", "\2") if m[0][0] == "'" else m[0], cmd)
     # ในคำพูดคู่ $(...) ถูกรันทันที แม้ข้างในจะมีคำพูดเดี่ยวครอบอยู่
@@ -88,6 +89,7 @@ def pushes(cmd, depth=0):
     try:
         lex = shlex.shlex(cmd, posix=True, punctuation_chars=True)
         lex.whitespace_split = True
+        lex.commenters = ""  # คอมเมนต์ถูกตัดไปแล้วข้างบน
         t = list(lex)
     except ValueError:  # เครื่องหมายคำพูดไม่ปิด: แยกไม่ออก เลยเดาแบบกันไว้ก่อน
         return bool(re.search(r"\bgit\b.*\bpush\b", cmd, re.S))

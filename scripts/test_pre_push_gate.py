@@ -23,6 +23,7 @@ PUSH = [
     "bash -cx 'git push'", "bash -ce 'git push'", "sh -c -x 'git push'",
     "bash -c 'echo $(git push)'", "bash -c 'echo `git push`'",
     "bash 2>&1 -c 'git push'", "bash &>/tmp/o -c 'git push'", "env X=1 $SHELL -c 'git push'",
+    "bash $(echo -c) 'git push'", "echo a\\ #; git push",
     "fish -c 'git push'", "ash -c 'git push'", "mksh -c 'git push'", "ksh93 -c 'git push'",
     "flock /tmp/l -c 'git push'", "script -c 'git push'", "sg wheel -c 'git push'", "runuser -c 'git push'",
     "$SHELL -c 'git push'", "${SHELL} -c 'git push'", "$(command -v bash) -c 'git push'",
