@@ -9,3 +9,6 @@ bl1z = { version = "0.2.16", path = "../bl1z" }
 chrono = "0.4.31"
 regex = "1"
 thiserror = "2"
+
+[lints]
+workspace = true

@@ -93,7 +93,7 @@ pub fn compile(expression: &str) -> Result<CompiledExpr, ExprError> {
 ///
 /// # Returns
 ///
-/// registry ที่มี `hasTag`, `hasLink`, `inFolder` เพิ่มจาก built-ins
+/// registry ที่มี `today`, `duration`, `list`, `number`, `hasTag`, `hasLink`, `inFolder` เพิ่มจาก built-ins
 ///
 /// # Examples
 ///

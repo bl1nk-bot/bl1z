@@ -7,12 +7,9 @@
 
 ## [Unreleased]
 
-### Added
+### Changed
 
-- mylist: เพิ่มและแก้คอลัมน์สูตรของตาราง `.base` ได้จากในแอป; รองรับ `date(x).month`, `.toString()` และ `if()` แบบ Obsidian
-
-### ลบออก (Removed)
-- **Breaking**: ลบ public API ที่ไม่ได้ใช้ ได้แก่โมดูล `bl1z::optimizer` และ `evaluate_optimized()` (รวมใน `base_rs::formula`)
+- **breaking:** `bl1z plugins` ย้ายไปเป็นคำสั่ง `bl1z-plugins` (crate `plugin`); `bl1z eval` ไม่โหลดปลั๊กอินที่ติดตั้งไว้แล้ว ให้ส่งด้วย `-p`
 
 ## [0.3.0] - 2026-12-20
 

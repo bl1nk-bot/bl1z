@@ -763,11 +763,18 @@ fn parses_empty_frontmatter_as_empty_mapping() {
 fn rename_does_not_rewrite_frontmatter_or_code_spans_and_preserves_titles_fragments() {
     let root = temp_vault("link-token-boundaries");
     write_document(&root, "notes/old.md", "old\n");
-    write_document(&root, "notes/index.md", "---\nlink: notes/old.md\n---\n`[code](notes/old.md)`\n[shown](notes/old.md#part \"title\")\n");
+    write_document(
+        &root,
+        "notes/index.md",
+        "---\nlink: notes/old.md\n---\n`[code](notes/old.md)`\n[shown](notes/old.md#part \"title\")\n",
+    );
     DocumentStore::new(&root)
         .rename(Path::new("notes/old.md"), Path::new("archive/new.md"))
         .unwrap();
-    assert_eq!(fs::read_to_string(root.join("notes/index.md")).unwrap(), "---\nlink: notes/old.md\n---\n`[code](notes/old.md)`\n[shown](archive/new.md#part \"title\")\n");
+    assert_eq!(
+        fs::read_to_string(root.join("notes/index.md")).unwrap(),
+        "---\nlink: notes/old.md\n---\n`[code](notes/old.md)`\n[shown](archive/new.md#part \"title\")\n"
+    );
 }
 
 #[cfg(unix)]

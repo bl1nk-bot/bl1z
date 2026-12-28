@@ -26,7 +26,6 @@ jiff = "1.1"
 rand = "0.10"
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
-unicode-width = "0.2"
 
 [dev-dependencies]
 criterion = { version = "0.8", features = ["html_reports"] }
@@ -45,3 +44,6 @@ required-features = ["serialization"]
 [[example]]
 name = "plugin_json"
 required-features = ["serialization"]
+
+[lints]
+workspace = true
