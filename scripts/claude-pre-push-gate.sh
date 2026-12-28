@@ -32,15 +32,20 @@ def at_command_position(t, i):
     return k == i
 
 
+SHELL_C = {"bash", "sh", "zsh", "dash", "ksh", "ksh93", "mksh", "ash", "fish",
+           "su", "runuser", "sg", "flock", "script"}
+
+
 def runs_as_command(t, i):
     """ข้อความในคำพูดถูกรันเป็นคำสั่งเมื่อส่งให้ shell -c (รวมกลุ่ม flag เช่น -cx) หรือ eval หรือมี $(...)"""
     seg = []
     for x in reversed(t[:i]):
-        if re.fullmatch(r"[;&|()]+", x):
+        if re.search(r"[;&|]", x):  # วงเล็บไม่นับ เพื่อให้เห็น shell ใน $(...)
             break
         seg.append(x)
-    shell_c = any(os.path.basename(x) in ("bash", "sh", "zsh", "dash", "ksh", "su") for x in seg) and any(
-        re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", x) for x in seg)
+    shell_c = any(
+        os.path.basename(x) in SHELL_C or x.startswith("$") for x in seg  # $SHELL เดาไม่ได้ จึงถือว่าเป็น shell
+    ) and any(re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", x) for x in seg)
     return shell_c or seg[:1] == ["eval"] or "$(" in t[i]
 
 
@@ -63,6 +68,11 @@ def pushes(cmd, depth=0):
     # ในคำพูดเดี่ยว $( กับ ` เป็นตัวหนังสือ จึงซ่อนไว้จนกว่าจะส่งให้ shell อีกชั้น
     cmd = re.sub(r""""(?:\\.|[^"\\])*"|\\.|'[^']*'""",
                  lambda m: m[0].replace("$(", "\1(").replace("`", "\2") if m[0][0] == "'" else m[0], cmd)
+    # ในคำพูดคู่ $(...) ถูกรันทันที แม้ข้างในจะมีคำพูดเดี่ยวครอบอยู่
+    for q in re.findall(r'"((?:\\.|[^"\\])*)"', cmd):
+        for sub in re.findall(r"\$\(([^()]*)\)|`([^`]*)`", q):
+            if depth < 5 and pushes("".join(sub), depth + 1):
+                return True
     cmd = re.sub(r"`([^`]*)`", r"$(\1)", cmd).replace("\n", " ; ")
     try:
         lex = shlex.shlex(cmd, posix=True, punctuation_chars=True)
