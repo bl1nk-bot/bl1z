@@ -38,15 +38,25 @@ SHELL_C = {"bash", "sh", "zsh", "dash", "ksh", "ksh93", "mksh", "ash", "fish",
 
 def runs_as_command(t, i):
     """ข้อความในคำพูดถูกรันเป็นคำสั่งเมื่อส่งให้ shell -c (รวมกลุ่ม flag เช่น -cx) หรือ eval หรือมี $(...)"""
-    seg = []
-    for x in reversed(t[:i]):
-        if re.search(r"[;&|]", x):  # วงเล็บไม่นับ เพื่อให้เห็น shell ใน $(...)
-            break
-        seg.append(x)
+    seg, k = [], i - 1
+    while k >= 0 and not re.fullmatch(r"[;&|()]*[;&|][;&|()]*", t[k]):  # >& กับ &> เป็น redirect ไม่ใช่ตัวคั่น
+        if ")" in t[k]:  # $(...) นับเฉพาะเมื่อมันคือตัวคำสั่งเอง
+            j, open_ = k - 1, 1
+            while j >= 0 and open_:
+                open_ += t[j].count(")") - t[j].count("(")
+                j -= 1
+            if j >= 0 and t[j] == "$" and not at_command_position(t, j):
+                k = j
+                continue
+        seg.append((k, t[k]))
+        k -= 1
     shell_c = any(
-        os.path.basename(x) in SHELL_C or x.startswith("$") for x in seg  # $SHELL เดาไม่ได้ จึงถือว่าเป็น shell
-    ) and any(re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", x) for x in seg)
-    return shell_c or seg[:1] == ["eval"] or "$(" in t[i]
+        os.path.basename(x) in SHELL_C
+        or (len(x) > 1 and x[0] == "$" and at_command_position(t, n))  # $SHELL ในตำแหน่งคำสั่งเดาไม่ได้
+        or (x == "$" and at_command_position(t, n))
+        for n, x in seg
+    ) and any(re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", x) for _, x in seg)
+    return shell_c or [x for _, x in seg[:1]] == ["eval"] or "$(" in t[i]
 
 
 def alias_pushes(sub, depth):

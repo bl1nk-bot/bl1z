@@ -22,6 +22,7 @@ PUSH = [
     "if false; then :; elif git push; then :; fi", "eval git push", "eval 'git push'",
     "bash -cx 'git push'", "bash -ce 'git push'", "sh -c -x 'git push'",
     "bash -c 'echo $(git push)'", "bash -c 'echo `git push`'",
+    "bash 2>&1 -c 'git push'", "bash &>/tmp/o -c 'git push'", "env X=1 $SHELL -c 'git push'",
     "fish -c 'git push'", "ash -c 'git push'", "mksh -c 'git push'", "ksh93 -c 'git push'",
     "flock /tmp/l -c 'git push'", "script -c 'git push'", "sg wheel -c 'git push'", "runuser -c 'git push'",
     "$SHELL -c 'git push'", "${SHELL} -c 'git push'", "$(command -v bash) -c 'git push'",
@@ -33,6 +34,7 @@ PUSH = [
 NOT_PUSH = [
     'echo "git push"', 'git commit -m "git push"', "grep -r 'git push' .",
     "echo git push", "git status", "a; echo git push", "grep -rc 'git push' .",
+    "echo $(which bash) -c 'git push'", 'git -c "$cfg" commit -m "git push later"',
     "echo '`git push`'", "echo '$(git push)'", "echo '\"$(git push)\"'",
 ]
 bad = [f"ควรจับ: {c!r}" for c in PUSH if not ns["pushes"](c)]
