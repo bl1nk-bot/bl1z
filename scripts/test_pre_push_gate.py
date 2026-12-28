@@ -17,13 +17,14 @@ PUSH = [
     "git push", "git -C x push", "bash -c 'git push'", "bash -lc 'git push'",
     "git \\\npush", "git push \\\n  origin x", "{ git push; }",
     "if false; then :; elif git push; then :; fi", "eval git push", "eval 'git push'",
+    "bash -cx 'git push'", "bash -ce 'git push'", "sh -c -x 'git push'",
     "sudo -E git push", "env -i git push", "nice -n 5 git push", "timeout 60 git push",
     "/usr/bin/env git push", ">log git push", "2>&1 git push", "A=1 git push",
     'echo "$(git push)"', 'echo "`git push`"', "echo `git push`", "a; git push",
 ]
 NOT_PUSH = [
     'echo "git push"', 'git commit -m "git push"', "grep -r 'git push' .",
-    "echo git push", "git status", "a; echo git push",
+    "echo git push", "git status", "a; echo git push", "grep -rc 'git push' .",
 ]
 bad = [f"ควรจับ: {c!r}" for c in PUSH if not ns["pushes"](c)]
 bad += [f"ไม่ควรจับ: {c!r}" for c in NOT_PUSH if ns["pushes"](c)]

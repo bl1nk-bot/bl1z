@@ -33,9 +33,15 @@ def at_command_position(t, i):
 
 
 def runs_as_command(t, i):
-    """ข้อความในคำพูดถูกรันเป็นคำสั่งเมื่อตามหลัง -c หรือ eval หรือมี $(...)"""
-    prev = t[i - 1] if i else ""
-    return prev == "eval" or bool(re.fullmatch(r"-[a-z]*c", prev)) or "$(" in t[i]
+    """ข้อความในคำพูดถูกรันเป็นคำสั่งเมื่อส่งให้ shell -c (รวมกลุ่ม flag เช่น -cx) หรือ eval หรือมี $(...)"""
+    seg = []
+    for x in reversed(t[:i]):
+        if re.fullmatch(r"[;&|()]+", x):
+            break
+        seg.append(x)
+    shell_c = any(os.path.basename(x) in ("bash", "sh", "zsh", "dash", "ksh", "su") for x in seg) and any(
+        re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", x) for x in seg)
+    return shell_c or seg[:1] == ["eval"] or "$(" in t[i]
 
 
 def alias_pushes(sub, depth):
