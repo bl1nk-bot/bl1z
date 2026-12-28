@@ -6,6 +6,7 @@
 pub mod asset;
 pub mod card;
 pub mod dataset;
+pub mod edit;
 pub mod expr;
 pub mod filter;
 pub mod formula;

@@ -175,7 +175,7 @@ pub fn group_by() -> BuiltinFunction {
     }
 }
 
-fn is_truthy(val: &Value) -> bool {
+pub(crate) fn is_truthy(val: &Value) -> bool {
     match val {
         Value::Bool(b) => *b,
         Value::Null => false,
