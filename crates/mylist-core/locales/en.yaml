@@ -77,6 +77,8 @@ formula:
   close: "Close"
   save_failed: "Couldn't save the formula. See the log for details."
 table:
+  properties: "Properties"
+  view_save_failed: "Couldn't save the view. See the log for details."
   add_formula: "+ Formula"
   empty: No table yet. Set workspace.table to a .base, .csv or .tsv file.
   not_configured: Set workspace.root and workspace.table in settings to show a table.

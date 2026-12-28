@@ -215,14 +215,6 @@ const HIGHLIGHT_KEYS: &[&str] = &[
     "unreachable.border",
 ];
 
-/// ไฟล์นี้เป็นธีมของ Zed ไหม (มี `style` + `appearance` ในธีมแรก)
-pub fn is_theme_file(v: &Value) -> bool {
-    v.get("themes")
-        .and_then(Value::as_array)
-        .and_then(|t| t.first())
-        .is_some_and(|t| t.get("style").is_some() && t.get("appearance").is_some())
-}
-
 /// แปลงทั้งไฟล์ (หลายธีมในไฟล์เดียว) เป็นรูปแบบ ThemeSet ของแอป
 ///
 /// คืนคู่ (ThemeSet ในรูป JSON, ปัญหารายคีย์สำหรับ log) — คีย์ที่ค่าเสียถูกข้าม
@@ -595,14 +587,6 @@ mod tests {
             problems.iter().any(|p| p.contains("syntax")),
             "{problems:?}"
         );
-    }
-
-    #[test]
-    fn detects_zed_but_not_native() {
-        assert!(is_theme_file(&sample()));
-        assert!(!is_theme_file(
-            &json!({"themes": [{"name": "x", "mode": "dark", "colors": {}}]})
-        ));
     }
 
     #[test]

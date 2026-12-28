@@ -43,10 +43,7 @@ pub fn set_formula(
         return Err("name and formula are required".to_owned());
     }
     crate::expr::compile(expression).map_err(|error| error.to_string())?;
-    let mut root: Value = serde_yaml::from_str(source).map_err(|error| error.to_string())?;
-    if root.is_null() {
-        root = Value::Mapping(Mapping::new());
-    }
+    let mut root = parse_root(source)?;
     let column = format!("formula.{name}");
     let top = mapping(&mut root)?;
     let formulas = mapping(entry(top, "formulas"))?;
@@ -87,16 +84,7 @@ pub fn set_formula(
         let property = entry(mapping(entry(top, "properties"))?, &key);
         mapping(property)?.insert("displayName".into(), label.into());
     }
-    let view = top
-        .get_mut("views")
-        .and_then(Value::as_sequence_mut)
-        .and_then(|views| views.get_mut(view_index))
-        .ok_or("view not found")?;
-    let order = entry(mapping(view)?, "order");
-    if order.is_null() || order.as_sequence().is_some_and(Vec::is_empty) {
-        *order = Value::Sequence(shown.iter().map(|key| key.as_str().into()).collect());
-    }
-    let order = order.as_sequence_mut().ok_or("order must be a list")?;
+    let order = view_order(top, view_index, shown)?;
     let listed = order
         .iter()
         .filter_map(Value::as_str)
@@ -119,6 +107,83 @@ pub fn set_formula(
     crate::formula::apply(&mut empty, &base.formulas, &all, &budget)
         .map_err(|error| error.to_string())?;
     Ok(new)
+}
+
+/// ซ่อนหรือแสดง property หนึ่งตัวในวิว แล้วคืนข้อความ YAML ใหม่ทั้งไฟล์
+///
+/// shortcut: เหมือน [`set_formula`] คอมเมนต์ใน YAML หายเมื่อเขียนกลับ
+///
+/// # Arguments
+///
+/// * `source` - เนื้อหา `.base` เดิม
+/// * `view_index` - วิวที่กำลังแสดง
+/// * `column` - property ที่จะสลับ (ไม่มี `note.` นำหน้า)
+/// * `shown` - คอลัมน์ที่เห็นอยู่ ใช้ตั้ง `order` เมื่อวิวยังไม่กำหนด
+///
+/// # Returns
+///
+/// YAML ใหม่ หรือเหตุที่แก้ไม่ได้ (ซ่อนตัวสุดท้ายไม่ได้ เพราะ `order` ว่าง = แสดงทุกตัว)
+///
+/// # Examples
+///
+/// ```
+/// let yaml = "views:\n  - type: table\n    name: T\n    order: [price]\n";
+/// let new = base_view::edit::toggle_property(yaml, 0, "team", &[]).unwrap();
+/// let base = base_view::BaseFile::parse(&new).unwrap();
+/// assert_eq!(base.views[0].order, ["price", "team"]);
+/// ```
+pub fn toggle_property(
+    source: &str,
+    view_index: usize,
+    column: &str,
+    shown: &[String],
+) -> Result<String, String> {
+    let mut root = parse_root(source)?;
+    let order = view_order(mapping(&mut root)?, view_index, shown)?;
+    let is_column = |item: &Value| {
+        item.as_str()
+            .is_some_and(|item| crate::project::note_property(item) == column)
+    };
+    if order.iter().any(is_column) {
+        if order.iter().all(is_column) {
+            return Err("a view needs at least one property".to_owned());
+        }
+        order.retain(|item| !is_column(item));
+    } else {
+        order.push(column.into());
+    }
+    let new = serde_yaml::to_string(&root).map_err(|error| error.to_string())?;
+    crate::BaseFile::parse(&new).map_err(|error| error.to_string())?;
+    Ok(new)
+}
+
+fn parse_root(source: &str) -> Result<Value, String> {
+    let root: Value = serde_yaml::from_str(source).map_err(|error| error.to_string())?;
+    Ok(if root.is_null() {
+        Value::Mapping(Mapping::new())
+    } else {
+        root
+    })
+}
+
+/// `order` ของวิวที่ `view_index`; ยังไม่กำหนด (หรือว่าง) = เริ่มจากคอลัมน์ที่เห็นอยู่
+fn view_order<'a>(
+    top: &'a mut Mapping,
+    view_index: usize,
+    shown: &[String],
+) -> Result<&'a mut Vec<Value>, String> {
+    let view = top
+        .get_mut("views")
+        .and_then(Value::as_sequence_mut)
+        .and_then(|views| views.get_mut(view_index))
+        .ok_or("view not found")?;
+    let order = entry(mapping(view)?, "order");
+    if order.is_null() || order.as_sequence().is_some_and(Vec::is_empty) {
+        *order = Value::Sequence(shown.iter().map(|key| key.as_str().into()).collect());
+    }
+    order
+        .as_sequence_mut()
+        .ok_or_else(|| "order must be a list".to_owned())
 }
 
 fn entry<'a>(map: &'a mut Mapping, key: &str) -> &'a mut Value {
@@ -204,6 +269,22 @@ mod tests {
         let base = crate::BaseFile::parse(&new).unwrap();
         assert_eq!(base.views[0].order, ["note.formula.m"]);
         assert_eq!(base.display_name(&base.views[0], "formula.m"), Some("New"));
+    }
+
+    #[test]
+    fn toggling_hides_and_shows_without_emptying_the_view() {
+        use super::toggle_property;
+        let yaml = "views:\n  - type: table\n    name: T\n";
+        let shown = ["price".to_owned(), "team".to_owned()];
+        // วิวที่ไม่มี order: ซ่อนหนึ่งตัวจากที่เห็นอยู่
+        let hidden = toggle_property(yaml, 0, "team", &shown).unwrap();
+        let order = |yaml: &str| crate::BaseFile::parse(yaml).unwrap().views[0].order.clone();
+        assert_eq!(order(&hidden), ["price"]);
+        assert!(toggle_property(&hidden, 0, "price", &[]).is_err());
+        let back = toggle_property(&hidden, 0, "team", &[]).unwrap();
+        assert_eq!(order(&back), ["price", "team"]);
+        let noted = "views:\n  - type: table\n    name: T\n    order: [note.a, b]\n";
+        assert_eq!(order(&toggle_property(noted, 0, "a", &[]).unwrap()), ["b"]);
     }
 
     #[test]

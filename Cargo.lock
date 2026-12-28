@@ -4759,6 +4759,7 @@ dependencies = [
  "gpui_renderer_wgpu",
  "image",
  "mylist-core",
+ "plugin",
  "rust-embed",
  "serde",
  "serde_json",
@@ -5821,6 +5822,7 @@ name = "plugin"
 version = "0.1.0"
 dependencies = [
  "bl1z",
+ "rust-embed",
  "serde",
  "serde_json",
  "unicode-width",

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- mylist: choose which properties each `.base` view shows; kanban cards show them too. Themes are loaded by the plugin host (`crates/plugin`).
+
 ### Changed
 
 - **breaking:** `bl1z plugins` moved to the `bl1z-plugins` binary (crate `plugin`); `bl1z eval` no longer loads installed plugins, pass them with `-p`.

@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- mylist: เลือกได้ว่าแต่ละวิวของ `.base` เห็น property ไหน การ์ด kanban แสดงด้วย; ธีมโหลดผ่านโฮสปลั๊กอิน (`crates/plugin`)
+
 ### Changed
 
 - **breaking:** `bl1z plugins` ย้ายไปเป็นคำสั่ง `bl1z-plugins` (crate `plugin`); `bl1z eval` ไม่โหลดปลั๊กอินที่ติดตั้งไว้แล้ว ให้ส่งด้วย `-p`

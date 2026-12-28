@@ -77,6 +77,8 @@ formula:
   close: "ปิด"
   save_failed: "บันทึกสูตรไม่ได้ ดูรายละเอียดใน log"
 table:
+  properties: "คุณสมบัติ"
+  view_save_failed: "บันทึกมุมมองไม่ได้ ดูรายละเอียดใน log"
   add_formula: "+ สูตร"
   empty: ยังไม่มีตาราง ตั้ง workspace.table เป็นไฟล์ .base, .csv หรือ .tsv
   not_configured: ตั้ง workspace.root และ workspace.table ในการตั้งค่าเพื่อแสดงตาราง

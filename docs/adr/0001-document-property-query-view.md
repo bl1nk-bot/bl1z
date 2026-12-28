@@ -67,7 +67,7 @@ Vault adapter
 ## Amendment 2026-12-06: GPUI + A2UI boundary
 
 - UI framework คือ **GPUI Kit 1.0** (`gpui-kit`, re-export `gpui` 0.3.0) เฉพาะ `apps/mylist` (อัปเกรดจาก 0.12 / `gpui-pre` 0.3.15 เมื่อ 2026-12-18); ย้ายจาก gpui 0.2.2 + `gpui-component` 0.5 เพื่อใช้ `LineDecoration`/`GutterMarker`
-- ธีมมาจาก JSON (21 ชุดใน `apps/mylist/themes/`) และโหลดผ่าน `settings.json`; chrome อ่าน token จาก `Theme` ไม่ hardcode สี
+- ธีมมาจาก JSON (21 ชุดใน `crates/plugin/themes/`) และโหลดผ่าน `settings.json`; chrome อ่าน token จาก `Theme` ไม่ hardcode สี
 - `search` เป็น Query capability ใน `mylist-core` (literal + fuzzy ด้วย nucleo + `VectorIndex`); UI เป็น overlay
 - bookmark/breakpoint เก็บใน `~/.config/mylist/markers.json`; gutter จะใช้ `LineDecoration` ของ GPUI Kit
 - **A2UI v1.0** ใช้เป็น protocol/model layer: `a2ui-base` (framework-agnostic) อยู่ใน domain crates; renderer คือ fork ของเรา `crates/a2ui-gpui` (UI-layer crate ที่ depend gpui ได้) และ `apps/mylist` เป็นผู้เปิด `backend` feature

@@ -74,6 +74,8 @@ pub struct EditorView {
     table_note: Option<String>,
     /// กล่องแก้สูตรที่เปิดอยู่
     formula_editor: Option<FormulaEditor>,
+    /// กล่องเลือก property เปิดอยู่
+    properties_open: bool,
     /// รอบการโหลดวิวเบื้องหลัง (ทิ้งผลของรอบเก่า)
     table_loads: TableLoads,
     /// ข้อความแจ้งที่รอแสดงเป็น notification มุมจอ (ส่งออกตอน render ถัดไป)
@@ -163,6 +165,7 @@ impl EditorView {
             view_index: 0,
             table_note: None,
             formula_editor: None,
+            properties_open: false,
             table_loads: TableLoads::default(),
             pending_notices: Vec::new(),
             preview_open: false,
@@ -522,29 +525,53 @@ impl EditorView {
         let expression = editor.expression.read(cx).value().to_string();
         let shown = model.table.columns.clone();
         let index = self.view_index;
-        let saved = std::fs::read_to_string(&path)
+        let saved = self.write_base(&path, "formula.save_failed", |source| {
+            base_view::edit::set_formula(source, index, &name, &label, &expression, &shown, new)
+        });
+        if saved {
+            self.formula_editor = None;
+            self.load_view(cx);
+        }
+        cx.notify();
+    }
+
+    /// อ่าน `.base` ใหม่ แก้ด้วย `edit` แล้วเขียนกลับ; ล้มเหลวแจ้งด้วยข้อความ `failed`
+    fn write_base(
+        &mut self,
+        path: &Path,
+        failed: &str,
+        edit: impl FnOnce(&str) -> Result<String, String>,
+    ) -> bool {
+        let saved = std::fs::read_to_string(path)
             .map_err(|error| error.to_string())
-            .and_then(|source| {
-                base_view::edit::set_formula(
-                    &source,
-                    index,
-                    &name,
-                    &label,
-                    &expression,
-                    &shown,
-                    new,
-                )
-            })
+            .and_then(|source| edit(&source))
             .and_then(|new| {
-                mylist_core::atomic_file::replace(&path, new.as_bytes())
+                mylist_core::atomic_file::replace(path, new.as_bytes())
                     .map_err(|error| error.to_string())
             });
         match saved {
-            Ok(()) => {
-                self.formula_editor = None;
-                self.load_view(cx);
+            Ok(()) => true,
+            Err(error) => {
+                self.report_failure(failed, &[], &error);
+                false
             }
-            Err(error) => self.report_failure("formula.save_failed", &[], &error),
+        }
+    }
+
+    /// ซ่อน/แสดง property ในวิวที่เปิดอยู่
+    fn toggle_property(&mut self, column: &str, cx: &mut Context<Self>) {
+        let Some(model) = &self.view else {
+            return;
+        };
+        let Some(path) = model.base_path.clone() else {
+            return;
+        };
+        let shown = model.table.columns.clone();
+        let index = self.view_index;
+        if self.write_base(&path, "table.view_save_failed", |source| {
+            base_view::edit::toggle_property(source, index, column, &shown)
+        }) {
+            self.load_view(cx);
         }
         cx.notify();
     }
@@ -1110,6 +1137,42 @@ impl Render for EditorView {
                         cx.listener(|this, _, window, cx| this.open_formula(None, window, cx)),
                     ),
                 ));
+            }
+            // map แสดงแค่ชื่อโน้ต จึงไม่มี property ให้เลือก
+            let pickable = self
+                .view
+                .as_ref()
+                .filter(|m| m.kind != ViewKind::Map && m.base_path.is_some())
+                .cloned();
+            if let Some(model) = pickable {
+                let label = SharedString::from(self.i18n.t("table.properties").to_owned());
+                table_area = table_area.child(div().flex().flex_shrink_0().child(
+                    text_button("toggle-properties", label).on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.properties_open = !this.properties_open;
+                            cx.notify();
+                        },
+                    )),
+                ));
+                if self.properties_open {
+                    let choices = model
+                        .available
+                        .iter()
+                        .map(|(column, label)| crate::property_picker::Choice {
+                            column: column.clone(),
+                            label: label.clone(),
+                            shown: model.table.columns.contains(column),
+                        })
+                        .collect();
+                    let entity = cx.entity();
+                    table_area = table_area.child(crate::property_picker::panel(
+                        choices,
+                        Rc::new(move |column, _, cx| {
+                            entity.update(cx, |this, cx| this.toggle_property(column, cx));
+                        }),
+                        cx,
+                    ));
+                }
             }
             table_area = table_area.children(self.formula_panel(cx));
             table_area
@@ -1916,6 +1979,7 @@ fn prepare_view(
     let mut table = base_view::dataset::load(&root, &files, &view.order)
         .map_err(|error| fail("table.dataset_failed", &error))?;
 
+    let available = available_properties(&table, &base, view);
     // สูตรก่อน filter เพราะ filter อ้าง `formula.*` ได้
     let mut notes = Vec::new();
     // สูตรและ summary ของรอบนี้ใช้งบเวลาก้อนเดียวกัน
@@ -1954,6 +2018,7 @@ fn prepare_view(
         })
         .collect();
     model.base_path = Some(path.clone());
+    model.available = available;
     match kind {
         ViewKind::Table => {
             // groupOrder ซ่อนบางกลุ่มได้: ตัดตารางเหลือแถวที่เห็นก่อน summary จะนับ
@@ -2022,6 +2087,40 @@ fn prepare_view(
     Ok((model, note))
 }
 
+/// property ที่เลือกได้: ของโน้ตก่อน ตามด้วยสูตร แล้ว `file.*`
+fn available_properties(
+    table: &base_view::Table,
+    base: &base_view::BaseFile,
+    view: &base_view::View,
+) -> Vec<(String, String)> {
+    let formulas: Vec<String> = base
+        .formulas
+        .keys()
+        .map(|name| format!("formula.{name}"))
+        .collect();
+    let mut columns: Vec<&str> = table
+        .rows
+        .iter()
+        .flat_map(|row| row.cells.keys())
+        .chain(&formulas)
+        .map(String::as_str)
+        .collect();
+    let rank = |column: &str| match column.split_once('.') {
+        Some(("formula", _)) => 1,
+        Some(("file", _)) => 2,
+        _ => 0,
+    };
+    columns.sort_by_key(|column| (rank(column), *column));
+    columns.dedup();
+    columns
+        .into_iter()
+        .map(|column| {
+            let label = base.display_name(view, column).unwrap_or(column);
+            (column.to_owned(), label.to_owned())
+        })
+        .collect()
+}
+
 /// วิวพื้นฐานของตาราง (ยังไม่มีกลุ่ม/สรุป)
 fn view_model(
     request: &ViewRequest,
@@ -2041,6 +2140,7 @@ fn view_model(
         formulas: Default::default(),
         formula_labels: Default::default(),
         base_path: None,
+        available: Vec::new(),
         kind,
         table,
         assets: Some(assets),

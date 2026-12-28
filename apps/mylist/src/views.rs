@@ -28,6 +28,8 @@ pub struct ViewModel {
     /// `displayName` ของสูตรตามที่เขียนในไฟล์ (ชื่อสูตร → ชื่อที่แสดง)
     pub formula_labels: BTreeMap<String, String>,
     pub base_path: Option<std::path::PathBuf>,
+    /// property ทั้งหมดที่เลือกให้วิวเห็นได้ (ชื่อคอลัมน์, ชื่อที่แสดง)
+    pub available: Vec<(String, String)>,
     /// ตัวหารูปของ vault ที่อ้างใน property (เก็บผลไว้ใช้ซ้ำทุกเฟรมของวิวนี้)
     pub assets: Option<AssetIndex>,
     pub labels: Vec<(String, String)>,
@@ -434,17 +436,30 @@ fn render_kanban(model: Rc<ViewModel>, cx: &App) -> AnyElement {
 /// การ์ดหนึ่งใบใน kanban (ช่องล่างเว้นระยะห่างจากใบถัดไป)
 fn kanban_card(table: &Table, row: &Row, cx: &App) -> AnyElement {
     let colors = Palette::from(cx);
+    // ทุกใบต้องสูงเท่ากัน (uniform_list) ค่าว่างจึงยังกินหนึ่งบรรทัด
+    let details = table.columns.iter().skip(1).map(|column| {
+        let value = row
+            .cells
+            .get(column)
+            .map(|value| base_view::display_text(column, value))
+            .unwrap_or_default();
+        div()
+            .h(px(CARD_LINE_H))
+            .text_color(colors.muted)
+            .truncate()
+            .child(SharedString::from(value))
+    });
     div()
         .pb(px(crate::metrics::SPACE_XS))
         .child(
             card_frame(colors.background, colors.border, colors.text)
                 .text_size(px(crate::metrics::FONT_CONTENT))
-                .truncate()
-                .child(SharedString::from(layout::row_title(
+                .child(div().truncate().child(SharedString::from(layout::row_title(
                     table.columns.first().map(String::as_str),
                     &row.path,
                     &row.cells,
-                ))),
+                ))))
+                .children(details),
         )
         .into_any_element()
 }

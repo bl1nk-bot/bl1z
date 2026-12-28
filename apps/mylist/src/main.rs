@@ -27,6 +27,8 @@ mod palette;
 #[cfg(feature = "desktop")]
 mod preview;
 #[cfg(feature = "desktop")]
+mod property_picker;
+#[cfg(feature = "desktop")]
 mod settings;
 #[cfg(feature = "desktop")]
 mod table;
