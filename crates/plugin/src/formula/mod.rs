@@ -448,31 +448,26 @@ fn sub_list(args: &[String]) -> std::process::ExitCode {
             table::ColumnSpec {
                 title: "ID",
                 max_width: 20,
-                align: table::Align::Left,
                 color: Some(table::Color::BoldWhite),
             },
             table::ColumnSpec {
                 title: "NAME",
                 max_width: 24,
-                align: table::Align::Left,
                 color: Some(table::Color::BoldWhite),
             },
             table::ColumnSpec {
                 title: "SOURCE",
                 max_width: 12,
-                align: table::Align::Left,
                 color: Some(table::Color::BoldWhite),
             },
             table::ColumnSpec {
                 title: "STATUS",
                 max_width: 10,
-                align: table::Align::Left,
                 color: Some(table::Color::BoldWhite),
             },
             table::ColumnSpec {
                 title: "VERSION",
                 max_width: 10,
-                align: table::Align::Left,
                 color: Some(table::Color::BoldWhite),
             },
         ],

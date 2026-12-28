@@ -154,8 +154,6 @@ pub struct FunctionRegistry {
 /// Internal function storage — wraps either `BuiltinFunction` or `Box<dyn Function>`.
 struct FunctionInfo {
     builtin: BuiltinFunction,
-    #[allow(dead_code)]
-    stateful: bool,
     /// Runtime-defined functions (JSON plugins, stateful fns) dispatch through this.
     boxed: Option<Rc<dyn Function>>,
 }
@@ -164,7 +162,6 @@ impl FunctionInfo {
     fn from_builtin(func: BuiltinFunction) -> Self {
         Self {
             builtin: func,
-            stateful: false,
             boxed: None,
         }
     }
@@ -180,7 +177,6 @@ impl FunctionInfo {
         };
         Self {
             builtin: proxy,
-            stateful: true,
             boxed: Some(func),
         }
     }
@@ -323,12 +319,11 @@ impl FunctionRegistry {
         self.functions.get(name).map(|info| &info.builtin)
     }
 
-    /// Finds a function by name, returning name and arity.
+    /// Finds a function by name, returning its arity, call pointer and boxed dispatch target.
     ///
     /// Internal method for evaluation.
     pub(crate) fn find_info(&self, name: &str) -> Option<FunctionInfoRef<'_>> {
         self.functions.get(name).map(|info| FunctionInfoRef {
-            name: info.builtin.name.as_str(),
             arity: info.builtin.arity,
             call: info.builtin.call,
             boxed: info.boxed.as_deref(),
@@ -339,8 +334,6 @@ impl FunctionRegistry {
 /// A reference to function information for evaluation.
 #[derive(Clone, Copy)]
 pub(crate) struct FunctionInfoRef<'a> {
-    #[allow(dead_code)]
-    pub name: &'a str,
     pub arity: usize,
     pub call: fn(&[Value], &FunctionRegistry) -> Result<Value, FormulaError>,
     /// Runtime-defined function (JSON plugin/stateful) to dispatch to.
