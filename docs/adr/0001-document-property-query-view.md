@@ -34,7 +34,7 @@ Vault adapter
 7. table, list, card, kanban และ dashboard เป็นหลาย View/Projection ของ Dataset เดียวกัน
 8. `Projection` เป็นผลลัพธ์สำหรับ renderer; renderer อยู่ใน `apps/mylist` และไม่อ่าน vault หรือประเมินสูตรเอง
 9. formula runtime มี owner เดียวคือ `crates/bl1z`; ห้ามคัดลอก evaluator/value ชุดที่สอง
-10. executable อยู่ `apps/mylist`; reusable domain/persistence/query อยู่ `crates` โดยไม่มี GPUI
+10. executable อยู่ `apps/mylist`; domain/persistence/query อยู่ใน crate ตรรกะตาม AGENTS.md ซึ่งไม่มี GPUI
 
 ## Domain contracts ที่ต้องยึด
 

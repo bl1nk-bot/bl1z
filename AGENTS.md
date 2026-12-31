@@ -18,7 +18,9 @@
 ## สถาปัตยกรรม
 
 - formula runtime มีเจ้าของเดียว: `crates/bl1z` — ห้ามก๊อป evaluator/value ชุดที่สอง
-- core crates ห้ามมี GPUI / window / renderer; GUI อยู่ที่ `apps/mylist` และปิดหลัง feature `desktop`
+- crate ตรรกะ ห้ามผูก GPUI / window / renderer: `app-core`, `base-rs`, `base-view`, `bl1z`, `doc`, `mylist-core`, `plugin`
+- crate ที่วาดหน้าจอผูก GPUI ได้ และต้องปิดหลัง feature: `apps/mylist` (feature `desktop`), `crates/a2ui-gpui` (feature `backend`), `crates/base-gpui-thumbnail` (feature `gpui-render`)
+- crate ใหม่ต้องระบุว่าอยู่กลุ่มไหนในสองบรรทัดนี้ ถ้ายังไม่ระบุ ให้ถามเจ้าของก่อน
 - search เป็น Query capability ตาม ADR-0001 ไม่ใช่ semantics แยก
 - local-first: แอปห้ามพึ่ง cloud service (เช่น mgrep); ใช้ capability ใน repo
 - ธีมใช้ชื่อคีย์และไฟล์ตามรูปแบบ Zed (schema v0.2.0) เพื่อให้ผู้ใช้ Zed ใช้ธีมของตนได้เลย (VSCode ยังไม่รองรับ)
