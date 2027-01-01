@@ -494,6 +494,41 @@ impl VaultImage {
     }
 }
 
+impl VaultImage {
+    /// ขนาดจริงของรูป raster ที่ pixel (อ่านเฉพาะ header ไม่ถอดรหัส) SVG คืน `None` เพราะวาดได้ทุกขนาด
+    ///
+    /// # Arguments
+    ///
+    /// * `self` - รูปใน vault ที่อ่านขนาดแล้ว
+    ///
+    /// # Returns
+    ///
+    /// `Some((กว้าง, สูง))` ของรูป raster หรือ `None` สำหรับ SVG
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let dir = tempfile::tempdir().unwrap();
+    /// image::RgbaImage::new(4, 2).save(dir.path().join("a.png")).unwrap();
+    /// let image = base_view::asset::AssetIndex::new(dir.path()).resolve_image("a.png").unwrap();
+    /// assert_eq!(image.raster_dimensions().unwrap(), Some((4, 2)));
+    /// ```
+    pub fn raster_dimensions(&self) -> Result<Option<(u32, u32)>, AssetError> {
+        let mut reader = BufReader::new(open_inside(&self.root, &self.path)?);
+        match check_image(&mut reader)? {
+            ImageContent::Svg(_) => Ok(None),
+            ImageContent::Raster(format) => {
+                reader.rewind().map_err(|error| unreadable(&error))?;
+                let (width, height) = image::ImageReader::with_format(reader, format)
+                    .into_dimensions()
+                    .map_err(|error| unreadable(&error))?;
+                check_pixels(u64::from(width), u64::from(height))?;
+                Ok(Some((width, height)))
+            }
+        }
+    }
+}
+
 /// สลับช่องสีแดงกับน้ำเงินของทุก pixel (RGBA ↔ BGRA) สำหรับตัววาดที่รับ pixel แบบ BGRA
 ///
 /// # Arguments

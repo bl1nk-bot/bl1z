@@ -270,8 +270,7 @@ fn render_card(
             &model.linked_label,
             muted,
             image_h,
-            // cover ครอบรูปให้เต็มความกว้าง จึงถอดรหัสให้สูงพอกับความกว้างการ์ด ไม่ขยายรูปย่อทีหลัง
-            cover_decode_height(model.image_cover, image_h, card_w),
+            card_w,
             model.image_cover,
             window,
             cx,
@@ -330,8 +329,8 @@ fn render_cover(
     cover: Option<&CardCover>,
     linked_label: &str,
     muted: Hsla,
+    card_w: f32,
     image_h: f32,
-    decode_h: f32,
     fit_cover: bool,
     window: &mut Window,
     cx: &mut App,
@@ -350,7 +349,13 @@ fn render_cover(
         }
         Some(CardCover::Image(card)) => {
             // ย่อรูปก่อนให้ GPUI เก็บ: cache ถือแค่รูปเล็ก ไม่ถือรูปเต็มขนาดของทุกการ์ด
-            let picture = match crate::preview::card_image(&card.image, decode_h, window, cx) {
+            let picture = match crate::preview::card_image(
+                &card.image,
+                (card_w, image_h),
+                fit_cover,
+                window,
+                cx,
+            ) {
                 Some(Ok(image)) => Some(
                     img(image)
                         .w_full()
@@ -609,25 +614,8 @@ fn render_map(model: &ViewModel, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// ความสูงที่ใช้ถอดรหัสรูปปก: โหมด cover ถอดให้สูงอย่างน้อยเท่าความกว้างการ์ด
-/// shortcut: รูปแนวตั้งในช่องแนวนอนยังถูกขยายเล็กน้อย, ต้องรู้ขนาดรูปจริงเพื่อแก้
-fn cover_decode_height(cover: bool, image_h: f32, card_w: f32) -> f32 {
-    if cover {
-        image_h.max(card_w)
-    } else {
-        image_h
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn cover_decode_height_follows_card_width_only_for_cover() {
-        assert_eq!(super::cover_decode_height(true, 200.0, 800.0), 800.0);
-        assert_eq!(super::cover_decode_height(true, 900.0, 800.0), 900.0);
-        assert_eq!(super::cover_decode_height(false, 200.0, 800.0), 200.0);
-    }
-
     #[test]
     fn card_box_clamps_view_values() {
         let base = base_view::BaseFile::parse(

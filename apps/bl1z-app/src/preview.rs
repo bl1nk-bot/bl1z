@@ -20,12 +20,18 @@ use std::time::{Duration, Instant};
 /// และจอที่กว้างที่สุดที่ใช้กันทั่วไปคือ 8K (7680 pixel)
 const MAX_SHOWN_WIDTH: u32 = 7680;
 
+/// กล่องที่รูปย่อต้องพอดี เป็น pixel จริงของจอ: (กว้าง, สูง, ครอบเต็มกล่องหรือไม่)
+/// ครอบ (cover) = ถอดรหัสให้ใหญ่พอครอบกล่องโดยไม่ต้องขยายตอนวาด; ไม่ครอบ = ย่อให้อยู่ในกล่อง
+type PreviewBox = (u32, u32, bool);
+
+/// key ของรูปย่อหนึ่งรูปใน cache ของ GPUI
+type PreviewKey = (VaultImage, PreviewBox);
+
 /// ตัวโหลดรูปย่อของ GPUI: ถอดรหัสใน future ของ asset ไม่บล็อกการวาด
 enum PreviewLoader {}
 
 impl Asset for PreviewLoader {
-    /// (รูปใน vault พร้อมรุ่นของไฟล์, ความสูงเป็น pixel จริงของจอ)
-    type Source = (VaultImage, u32);
+    type Source = (VaultImage, PreviewBox);
     type Output = Result<Arc<RenderImage>, ImageCacheError>;
 
     fn load(
@@ -33,12 +39,17 @@ impl Asset for PreviewLoader {
         _cx: &mut App,
     ) -> impl Future<Output = Self::Output> + Send + 'static {
         // future ต้องไม่ยืม App (โหลดเบื้องหลัง) จึงแยก source ออกมาก่อนเข้า async
-        let (image, height) = source;
+        let (image, (width, height, cover)) = source;
         async move {
-            let mut pixels = base_gpui_thumbnail::decode_preview(&image, MAX_SHOWN_WIDTH, height)
-                .map_err(|error| {
-                ImageCacheError::Asset(SharedString::from(error.to_string()))
-            })?;
+            let (target_width, target_height) = if cover {
+                cover_target(&image, width, height)
+            } else {
+                (MAX_SHOWN_WIDTH, height)
+            };
+            let mut pixels =
+                base_gpui_thumbnail::decode_preview(&image, target_width, target_height).map_err(
+                    |error| ImageCacheError::Asset(SharedString::from(error.to_string())),
+                )?;
             // RenderImage ของ GPUI วาด pixel แบบ BGRA (ตัวโหลดรูปของ GPUI เองก็สลับแบบนี้)
             base_view::asset::swap_red_blue(&mut pixels);
             Ok(Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))
@@ -46,8 +57,32 @@ impl Asset for PreviewLoader {
     }
 }
 
-/// key ของรูปย่อหนึ่งรูปใน cache ของ GPUI
-type PreviewKey = (VaultImage, u32);
+/// ขนาดที่ถอดรหัสรูปให้ครอบกล่องได้พอดี; ไม่ใช่ raster หรืออ่านขนาดไม่ได้ ใช้ขนาดกล่องแทน
+fn cover_target(image: &VaultImage, width: u32, height: u32) -> (u32, u32) {
+    match image.raster_dimensions() {
+        Ok(Some((source_width, source_height))) => {
+            cover_size(source_width, source_height, width, height)
+        }
+        _ => (width, height),
+    }
+}
+
+/// ขนาดรูป `source_width` x `source_height` ที่ครอบกล่อง `width` x `height` ได้โดยไม่ขยายรูปต้นฉบับ
+/// ด้านที่สั้นกว่าจะถูกขยายจนเต็มกล่อง แต่ไม่เกิน [`MAX_SHOWN_WIDTH`]
+fn cover_size(source_width: u32, source_height: u32, width: u32, height: u32) -> (u32, u32) {
+    let scale = f64::max(
+        f64::from(width) / f64::from(source_width.max(1)),
+        f64::from(height) / f64::from(source_height.max(1)),
+    );
+    let mut out_width = (f64::from(source_width) * scale).ceil().max(1.0);
+    let mut out_height = (f64::from(source_height) * scale).ceil().max(1.0);
+    let max = f64::from(MAX_SHOWN_WIDTH);
+    if out_width > max {
+        out_height = (out_height * max / out_width).ceil().max(1.0);
+        out_width = max;
+    }
+    (out_width as u32, out_height as u32)
+}
 
 /// จำนวนไฟล์ที่จำรูปย่อไว้ใน cache (หน้าจอแสดงการ์ดพร้อมกันไม่กี่สิบใบ
 /// เลื่อนกลับไปดูไฟล์ล่าสุดยังไม่ต้องถอดรหัสใหม่) ไฟล์ที่ไม่ได้แสดงนานที่สุดถูกลบออกก่อน
@@ -101,18 +136,21 @@ impl ShownImages {
 /// รูปย่อที่แสดงแล้วทั้งโปรเซส (cache รูปของ GPUI เป็นของทั้งแอป)
 static SHOWN: Mutex<Option<ShownImages>> = Mutex::new(None);
 
-/// รูปย่อสูง `height` จุด (คูณ scale ของจอให้คมบนจอ HiDPI) ของ `image`
+/// รูปย่อของ `image` ให้พอดีกล่อง `size` จุด (คูณ scale ของจอให้คมบนจอ HiDPI)
 ///
+/// `cover` = ครอบกล่องเต็ม (ถอดรหัสให้ใหญ่พอ ไม่ต้องขยายตอนวาด) ไม่เช่นนั้นย่อให้อยู่ในกล่อง
 /// `None` ระหว่างถอดรหัส (หน้าต่างวาดใหม่เองเมื่อเสร็จ) ส่วน `Some(Err)` บอกเหตุที่ถอดรหัสไม่ได้
 /// ให้แสดงแทนรูป รูปย่อของรุ่นเก่าของไฟล์เดียวกันถูกลบออกจาก cache ตอนนี้
 pub fn card_image(
     image: &VaultImage,
-    height: f32,
+    (width, height): (f32, f32),
+    cover: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
-    let pixels = (height * window.scale_factor()).ceil().max(1.0) as u32;
-    let key = (image.clone(), pixels);
+    let scale = window.scale_factor();
+    let device = |points: f32| (points * scale).ceil().max(1.0) as u32;
+    let key = (image.clone(), (device(width), device(height), cover));
     let evicted = {
         let mut shown = SHOWN
             .lock()
@@ -127,9 +165,32 @@ pub fn card_image(
 
 #[cfg(test)]
 mod tests {
-    use super::{ShownImages, MAX_SHOWN_FILES, RECENTLY_SHOWN};
+    use super::{cover_size, ShownImages, MAX_SHOWN_FILES, MAX_SHOWN_WIDTH, RECENTLY_SHOWN};
     use base_view::asset::AssetIndex;
     use std::time::Instant;
+
+    /// กล่องแบบไม่ครอบ สูงเท่ากันทั้งสองด้าน (ใช้กับเทสต์ cache)
+    fn boxed(height: u32) -> super::PreviewBox {
+        (height, height, false)
+    }
+
+    // ครอบกล่องแล้วต้องไม่เล็กกว่ากล่องในทั้งสองด้าน และไม่ถอดใหญ่กว่าที่จำเป็นเกินหนึ่งพิกเซล
+    #[test]
+    fn cover_size_fills_the_box_without_upscaling_the_source() {
+        let (width, height) = cover_size(900, 1600, 800, 200);
+        assert!(width >= 800 && height >= 200, "{width}x{height}");
+        assert!(width <= 801, "{width}x{height}");
+
+        let (width, height) = cover_size(400, 300, 200, 200);
+        assert!(width >= 200 && height >= 200, "{width}x{height}");
+        assert!(width <= 268 && height <= 201, "{width}x{height}");
+    }
+
+    // เกินเพดานความกว้าง: ย่อความสูงตามสัดส่วนแทนการตัดรูป
+    #[test]
+    fn cover_size_respects_the_width_ceiling() {
+        assert_eq!(cover_size(20_000, 10, 100, 10), (MAX_SHOWN_WIDTH, 4));
+    }
 
     // รูปย่อที่จดว่าแสดงแล้วเก็บไว้ไม่เกิน MAX_SHOWN_FILES ไฟล์: ไฟล์ที่ไม่ได้แสดงนานที่สุด
     // (และพ้นจอไปแล้ว) ถูกคืนให้ลบออกจาก cache เลื่อนดู vault ใหญ่นาน ๆ หน่วยความจำจึงไม่โตไม่หยุด
@@ -150,12 +211,16 @@ mod tests {
         let mut shown = ShownImages::default();
         let start = Instant::now();
         for image in &images[..MAX_SHOWN_FILES] {
-            assert!(shown.record_at(&(image.clone(), 120), start).is_empty());
+            assert!(shown
+                .record_at(&(image.clone(), boxed(120)), start)
+                .is_empty());
         }
         let later = start + RECENTLY_SHOWN;
-        assert!(shown.record_at(&(images[0].clone(), 120), later).is_empty());
-        let evicted = shown.record_at(&(images[MAX_SHOWN_FILES].clone(), 120), later);
-        assert_eq!(evicted, vec![(images[1].clone(), 120)]);
+        assert!(shown
+            .record_at(&(images[0].clone(), boxed(120)), later)
+            .is_empty());
+        let evicted = shown.record_at(&(images[MAX_SHOWN_FILES].clone(), boxed(120)), later);
+        assert_eq!(evicted, vec![(images[1].clone(), boxed(120))]);
     }
 
     // หน้าจอแสดงการ์ดเกิน MAX_SHOWN_FILES ใบพร้อมกัน (จดติด ๆ กันในเฟรมเดียว): ไม่มีรูปไหนถูกคืนให้ลบ
@@ -173,14 +238,17 @@ mod tests {
                 .save(vault.path().join(&name))
                 .unwrap();
             let image = assets.resolve_image(&name).unwrap();
-            assert!(shown.record_at(&(image, 120), start).is_empty(), "{name}");
+            assert!(
+                shown.record_at(&(image, boxed(120)), start).is_empty(),
+                "{name}"
+            );
         }
         // เฟรมหลังจากนั้นที่แสดงไฟล์ใหม่: ไฟล์ที่พ้นจอไปแล้วถูกคืนให้ลบ จนเหลือ MAX_SHOWN_FILES ไฟล์
         image::RgbaImage::new(1, 1)
             .save(vault.path().join("next.png"))
             .unwrap();
         let next = assets.resolve_image("next.png").unwrap();
-        let evicted = shown.record_at(&(next, 120), start + RECENTLY_SHOWN);
+        let evicted = shown.record_at(&(next, boxed(120)), start + RECENTLY_SHOWN);
         assert_eq!(evicted.len(), 12);
     }
 
@@ -200,12 +268,12 @@ mod tests {
             .unwrap();
         assert_ne!(old, new);
         let mut shown = ShownImages::default();
-        assert!(shown.record(&(old.clone(), 120)).is_empty());
-        assert!(shown.record(&(old.clone(), 240)).is_empty());
-        assert!(shown.record(&(old.clone(), 120)).is_empty());
-        let mut evicted = shown.record(&(new.clone(), 120));
-        evicted.sort_by_key(|(_, height)| *height);
-        assert_eq!(evicted, vec![(old.clone(), 120), (old, 240)]);
-        assert!(shown.record(&(new, 120)).is_empty());
+        assert!(shown.record(&(old.clone(), boxed(120))).is_empty());
+        assert!(shown.record(&(old.clone(), boxed(240))).is_empty());
+        assert!(shown.record(&(old.clone(), boxed(120))).is_empty());
+        let mut evicted = shown.record(&(new.clone(), boxed(120)));
+        evicted.sort_by_key(|(_, (_, height, _))| *height);
+        assert_eq!(evicted, vec![(old.clone(), boxed(120)), (old, boxed(240))]);
+        assert!(shown.record(&(new, boxed(120))).is_empty());
     }
 }

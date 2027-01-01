@@ -302,8 +302,13 @@ fn render_row(model: &ViewModel, row: &Row, position: usize, colors: Palette) ->
                                         (window.viewport_size().height.as_f32() - 160.0).max(1.0),
                                     );
                                     // ผ่าน preview เดิม: ย่อแล้วเก็บแค่ขนาดที่แสดง และ preview เช็ก vault ก่อนอ่าน
-                                    let shown =
-                                        crate::preview::card_image(&image, shown_h, window, cx);
+                                    let shown = crate::preview::card_image(
+                                        &image,
+                                        (width, shown_h),
+                                        cover,
+                                        window,
+                                        cx,
+                                    );
                                     let body = match shown {
                                         Some(Ok(rendered)) => img(rendered)
                                             .w(px(width))
