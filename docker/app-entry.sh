@@ -23,7 +23,7 @@ if [ "$1" = "--headless-shot" ]; then
         export VK_ICD_FILENAMES="$(ls /usr/share/vulkan/icd.d/lvp_icd.*.json 2>/dev/null | head -1)"
     fi
 
-    mylist >/tmp/mylist.log 2>&1 &
+    bl1z >/tmp/mylist.log 2>&1 &
     app_pid=$!
     sleep "$wait_seconds"
 
@@ -61,4 +61,4 @@ MSG
     exit 1
 fi
 
-exec mylist "$@"
+exec bl1z "$@"

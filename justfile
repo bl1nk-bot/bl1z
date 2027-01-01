@@ -46,7 +46,7 @@ build:
 
 # Run the bl1z CLI.
 run-bl1z *args:
-    cargo run -p bl1z -- "$@"
+    cargo run -p mylist --bin bl1z -- "$@"
 
 # Run the base-view desktop application.
 run-base-view *args:

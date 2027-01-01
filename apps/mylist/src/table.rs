@@ -297,14 +297,18 @@ fn render_row(model: &ViewModel, row: &Row, position: usize, colors: Palette) ->
                                 .w(px((width + 48.).min(fits)))
                                 .title(title.clone())
                                 .content(move |content, window, cx| {
+                                    // ไม่สูงเกินหน้าต่าง: รูปที่เตี้ยกว่านี้ดูครบได้โดยไม่ต้องเลื่อนไดอะล็อก
+                                    let shown_h = height
+                                        .min(window.viewport_size().height.as_f32() - 160.0)
+                                        .max(120.0);
                                     // ผ่าน preview เดิม: ย่อแล้วเก็บแค่ขนาดที่แสดง และ preview เช็ก vault ก่อนอ่าน
                                     let shown =
-                                        crate::preview::card_image(&image, height, window, cx);
+                                        crate::preview::card_image(&image, shown_h, window, cx);
                                     let body = match shown {
                                         Some(Ok(rendered)) => img(rendered)
                                             .w(px(width))
                                             .max_w_full()
-                                            .h(px(height))
+                                            .h(px(shown_h))
                                             .object_fit(if cover {
                                                 gpui::ObjectFit::Cover
                                             } else {

@@ -108,7 +108,7 @@ jobs:
             - cargo-win-
 
       - run:
-          name: Build mylist.exe
+          name: Build bl1z.exe
           shell: bash.exe
           command: |
             export PATH="$USERPROFILE/.cargo/bin:$PATH"
@@ -127,9 +127,9 @@ jobs:
           command: |
             set -euo pipefail
             mkdir -p dist
-            cp target/release/mylist.exe dist/
+            cp target/release/bl1z.exe dist/
             cd dist
-            7z a mylist-windows-amd64.zip mylist.exe >/dev/null
+            7z a mylist-windows-amd64.zip bl1z.exe >/dev/null
             sha256sum mylist-windows-amd64.zip > mylist-windows-amd64.zip.sha256
 
       - store_artifacts:

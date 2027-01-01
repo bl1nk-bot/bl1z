@@ -270,6 +270,12 @@ fn render_card(
             &model.linked_label,
             muted,
             image_h,
+            // cover ครอบรูปให้เต็มความกว้าง จึงถอดรหัสให้สูงพอกับความกว้างการ์ด ไม่ขยายรูปย่อทีหลัง
+            if model.image_cover {
+                image_h.max(card_w)
+            } else {
+                image_h
+            },
             model.image_cover,
             window,
             cx,
@@ -329,6 +335,7 @@ fn render_cover(
     linked_label: &str,
     muted: Hsla,
     image_h: f32,
+    decode_h: f32,
     fit_cover: bool,
     window: &mut Window,
     cx: &mut App,
@@ -347,7 +354,7 @@ fn render_cover(
         }
         Some(CardCover::Image(card)) => {
             // ย่อรูปก่อนให้ GPUI เก็บ: cache ถือแค่รูปเล็ก ไม่ถือรูปเต็มขนาดของทุกการ์ด
-            let picture = match crate::preview::card_image(&card.image, image_h, window, cx) {
+            let picture = match crate::preview::card_image(&card.image, decode_h, window, cx) {
                 Some(Ok(image)) => Some(
                     img(image)
                         .w_full()

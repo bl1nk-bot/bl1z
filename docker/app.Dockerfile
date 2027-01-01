@@ -28,7 +28,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY apps ./apps
 COPY crates ./crates
 RUN cargo build --release --locked -p mylist --features desktop \
-    && strip target/release/mylist
+    && strip target/release/bl1z
 
 FROM debian:bookworm-slim AS runtime
 
@@ -49,7 +49,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY docker/fonts.conf /etc/fonts/conf.d/99-mylist.conf
 RUN fc-cache -f
 
-COPY --from=build /src/target/release/mylist /usr/local/bin/mylist
+COPY --from=build /src/target/release/bl1z /usr/local/bin/bl1z
 COPY docker/app-entry.sh /usr/local/bin/mylist-entry
 RUN chmod +x /usr/local/bin/mylist-entry
 
