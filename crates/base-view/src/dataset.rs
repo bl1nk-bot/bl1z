@@ -1096,7 +1096,7 @@ pub fn collect_markdown(root: &Path) -> Result<Vec<PathBuf>> {
 }
 
 /// เก็บไฟล์ที่ `accept` ยอมรับ; โฟลเดอร์หรือ entry ที่อ่านไม่ได้จะถูกข้าม
-fn collect_files(root: &Path, accept: impl Fn(&Path) -> bool) -> Result<Vec<PathBuf>> {
+pub(crate) fn collect_files(root: &Path, accept: impl Fn(&Path) -> bool) -> Result<Vec<PathBuf>> {
     fn walk(dir: &Path, base: &Path, out: &mut Vec<PathBuf>, accept: &impl Fn(&Path) -> bool) {
         let Ok(entries) = fs::read_dir(dir) else {
             return;

@@ -73,7 +73,7 @@ impl fmt::Display for DocumentStoreError {
                 write!(f, "unsafe document path ({}): {}", path.display(), reason)
             }
             Self::DestinationExists { path } => {
-                write!(f, "restore destination already exists: {}", path.display())
+                write!(f, "destination already exists: {}", path.display())
             }
             Self::Io { path, source } => write!(f, "I/O error ({}): {source}", path.display()),
             Self::Conflict { path } => write!(
@@ -163,6 +163,112 @@ impl DocumentStore {
             frontmatter,
             links,
         })
+    }
+
+    /// ไฟล์ Markdown ทั้งหมดใน vault (ข้ามโฟลเดอร์และไฟล์ที่ขึ้นต้นด้วย `.`)
+    ///
+    /// # Arguments
+    ///
+    /// ไม่มี
+    ///
+    /// # Returns
+    ///
+    /// path สัมพัทธ์จากราก vault เรียงตามชื่อ โดยไม่อ่านเนื้อหาไฟล์
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let dir = tempfile::tempdir().unwrap();
+    /// std::fs::write(dir.path().join("a.md"), "").unwrap();
+    /// let store = bl1z_core::DocumentStore::new(dir.path());
+    /// assert_eq!(store.markdown_files().unwrap().len(), 1);
+    /// ```
+    pub fn markdown_files(&self) -> Result<Vec<PathBuf>, DocumentStoreError> {
+        let root = self.canonical_root()?;
+        let mut paths = Vec::new();
+        collect_markdown_paths(&root, Path::new(""), &root, &mut paths)?;
+        paths.retain(|path| {
+            !path
+                .components()
+                .any(|part| part.as_os_str().to_string_lossy().starts_with('.'))
+        });
+        paths.sort();
+        Ok(paths)
+    }
+
+    /// อ่านเนื้อหาดิบทั้งไฟล์ (รวม frontmatter)
+    ///
+    /// # Arguments
+    ///
+    /// * `relative` - path จากราก vault
+    ///
+    /// # Returns
+    ///
+    /// ข้อความในไฟล์ หรือ error เมื่อไม่มีไฟล์หรือ path ออกนอก vault
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let dir = tempfile::tempdir().unwrap();
+    /// std::fs::write(dir.path().join("a.md"), "hi").unwrap();
+    /// let store = bl1z_core::DocumentStore::new(dir.path());
+    /// assert_eq!(store.read_text("a.md".as_ref()).unwrap(), "hi");
+    /// ```
+    pub fn read_text(&self, relative: &Path) -> Result<String, DocumentStoreError> {
+        self.validate_relative_path(relative)?;
+        let safe = self.checked_existing_path(relative)?;
+        fs::read_to_string(safe).map_err(|source| DocumentStoreError::Io {
+            path: relative.to_path_buf(),
+            source,
+        })
+    }
+
+    /// เขียนเนื้อหาดิบทั้งไฟล์แบบ atomic สร้างโฟลเดอร์แม่ให้
+    ///
+    /// # Arguments
+    ///
+    /// * `relative` - path จากราก vault
+    /// * `text` - เนื้อหาใหม่ทั้งไฟล์
+    /// * `overwrite` - `false` = มีไฟล์อยู่แล้วเป็น error
+    ///
+    /// # Returns
+    ///
+    /// `Ok(())` หรือ error โดยไฟล์เดิมไม่ถูกแตะ
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let dir = tempfile::tempdir().unwrap();
+    /// let store = bl1z_core::DocumentStore::new(dir.path());
+    /// store.write_text("n/a.md".as_ref(), "hi", false).unwrap();
+    /// assert!(store.write_text("n/a.md".as_ref(), "x", false).is_err());
+    /// assert!(store.write_text("../a.md".as_ref(), "x", true).is_err());
+    /// ```
+    pub fn write_text(
+        &self,
+        relative: &Path,
+        text: &str,
+        overwrite: bool,
+    ) -> Result<(), DocumentStoreError> {
+        self.validate_relative_path(relative)?;
+        let io = |source| DocumentStoreError::Io {
+            path: relative.to_path_buf(),
+            source,
+        };
+        let path = self.root.join(relative);
+        if fs::symlink_metadata(&path).is_ok() {
+            self.checked_existing_path(relative)?;
+            if !overwrite {
+                return Err(DocumentStoreError::DestinationExists {
+                    path: relative.to_path_buf(),
+                });
+            }
+        } else {
+            let parent = self.checked_parent_for_create(relative)?;
+            fs::create_dir_all(parent).map_err(io)?;
+            self.checked_parent_for_create(relative)?;
+        }
+        crate::atomic_file::replace(&path, text.as_bytes()).map_err(io)
     }
 
     pub fn list(&self, source: &SourceSpec) -> Result<Dataset, DocumentStoreError> {
@@ -1088,7 +1194,7 @@ fn normalize(path: &Path) -> PathBuf {
 /// ขอบเขตของบล็อก frontmatter: (จุดเริ่ม yaml, จุดเริ่ม body, จุดจบทั้งบล็อกรวม delimiter)
 ///
 /// ที่เดียวที่รู้กฎ `---` / `...` และ CRLF — ตัวอ่านกับตัวเขียนบล็อกดิบใช้ร่วมกัน
-fn frontmatter_bounds(raw: &str) -> Option<(usize, usize, usize)> {
+pub(crate) fn frontmatter_bounds(raw: &str) -> Option<(usize, usize, usize)> {
     let prefix_len = if raw.starts_with("---\n") {
         4
     } else if raw.starts_with("---\r\n") {

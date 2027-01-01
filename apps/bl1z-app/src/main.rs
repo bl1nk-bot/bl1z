@@ -40,11 +40,34 @@ mod views;
 /// มีคำสั่ง = รัน CLI (ไม่เปิดหน้าต่าง) ไม่มีคำสั่ง = เปิดแอป
 fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--gui") {
+        run_app();
+        return std::process::ExitCode::SUCCESS;
+    }
     if !args.is_empty() {
         return cli::run(&args);
     }
+    // พิมพ์ `bl1z` ในเทอร์มินัลหรือส่งท่อเข้ามา = TUI; เปิดจากไอคอน (stdin ว่าง) = หน้าต่าง
+    if stdin_is_interactive() {
+        return cli::terminal_ui(None);
+    }
     run_app();
     std::process::ExitCode::SUCCESS
+}
+
+fn stdin_is_interactive() -> bool {
+    use std::io::IsTerminal;
+    if std::io::stdin().is_terminal() {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileTypeExt;
+        std::fs::metadata("/dev/stdin")
+            .is_ok_and(|m| m.file_type().is_fifo() || m.file_type().is_file())
+    }
+    #[cfg(not(unix))]
+    false
 }
 
 #[cfg(not(feature = "desktop"))]

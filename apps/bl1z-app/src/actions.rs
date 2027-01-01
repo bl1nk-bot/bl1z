@@ -9,6 +9,7 @@ actions!(
         AcceptOrIndent,
         AcceptOrNewline,
         NextBookmark,
+        OpenDaily,
         PrevBookmark,
         SelectNext,
         SaveDocument,

@@ -16,6 +16,7 @@ pub mod obsidian;
 pub mod project;
 pub mod property_display;
 pub mod property_type;
+pub mod query;
 pub mod summary;
 
 pub use project::{apply_limit, apply_sort, group_rows, group_table, RowGroup};

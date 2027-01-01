@@ -182,7 +182,7 @@ fn config_base() -> PathBuf {
 impl Settings {
     /// `$XDG_CONFIG_HOME/bl1z` หรือ `~/.config/bl1z` (แหล่งเดียว)
     pub fn config_dir() -> PathBuf {
-        config_base().join("bl1z")
+        bl1z_core::config::config_dir()
     }
 
     /// ย้ายโฟลเดอร์ตั้งค่าเดิม `mylist` เป็น `bl1z` ครั้งเดียวตอนเริ่มแอป; คืน true ถ้าย้ายแล้ว

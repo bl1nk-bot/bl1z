@@ -4,9 +4,9 @@
 //! (ไม่ให้ settings ที่ผิดทำให้แอป panic)
 
 use crate::actions::{
-    AcceptCompletion, AcceptOrIndent, AcceptOrNewline, NextBookmark, PrevBookmark, SaveDocument,
-    SelectNext, SelectPrev, ToggleBookmark, ToggleBreakpoint, ToggleFind, TogglePreview,
-    ToggleStar, ToggleTable,
+    AcceptCompletion, AcceptOrIndent, AcceptOrNewline, NextBookmark, OpenDaily, PrevBookmark,
+    SaveDocument, SelectNext, SelectPrev, ToggleBookmark, ToggleBreakpoint, ToggleFind,
+    TogglePreview, ToggleStar, ToggleTable,
 };
 use crate::settings::Settings;
 use gpui::{App, KeyBinding, Keystroke};
@@ -27,6 +27,7 @@ pub fn bind(cx: &mut App, settings: &Settings) {
         ("ctrl-enter", "accept_completion", None),
         ("ctrl-shift-s", "toggle_star", None),
         ("ctrl-t", "toggle_table", Some("Editor")),
+        ("ctrl-shift-d", "open_daily", Some("Editor")),
         ("ctrl-f", "toggle_find", Some("Editor")),
         ("ctrl-s", "save_document", Some("Editor")),
         ("ctrl-shift-v", "toggle_preview", Some("Editor")),
@@ -64,6 +65,7 @@ fn binding_for(keystroke: &str, action: &str, context: Option<&str>) -> Option<K
             | "toggle_find"
             | "save_document"
             | "toggle_preview"
+            | "open_daily"
     ) {
         return None;
     }
@@ -86,6 +88,7 @@ fn binding_for(keystroke: &str, action: &str, context: Option<&str>) -> Option<K
         "toggle_table" => Some(KeyBinding::new(keystroke, ToggleTable, context)),
         "toggle_find" => Some(KeyBinding::new(keystroke, ToggleFind, context)),
         "save_document" => Some(KeyBinding::new(keystroke, SaveDocument, context)),
+        "open_daily" => Some(KeyBinding::new(keystroke, OpenDaily, context)),
         "toggle_preview" => Some(KeyBinding::new(keystroke, TogglePreview, context)),
         _ => None,
     }

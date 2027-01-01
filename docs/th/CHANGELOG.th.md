@@ -7,8 +7,14 @@
 
 ## [Unreleased]
 
+### เพิ่มเติม (Added)
+
+- CLI และ TUI `bl1z` (crate `bl1z-cli` ที่ `apps/cli`) ทำงานกับโฟลเดอร์ vault ตรง ๆ: ไฟล์ โน้ตประจำวัน ค้นหา งาน แท็ก ลิงก์ โครงเรื่อง property เทมเพลต และ query `.base` ดูคำสั่งด้วย `bl1z help`
+- แอปเดสก์ท็อป: `Ctrl+Shift+D` เปิดโน้ตประจำวันนี้
+
 ### Changed
 
+- **breaking:** binary `bl1z` ย้ายจาก crate `bl1z` ไป `apps/cli` ดังนั้น `cargo install bl1z` ไม่ได้คำสั่งอีกแล้ว ให้ใช้ `cargo install --path apps/cli`; `bl1z` เปล่า ๆ เปิด TUI ซึ่งยังคำนวณสูตรได้เหมือนเดิม
 - **breaking:** `bl1z plugins` ย้ายไปเป็นคำสั่ง `bl1z-plugins` (crate `plugin`); `bl1z eval` ไม่โหลดปลั๊กอินที่ติดตั้งไว้แล้ว ให้ส่งด้วย `-p`
 
 ## [0.3.0] - 2026-12-20

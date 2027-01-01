@@ -5,11 +5,13 @@
 
 pub mod atomic_file;
 pub mod complete;
+pub mod config;
 mod document_store;
 pub mod i18n;
 pub mod log;
 pub mod markers;
 mod migration;
+pub mod notes;
 pub mod search;
 pub mod symbols;
 

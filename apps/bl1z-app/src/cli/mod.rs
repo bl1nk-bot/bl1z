@@ -10,15 +10,11 @@ use bl1z::value::Value;
 use bl1z::{evaluate, parse, tokenize};
 use std::io::{BufRead, IsTerminal};
 
+mod commands;
 pub mod plugin;
+mod tui;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-
-const MAIN_HELP: &str = concat!(
-    "bl1z ",
-    env!("CARGO_PKG_VERSION"),
-    "\nA table and note app with formulas (the same binary runs the app and these commands)\n\nUSAGE:\n    bl1z [OPTIONS] <COMMAND>\n\nCOMMANDS:\n    eval       Evaluate a formula and print the result\n    repl       Interactive calculator (open with: bl1z repl)\n    functions  List all available built-in functions\n    plugin     Manage plugins (install, list, uninstall, ...)\n    help       Print this message\n\nOPTIONS:\n    -h, --help       Print help\n    -V, --version    Print version\n"
-);
 
 const EVAL_HELP: &str = "\
 Evaluate a formula and print the result
@@ -67,17 +63,27 @@ OPTIONS:
     -h, --help    Print help
 ";
 
+/// เปิด TUI (ไม่มีคำสั่ง)
+pub fn terminal_ui(vault: Option<String>) -> std::process::ExitCode {
+    tui::run(vault)
+}
+
 pub fn run(args: &[String]) -> std::process::ExitCode {
-    let Some(cmd) = args.first() else {
-        // `bl1z repl` = เปิดเครื่องคิดเลข (เร็ว/ง่ายกว่าเครื่องคิดเลขแอป)
-        return cmd_repl(&[]);
-    };
+    // `vault=` ต้องมาก่อนคำสั่ง
+    let vault = args.first().and_then(|a| a.strip_prefix("vault="));
+    let args = &args[usize::from(vault.is_some())..];
+    match args.first() {
+        Some(_) => dispatch(vault, args),
+        None => tui::run(vault.map(str::to_owned)),
+    }
+}
+
+/// รันคำสั่งเดี่ยวหนึ่งคำสั่ง
+fn dispatch(vault: Option<&str>, args: &[String]) -> std::process::ExitCode {
+    let cmd = &args[0];
     match cmd.as_str() {
-        "-h" | "--help" | "help" => {
-            print!("{MAIN_HELP}");
-            std::process::ExitCode::SUCCESS
-        }
-        "-V" | "--version" => {
+        "-h" | "--help" => dispatch(vault, &["help".to_owned()]),
+        "-V" | "--version" | "version" => {
             println!("bl1z {VERSION}");
             std::process::ExitCode::SUCCESS
         }
@@ -85,15 +91,7 @@ pub fn run(args: &[String]) -> std::process::ExitCode {
         "repl" => cmd_repl(&args[1..]),
         "functions" => cmd_functions(&args[1..]),
         "plugin" => plugin::run(&args[1..]),
-        other => {
-            eprintln!("error: unknown command `{other}`");
-            if let Some(s) = suggest(other, &["eval", "repl", "functions", "help"]) {
-                eprintln!("did you mean `{s}`?");
-            }
-            eprintln!();
-            print!("{MAIN_HELP}");
-            std::process::ExitCode::from(2)
-        }
+        _ => commands::run(vault, args),
     }
 }
 

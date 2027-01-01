@@ -2,9 +2,9 @@
 //! + theme picker + document search (fuzzy/literal จาก bl1z-core)
 
 use crate::actions::{
-    AcceptCompletion, AcceptOrIndent, AcceptOrNewline, NextBookmark, PrevBookmark, SaveDocument,
-    SelectNext, SelectPrev, ToggleBookmark, ToggleBreakpoint, ToggleFind, TogglePreview,
-    ToggleStar, ToggleTable,
+    AcceptCompletion, AcceptOrIndent, AcceptOrNewline, NextBookmark, OpenDaily, PrevBookmark,
+    SaveDocument, SelectNext, SelectPrev, ToggleBookmark, ToggleBreakpoint, ToggleFind,
+    TogglePreview, ToggleStar, ToggleTable,
 };
 use crate::palette::Palette;
 use crate::settings::Settings;
@@ -629,6 +629,24 @@ impl EditorView {
             });
         }
         cx.notify();
+    }
+
+    /// เปิดโน้ตประจำวันนี้ สร้างให้เมื่อยังไม่มี
+    fn open_daily(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(root) = self.settings.workspace.root.clone() else {
+            return;
+        };
+        let store = DocumentStore::new(root);
+        let path = bl1z_core::notes::daily_path();
+        if !store.has_file(&path) {
+            if let Err(error) = store.write_text(&path, "", false) {
+                let file = path.display().to_string();
+                self.report_failure("notice.open_failed", &[("file", &file)], &error);
+                cx.notify();
+                return;
+            }
+        }
+        self.open_document(&path, window, cx);
     }
 
     /// ติด/ถอดดาวไฟล์ที่เปิดอยู่ และบันทึกลง markers.json
@@ -1466,6 +1484,9 @@ impl Render for EditorView {
             .on_action(cx.listener(|this, _: &ToggleStar, _window, cx| {
                 this.toggle_star(cx);
             }))
+            .on_action(cx.listener(|this, _: &OpenDaily, window, cx| {
+                this.open_daily(window, cx);
+            }))
             .on_action(cx.listener(|this, _: &TogglePreview, window, cx| {
                 this.toggle_preview(window, cx);
             }))
@@ -1911,17 +1932,20 @@ fn prepare_view(
         )
     })?;
 
-    let files = base_view::dataset::collect_markdown(&root)
-        .map_err(|error| fail("table.vault_failed", &error))?;
-    let mut table = base_view::dataset::load(&root, &files, &view.order)
-        .map_err(|error| fail("table.dataset_failed", &error))?;
-
-    // สูตรก่อน filter เพราะ filter อ้าง `formula.*` ได้
     let mut notes = Vec::new();
     // สูตรและ summary ของรอบนี้ใช้งบเวลาก้อนเดียวกัน
     let budget = base_view::formula::TableBudget::new(base_view::formula::TABLE_EVAL_LIMIT);
-    let report = base_view::formula::apply(&mut table, &base.formulas, &view.order, &budget)
-        .map_err(|error| fail("table.formula_failed", &error))?;
+    let (table, report) = base_view::query::run(&root, &base, view, &budget).map_err(|error| {
+        use base_view::query::QueryError;
+        let key = match error {
+            QueryError::Vault(_) => "table.vault_failed",
+            QueryError::Dataset(_) => "table.dataset_failed",
+            QueryError::Formula(_) => "table.formula_failed",
+            // filter ใช้ไม่ได้ = ไม่แสดงข้อมูล (การแสดงทั้งชุดทำให้ผู้ใช้เข้าใจผิด)
+            QueryError::Filter(_) => "table.filter_failed",
+        };
+        fail(key, &error)
+    })?;
     if !report.cell_errors.is_empty() {
         for line in cell_error_lines(&report.cell_errors) {
             bl1z_core::log::write(&line);
@@ -1930,16 +1954,6 @@ fn prepare_view(
         notes.push(i18n.format("table.cell_errors", &[("count", &count)]));
     }
     let typed = report.values;
-    for filters in [base.filters.as_ref(), view.filters.as_ref()]
-        .into_iter()
-        .flatten()
-    {
-        // filter ใช้ไม่ได้ = ไม่แสดงข้อมูล (การแสดงทั้งชุดทำให้ผู้ใช้เข้าใจผิด)
-        base_view::filter::apply(&mut table, filters)
-            .map_err(|error| fail("table.filter_failed", &error))?;
-    }
-    base_view::apply_sort(&mut table, &view.sort);
-    base_view::apply_limit(&mut table, view.limit);
 
     let labels = base.columns(view);
     let mut model = view_model(request, kind, table, root);
@@ -2443,20 +2457,14 @@ impl EditorView {
             return;
         };
         let store = DocumentStore::new(root);
-        let Ok(dataset) = store.list(&SourceSpec::Vault) else {
+        let Ok(files) = store.markdown_files() else {
             return;
         };
         let wanted = name.trim().trim_end_matches(".md").to_owned();
-        let found = dataset.documents.iter().find(|document| {
-            let stem = document
-                .path
-                .file_stem()
-                .and_then(|stem| stem.to_str())
-                .unwrap_or_default();
-            let full = document.path.to_string_lossy().to_string();
-            stem == wanted || full.trim_end_matches(".md") == wanted
-        });
-        match found.map(|document| document.path.clone()) {
+        let found = bl1z_core::notes::resolve(&files, &wanted)
+            .first()
+            .map(|path| (*path).clone());
+        match found {
             Some(path) => self.open_document(&path, window, cx),
             None => self.report_failure(
                 "notice.link_missing",
