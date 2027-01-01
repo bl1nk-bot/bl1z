@@ -16,6 +16,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+/// ด้านที่ยาวสุดของรูปครอบกล่องเป็น pixel จริง กันการถอดรหัสรูปสัดส่วนสุดโต่งเต็มขนาด
+const MAX_COVER_SIDE: u32 = 4096;
+
 /// ความกว้างสูงสุดของรูปย่อเป็น pixel จริง: ช่องที่แสดงรูปกว้างไม่เกินจอ
 /// และจอที่กว้างที่สุดที่ใช้กันทั่วไปคือ 8K (7680 pixel)
 const MAX_SHOWN_WIDTH: u32 = 7680;
@@ -68,20 +71,19 @@ fn cover_target(image: &VaultImage, width: u32, height: u32) -> (u32, u32) {
 }
 
 /// ขนาดรูป `source_width` x `source_height` ที่ครอบกล่อง `width` x `height` ได้โดยไม่ขยายรูปต้นฉบับ
-/// ด้านที่สั้นกว่าจะถูกขยายจนเต็มกล่อง แต่ไม่เกิน [`MAX_SHOWN_WIDTH`]
+/// ด้านที่สั้นกว่าจะถูกขยายจนเต็มกล่อง แล้วจำกัดทั้งสองด้านไม่เกิน [`MAX_COVER_SIDE`]
+/// (รูปสัดส่วนสุดโต่งจากไฟล์ที่ไม่น่าเชื่อถือจะถอดรหัสเต็มขนาดไม่ได้)
 fn cover_size(source_width: u32, source_height: u32, width: u32, height: u32) -> (u32, u32) {
     let scale = f64::max(
         f64::from(width) / f64::from(source_width.max(1)),
         f64::from(height) / f64::from(source_height.max(1)),
     );
-    let mut out_width = (f64::from(source_width) * scale).ceil().max(1.0);
-    let mut out_height = (f64::from(source_height) * scale).ceil().max(1.0);
-    let max = f64::from(MAX_SHOWN_WIDTH);
-    if out_width > max {
-        out_height = (out_height * max / out_width).ceil().max(1.0);
-        out_width = max;
-    }
-    (out_width as u32, out_height as u32)
+    let out_width = (f64::from(source_width) * scale).ceil().max(1.0);
+    let out_height = (f64::from(source_height) * scale).ceil().max(1.0);
+    let max = f64::from(MAX_COVER_SIDE);
+    let shrink = (max / out_width).min(max / out_height).min(1.0);
+    let fit = |side: f64| (side * shrink).ceil().clamp(1.0, max) as u32;
+    (fit(out_width), fit(out_height))
 }
 
 /// จำนวนไฟล์ที่จำรูปย่อไว้ใน cache (หน้าจอแสดงการ์ดพร้อมกันไม่กี่สิบใบ
@@ -165,7 +167,7 @@ pub fn card_image(
 
 #[cfg(test)]
 mod tests {
-    use super::{cover_size, ShownImages, MAX_SHOWN_FILES, MAX_SHOWN_WIDTH, RECENTLY_SHOWN};
+    use super::{cover_size, ShownImages, MAX_COVER_SIDE, MAX_SHOWN_FILES, RECENTLY_SHOWN};
     use base_view::asset::AssetIndex;
     use std::time::Instant;
 
@@ -186,10 +188,17 @@ mod tests {
         assert!(width <= 268 && height <= 201, "{width}x{height}");
     }
 
-    // เกินเพดานความกว้าง: ย่อความสูงตามสัดส่วนแทนการตัดรูป
+    // เกินเพดาน: ย่อทั้งสองด้านตามสัดส่วน ไม่ตัดรูป และไม่เกิน MAX_COVER_SIDE
     #[test]
-    fn cover_size_respects_the_width_ceiling() {
-        assert_eq!(cover_size(20_000, 10, 100, 10), (MAX_SHOWN_WIDTH, 4));
+    fn cover_size_is_bounded_on_both_sides() {
+        let (width, height) = cover_size(20_000, 10, 100, 10);
+        assert_eq!(width, MAX_COVER_SIDE);
+        assert!((1..=MAX_COVER_SIDE).contains(&height));
+
+        // สัดส่วนสุดโต่งแบบ 1 x 16 ล้าน pixel: ความสูงต้องไม่พุ่งไปถึงหลายหมื่นล้าน
+        let (width, height) = cover_size(1, 16_777_216, 800, 200);
+        assert!((1..=MAX_COVER_SIDE).contains(&width), "{width}x{height}");
+        assert_eq!(height, MAX_COVER_SIDE);
     }
 
     // รูปย่อที่จดว่าแสดงแล้วเก็บไว้ไม่เกิน MAX_SHOWN_FILES ไฟล์: ไฟล์ที่ไม่ได้แสดงนานที่สุด
