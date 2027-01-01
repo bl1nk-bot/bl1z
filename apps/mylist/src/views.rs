@@ -35,6 +35,12 @@ pub struct ViewModel {
     pub groups: Vec<RowGroup>,
     pub summaries: BTreeMap<String, String>,
     pub lines: Vec<TableLine>,
+    /// ความกว้างการ์ด (จุด) จาก `cardSize` ของ view ใน .base; ไดอะล็อกรูปใช้ค่านี้ด้วย
+    pub card_width: f32,
+    /// ความสูงรูป (จุด) = ความกว้างการ์ด ÷ `imageAspectRatio`
+    pub image_height: f32,
+    /// `imageFit: cover` = เต็มกรอบ; ไม่ใช่ก็พอดีในกรอบ
+    pub image_cover: bool,
     /// รูปหน้าการ์ดของแต่ละแถว (ตามลำดับแถว) หาไว้ตอนโหลด (ที่มาของรูปดู [`base_view::card`])
     pub card_covers: Vec<Option<base_view::card::CardCover>>,
     /// คำนำหน้าชื่อโน้ตใต้รูปที่มาจากโน้ตที่ลิงก์มา (แปลแล้ว)
@@ -89,33 +95,62 @@ fn card_frame(bg: gpui::Hsla, border: gpui::Hsla, text: gpui::Hsla) -> gpui::Div
         .text_color(text)
 }
 
-/// ความกว้างการ์ด
-const CARD_W: f32 = 200.0;
+/// ความกว้างการ์ดเมื่อ view ไม่ได้ตั้ง `cardSize` ใน .base (จุด)
+pub const DEFAULT_CARD_WIDTH: f32 = 200.0;
 /// ความสูงหนึ่งบรรทัดในการ์ด (ชื่อการ์ด รายละเอียด และชื่อโน้ตใต้รูป)
 const CARD_LINE_H: f32 = 18.0;
-/// ความสูงของรูปหน้าการ์ด
-const CARD_IMAGE_H: f32 = 120.0;
+/// ความสูงรูปหน้าการ์ดเมื่อ view ไม่ได้ตั้ง `imageAspectRatio` (จุด) — ค่าเริ่มต้น 1.00 (จัตุรัส) ตาม mock
+pub const DEFAULT_IMAGE_HEIGHT: f32 = 200.0;
+
+/// ขนาดการ์ดและรูปจาก view ใน .base: `cardSize` คือความกว้าง (จุด) และ `imageAspectRatio` คืออัตราส่วนกว้าง/สูงของรูป
+/// ค่าที่ไม่ใช่ตัวเลขบวกใช้ค่าเริ่มต้น คืน (ความกว้างการ์ด, ความสูงรูป)
+pub(crate) fn card_box(view: &base_view::View) -> (f32, f32) {
+    let number = |key: &str| {
+        view.extra
+            .get(key)
+            .and_then(|value| value.as_f64())
+            .filter(|n| *n > 0.0)
+    };
+    let width = number("cardSize").map_or(DEFAULT_CARD_WIDTH, |w| w as f32);
+    let default_ratio = DEFAULT_CARD_WIDTH / DEFAULT_IMAGE_HEIGHT;
+    let ratio = number("imageAspectRatio").map_or(default_ratio, |r| r as f32);
+    (width, width / ratio)
+}
+
+/// `imageFit` ของ view: `cover` = เต็มกรอบ (ตัดขอบ) ค่าอื่นหรือไม่มี = `contain` พอดีในกรอบ (ค่าเริ่มต้นตาม mock)
+pub(crate) fn image_cover(view: &base_view::View) -> bool {
+    view.extra.get("imageFit").and_then(|value| value.as_str()) == Some("cover")
+}
 /// ความหนาเส้นขอบการ์ด (`border_1`) ต่อด้าน
 const CARD_BORDER: f32 = 1.0;
 /// ความกว้างพื้นที่การ์ดก่อนวัดได้จริง (frame แรก) วัดได้แล้ววาดใหม่ตามจริง
 pub const DEFAULT_CARDS_WIDTH: f32 = 860.0;
 
 /// จำนวนการ์ดต่อแถวในพื้นที่กว้าง `width` (เว้นขอบซ้ายขวาและช่องระหว่างการ์ด) อย่างน้อย 1 ใบ
-pub(crate) fn cards_per_row(width: f32) -> usize {
+pub(crate) fn cards_per_row(width: f32, card_w: f32) -> usize {
     let space = crate::metrics::SPACE_SM;
-    let fit = (width - space) / (CARD_W + space);
+    let fit = (width - space) / (card_w + space);
     // ค่าติดลบแปลงเป็น usize ได้ 0 แล้วยกเป็น 1
     (fit.floor() as usize).max(1)
+}
+
+/// ความกว้างการ์ดที่ขยายเต็มแถว: `per_row` ใบกับช่องว่างระหว่างและขอบซ้ายขวาแต่ละด้าน `SPACE_SM` เท่ากับ `width`
+///
+/// `cardSize` เป็นความกว้างขั้นต่ำ การ์ดจึงขยายให้เต็มแถวเหมือน Obsidian
+pub(crate) fn card_fill_width(width: f32, per_row: usize) -> f32 {
+    let space = crate::metrics::SPACE_SM;
+    let n = per_row.max(1) as f32;
+    (width - (n + 1.0) * space) / n
 }
 
 /// ความสูงของการ์ดทุกใบในวิว: บรรทัดชื่อ + `details` บรรทัดรายละเอียด
 /// และพื้นที่รูป (รูปกับบรรทัดชื่อโน้ตที่รูปมา) เมื่อวิวมีรูปหน้าการ์ด
 ///
 /// การ์ดสูงเท่ากันทุกใบ รายการที่วาดเฉพาะแถวที่เห็นจึงรู้ความสูงของทุกแถวล่วงหน้า
-pub(crate) fn card_height(details: usize, with_cover: bool) -> f32 {
+pub(crate) fn card_height(details: usize, with_cover: bool, image_h: f32) -> f32 {
     use crate::metrics::{SPACE_SM, SPACE_XS};
     let cover = if with_cover {
-        CARD_IMAGE_H + SPACE_XS + CARD_LINE_H + SPACE_XS
+        image_h + SPACE_XS + CARD_LINE_H + SPACE_XS
     } else {
         0.0
     };
@@ -130,10 +165,18 @@ pub(crate) fn card_height(details: usize, with_cover: bool) -> f32 {
 ///
 /// จำนวนการ์ดต่อแถวมาจากความกว้างที่วัดได้ตอนวาดครั้งก่อน (เก็บใน model)
 fn render_cards(model: Rc<ViewModel>, _cx: &App) -> AnyElement {
-    let per_row = cards_per_row(model.cards_width.get());
+    let width = model.cards_width.get();
+    let per_row = cards_per_row(width, model.card_width);
     let count = model.table.rows.len();
     let with_cover = model.cards_with_cover;
-    let height = card_height(model.table.columns.len().saturating_sub(1), with_cover);
+    let card_w = card_fill_width(width, per_row);
+    // รูปเป็นสัดส่วนเดิมของ view (ความกว้างการ์ด : ความสูงรูป) เมื่อการ์ดขยายขึ้น
+    let image_h = card_w * model.image_height / model.card_width;
+    let height = card_height(
+        model.table.columns.len().saturating_sub(1),
+        with_cover,
+        image_h,
+    );
     let list_model = model.clone();
     let list = uniform_list(
         "cards-body",
@@ -149,7 +192,16 @@ fn render_cards(model: Rc<ViewModel>, _cx: &App) -> AnyElement {
                         .px(px(crate::metrics::SPACE_SM))
                         .pt(px(crate::metrics::SPACE_SM))
                         .children((start..end).map(|index| {
-                            render_card(&list_model, index, height, with_cover, window, cx)
+                            render_card(
+                                &list_model,
+                                index,
+                                height,
+                                card_w,
+                                image_h,
+                                with_cover,
+                                window,
+                                cx,
+                            )
                         }))
                 })
                 .collect::<Vec<_>>()
@@ -184,6 +236,8 @@ fn render_card(
     model: &ViewModel,
     index: usize,
     height: f32,
+    card_w: f32,
+    image_h: f32,
     with_cover: bool,
     window: &mut Window,
     cx: &mut App,
@@ -193,7 +247,15 @@ fn render_card(
     let row = &model.table.rows[index];
     let cover = with_cover.then(|| {
         let cover = model.card_covers.get(index).and_then(Option::as_ref);
-        render_cover(cover, &model.linked_label, muted, window, cx)
+        render_cover(
+            cover,
+            &model.linked_label,
+            muted,
+            image_h,
+            model.image_cover,
+            window,
+            cx,
+        )
     });
     let details = model.table.columns.iter().skip(1).map(|column| {
         let line = div()
@@ -218,7 +280,7 @@ fn render_card(
     });
     card_frame(surface, border, fg)
         .id(SharedString::from(format!("card-{index}")))
-        .w(px(CARD_W))
+        .w(px(card_w))
         .h(px(height))
         .flex_none()
         .overflow_hidden()
@@ -248,6 +310,8 @@ fn render_cover(
     cover: Option<&CardCover>,
     linked_label: &str,
     muted: Hsla,
+    image_h: f32,
+    fit_cover: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -265,10 +329,16 @@ fn render_cover(
         }
         Some(CardCover::Image(card)) => {
             // ย่อรูปก่อนให้ GPUI เก็บ: cache ถือแค่รูปเล็ก ไม่ถือรูปเต็มขนาดของทุกการ์ด
-            let picture = match crate::preview::card_image(&card.image, CARD_IMAGE_H, window, cx) {
+            let picture = match crate::preview::card_image(&card.image, image_h, window, cx) {
                 Some(Ok(image)) => Some(
                     img(image)
-                        .h(px(CARD_IMAGE_H))
+                        .w_full()
+                        .h(px(image_h))
+                        .object_fit(if fit_cover {
+                            gpui::ObjectFit::Cover
+                        } else {
+                            gpui::ObjectFit::Contain
+                        })
                         .rounded(px(crate::metrics::RADIUS_SM))
                         .into_any_element(),
                 ),
@@ -294,14 +364,14 @@ fn render_cover(
         }
     };
     div()
-        .h(px(CARD_IMAGE_H + crate::metrics::SPACE_XS + CARD_LINE_H))
+        .h(px(image_h + crate::metrics::SPACE_XS + CARD_LINE_H))
         .flex_none()
         .flex()
         .flex_col()
         .gap(px(crate::metrics::SPACE_XS))
         .child(
             div()
-                .h(px(CARD_IMAGE_H))
+                .h(px(image_h))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -520,40 +590,59 @@ fn render_map(model: &ViewModel, cx: &App) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{card_height, cards_per_row, CARD_LINE_H, CARD_W};
+    use super::{
+        card_height, cards_per_row, CARD_LINE_H, DEFAULT_CARD_WIDTH, DEFAULT_IMAGE_HEIGHT,
+    };
     use crate::metrics::{SPACE_SM, SPACE_XS};
 
     // การ์ดกว้าง 200 เว้นช่อง 8 และขอบซ้ายขวา 8: พื้นที่ 860 วางได้ 4 ใบต่อแถว (4*200+3*8+2*8 = 840)
     // พื้นที่แคบกว่าการ์ดใบเดียวยังวางได้ 1 ใบ (ไม่ใช่ 0 แถวที่ทำให้ไม่เห็นการ์ดเลย)
     #[test]
     fn cards_fill_the_width_and_never_drop_to_zero() {
-        assert_eq!(cards_per_row(860.0), 4);
+        assert_eq!(cards_per_row(860.0, DEFAULT_CARD_WIDTH), 4);
         assert_eq!(
-            cards_per_row(4.0 * CARD_W + 3.0 * SPACE_SM + 2.0 * SPACE_SM),
+            cards_per_row(
+                4.0 * DEFAULT_CARD_WIDTH + 3.0 * SPACE_SM + 2.0 * SPACE_SM,
+                DEFAULT_CARD_WIDTH
+            ),
             4
         );
         assert_eq!(
-            cards_per_row(4.0 * CARD_W + 3.0 * SPACE_SM + 2.0 * SPACE_SM - 1.0),
+            cards_per_row(
+                4.0 * DEFAULT_CARD_WIDTH + 3.0 * SPACE_SM + 2.0 * SPACE_SM - 1.0,
+                DEFAULT_CARD_WIDTH
+            ),
             3
         );
-        assert_eq!(cards_per_row(50.0), 1);
-        assert_eq!(cards_per_row(0.0), 1);
+        assert_eq!(cards_per_row(50.0, DEFAULT_CARD_WIDTH), 1);
+        assert_eq!(cards_per_row(0.0, DEFAULT_CARD_WIDTH), 1);
     }
 
     // การ์ดทุกใบในวิวสูงเท่ากัน (รายการเลื่อนแบบวาดเฉพาะแถวที่เห็นต้องรู้ความสูงล่วงหน้า):
     // รายละเอียดเพิ่มหนึ่งบรรทัดสูงขึ้นเท่ากันทุกครั้ง และพื้นที่รูปมีเฉพาะเมื่อวิวมีรูปหน้าการ์ด
     #[test]
     fn card_height_depends_on_lines_and_cover_only() {
-        let line = card_height(1, false) - card_height(0, false);
+        let line = card_height(1, false, DEFAULT_IMAGE_HEIGHT)
+            - card_height(0, false, DEFAULT_IMAGE_HEIGHT);
         assert!(line > 0.0);
-        assert_eq!(card_height(3, false) - card_height(2, false), line);
-        assert!(card_height(2, true) > card_height(2, false) + 100.0);
-        assert!(card_height(0, false) >= 2.0 * SPACE_SM + SPACE_XS);
+        assert_eq!(
+            card_height(3, false, DEFAULT_IMAGE_HEIGHT)
+                - card_height(2, false, DEFAULT_IMAGE_HEIGHT),
+            line
+        );
+        assert!(
+            card_height(2, true, DEFAULT_IMAGE_HEIGHT)
+                > card_height(2, false, DEFAULT_IMAGE_HEIGHT) + 100.0
+        );
+        assert!(card_height(0, false, DEFAULT_IMAGE_HEIGHT) >= 2.0 * SPACE_SM + SPACE_XS);
     }
 
     // การ์ดมีเส้นขอบ 1 จุดทุกด้าน: ความสูงการ์ดนับขอบบนล่างด้วย บรรทัดสุดท้ายจึงไม่ถูกตัด
     #[test]
     fn card_height_includes_the_border() {
-        assert_eq!(card_height(0, false), 2.0 * SPACE_SM + CARD_LINE_H + 2.0);
+        assert_eq!(
+            card_height(0, false, DEFAULT_IMAGE_HEIGHT),
+            2.0 * SPACE_SM + CARD_LINE_H + 2.0
+        );
     }
 }

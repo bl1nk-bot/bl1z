@@ -2018,6 +2018,8 @@ fn prepare_view(
             }
         }
     }
+    (model.card_width, model.image_height) = crate::views::card_box(view);
+    model.image_cover = crate::views::image_cover(view);
     let note = (!notes.is_empty()).then(|| notes.join(" · "));
     Ok((model, note))
 }
@@ -2055,6 +2057,9 @@ fn view_model(
         graph: Default::default(),
         kanban_hidden: 0,
         hidden_label: i18n.t("view.hidden").to_owned(),
+        card_width: crate::views::DEFAULT_CARD_WIDTH,
+        image_height: crate::views::DEFAULT_IMAGE_HEIGHT,
+        image_cover: false,
     }
 }
 

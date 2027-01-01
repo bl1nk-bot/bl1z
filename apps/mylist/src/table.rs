@@ -5,7 +5,7 @@
 
 use crate::palette::Palette;
 use crate::views::ViewModel;
-use base_view::asset::AssetIndex;
+use base_view::asset::{AssetIndex, VaultImage};
 use base_view::dataset::Row;
 use base_view::layout;
 use base_view::{
@@ -15,13 +15,12 @@ use base_view::{
 use gpui::component::WindowExt;
 use gpui::prelude::*;
 use gpui::{div, img, px, uniform_list, AnyElement, App, SharedString, Window};
-use std::path::PathBuf;
 use std::rc::Rc;
 
 /// การกระทำเมื่อคลิกช่องที่มีลิงก์หรือรูป
 enum Click {
     Url(String),
-    Picture(PathBuf),
+    Picture(VaultImage),
 }
 
 /// ความสูงหัวตาราง/แถว และ padding ของ cell
@@ -266,32 +265,56 @@ fn render_row(model: &ViewModel, row: &Row, position: usize, colors: Palette) ->
                         .assets
                         .as_ref()
                         .and_then(|assets| assets.resolve_shown_image(value, &source).ok())
-                        .map(|image| Click::Picture(image.path().to_path_buf())),
+                        .map(Click::Picture),
                     _ => None,
                 }
             };
             let id = SharedString::from(format!("cell-{position}-{ci}"));
+            let (width, height, cover) = (model.card_width, model.image_height, model.image_cover);
             match click {
                 Some(Click::Url(href)) => el
                     .id(id)
                     .cursor_pointer()
                     .on_click(move |_, _, cx| cx.open_url(&href))
                     .into_any_element(),
-                Some(Click::Picture(path)) => el
+                Some(Click::Picture(image)) => el
                     .id(id)
                     .cursor_pointer()
                     .on_click(move |_, window, cx| {
                         let title = SharedString::from(
-                            path.file_name()
+                            image
+                                .path()
+                                .file_name()
                                 .map(|name| name.to_string_lossy().into_owned())
                                 .unwrap_or_default(),
                         );
-                        let path = path.clone();
+                        let image = image.clone();
                         window.open_dialog(cx, move |dialog, _, _| {
-                            dialog
-                                .w(px(720.))
-                                .title(title.clone())
-                                .child(img(path.clone()).w_full())
+                            let image = image.clone();
+                            dialog.w(px(width + 48.)).title(title.clone()).content(
+                                move |content, window, cx| {
+                                    // ผ่าน preview เดิม: ย่อแล้วเก็บแค่ขนาดที่แสดง และ preview เช็ก vault ก่อนอ่าน
+                                    let shown =
+                                        crate::preview::card_image(&image, height, window, cx);
+                                    let body = match shown {
+                                        Some(Ok(rendered)) => img(rendered)
+                                            .w(px(width))
+                                            .h(px(height))
+                                            .object_fit(if cover {
+                                                gpui::ObjectFit::Cover
+                                            } else {
+                                                gpui::ObjectFit::Contain
+                                            })
+                                            .into_any_element(),
+                                        Some(Err(error)) => {
+                                            SharedString::from(format!("⚠ {error}"))
+                                                .into_any_element()
+                                        }
+                                        None => SharedString::from("…").into_any_element(),
+                                    };
+                                    content.child(body)
+                                },
+                            )
                         });
                     })
                     .into_any_element(),
