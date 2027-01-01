@@ -12,9 +12,17 @@ use base_view::{
     display_property_value, infer_property_type, DisplayContext, DisplayValue, PropertyType,
     RowGroup,
 };
+use gpui::component::WindowExt;
 use gpui::prelude::*;
-use gpui::{div, px, uniform_list, AnyElement, App, SharedString, Window};
+use gpui::{div, img, px, uniform_list, AnyElement, App, SharedString, Window};
+use std::path::PathBuf;
 use std::rc::Rc;
+
+/// การกระทำเมื่อคลิกช่องที่มีลิงก์หรือรูป
+enum Click {
+    Url(String),
+    Picture(PathBuf),
+}
 
 /// ความสูงหัวตาราง/แถว และ padding ของ cell
 const HEAD_H: f32 = 34.0;
@@ -224,7 +232,8 @@ fn render_row(model: &ViewModel, row: &Row, position: usize, colors: Palette) ->
         .table
         .columns
         .iter()
-        .map(|column| {
+        .enumerate()
+        .map(|(ci, column)| {
             let value = row
                 .cells
                 .get(column)
@@ -247,7 +256,47 @@ fn render_row(model: &ViewModel, row: &Row, position: usize, colors: Palette) ->
             if numeric {
                 el = el.justify_end();
             }
-            el.into_any_element()
+            // ลิงก์เปิดในเบราว์เซอร์ของระบบ, รูปเปิดในไดอะล็อก
+            let click = if empty {
+                None
+            } else {
+                match display_property_value(column, value, DisplayContext::preview()) {
+                    DisplayValue::UnderlinedUrl { href, .. } => Some(Click::Url(href)),
+                    DisplayValue::Image { source } => model
+                        .assets
+                        .as_ref()
+                        .and_then(|assets| assets.resolve_shown_image(value, &source).ok())
+                        .map(|image| Click::Picture(image.path().to_path_buf())),
+                    _ => None,
+                }
+            };
+            let id = SharedString::from(format!("cell-{position}-{ci}"));
+            match click {
+                Some(Click::Url(href)) => el
+                    .id(id)
+                    .cursor_pointer()
+                    .on_click(move |_, _, cx| cx.open_url(&href))
+                    .into_any_element(),
+                Some(Click::Picture(path)) => el
+                    .id(id)
+                    .cursor_pointer()
+                    .on_click(move |_, window, cx| {
+                        let title = SharedString::from(
+                            path.file_name()
+                                .map(|name| name.to_string_lossy().into_owned())
+                                .unwrap_or_default(),
+                        );
+                        let path = path.clone();
+                        window.open_dialog(cx, move |dialog, _, _| {
+                            dialog
+                                .w(px(720.))
+                                .title(title.clone())
+                                .child(img(path.clone()).w_full())
+                        });
+                    })
+                    .into_any_element(),
+                None => el.into_any_element(),
+            }
         })
         .collect();
 

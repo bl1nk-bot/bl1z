@@ -2,7 +2,12 @@
 name = "mylist"
 version = "0.1.0"
 edition = "2021"
-description = "Mylist desktop application"
+description = "bl1z desktop application"
+autobins = false
+
+[[bin]]
+name = "bl1z"
+path = "src/main.rs"
 
 [features]
 default = []
@@ -22,13 +27,16 @@ desktop-test = [
 [dependencies]
 # GPUI Kit 1.0 (re-export gpui + component + assets); มี LineDecoration/GutterMarker
 gpui = { package = "gpui-kit", version = "=1.0.0", optional = true }
-gpui-platform = { package = "gpui_platform", version = "=0.3.0", features = ["x11", "wayland"], optional = true }
+gpui-platform = { package = "gpui_platform", version = "=0.3.0", features = ["font-kit", "x11", "wayland"], optional = true }
 base-view = { path = "../../crates/base-view", optional = true }
 # ถอด/วาดรูปในช่องตารางด้วยตัวเดียวกับภาพย่อ (SVG วาดที่ crate นี้ ไม่ใช่ใน core crate)
 base-gpui-thumbnail = { path = "../../crates/base-gpui-thumbnail", optional = true }
 # ใช้แค่ image::Frame ห่อรูปย่อจาก base_view::asset::decode_preview ส่งให้ GPUI
 image = { version = "0.25", default-features = false, optional = true }
 mylist-core = { path = "../../crates/mylist-core" }
+bl1z = { path = "../../crates/bl1z" }
+plugin = { path = "../../crates/plugin" }
+unicode-width = "0.2"
 rust-embed = { version = "8", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }

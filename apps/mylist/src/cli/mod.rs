@@ -1,7 +1,7 @@
-//! bl1z CLI — command-line interface for the bl1z formula engine.
+//! คำสั่ง CLI ของแอป bl1z (ประมวลสูตรผ่านเอนจิน `bl1z`)
 //!
-//! Design follows cargo conventions: subcommands with `-h/--help`,
-//! `-V/--version`, and exit codes (0 = ok, 1 = eval error, 2 = usage error).
+//! รูปแบบตามแบบ cargo: คำสั่งย่อยมี `-h/--help` และ `-V/--version`
+//! รหัสออก 0 = สำเร็จ, 1 = สูตรผิด, 2 = ใช้คำสั่งผิด
 
 use bl1z::builtins;
 use bl1z::context::Context;
@@ -10,12 +10,14 @@ use bl1z::value::Value;
 use bl1z::{evaluate, parse, tokenize};
 use std::io::{BufRead, IsTerminal};
 
+pub mod plugin;
+
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const MAIN_HELP: &str = concat!(
     "bl1z ",
     env!("CARGO_PKG_VERSION"),
-    "\nA high-performance, extensible formula evaluation engine for Rust\n\nUSAGE:\n    bl1z [OPTIONS] <COMMAND>\n\nCOMMANDS:\n    eval       Evaluate a formula and print the result\n    repl       Interactive calculator (open with: bl1z)\n    functions  List all available built-in functions\n    help       Print this message\n\nOPTIONS:\n    -h, --help       Print help\n    -V, --version    Print version\n"
+    "\nA table and note app with formulas (the same binary runs the app and these commands)\n\nUSAGE:\n    bl1z [OPTIONS] <COMMAND>\n\nCOMMANDS:\n    eval       Evaluate a formula and print the result\n    repl       Interactive calculator (open with: bl1z repl)\n    functions  List all available built-in functions\n    plugin     Manage plugins (install, list, uninstall, ...)\n    help       Print this message\n\nOPTIONS:\n    -h, --help       Print help\n    -V, --version    Print version\n"
 );
 
 const EVAL_HELP: &str = "\
@@ -39,8 +41,7 @@ EXAMPLES:
 ";
 
 const REPL_HELP: &str = "\
-Interactive calculator — type a formula, get the answer. `bl1z` (no command)
-opens it directly.
+Interactive calculator — type a formula, get the answer.
 
 USAGE:
     bl1z repl [OPTIONS]
@@ -51,7 +52,7 @@ OPTIONS:
     -h, --help                Print help
 
 EXAMPLES:
-    bl1z                      open the calculator
+    bl1z repl               open the calculator
     echo '1 + 2' | bl1z repl  evaluate piped lines (no prompt)
     printf 'sqrt(144)\\n' | bl1z repl -v x=10
 ";
@@ -66,10 +67,9 @@ OPTIONS:
     -h, --help    Print help
 ";
 
-fn main() -> std::process::ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+pub fn run(args: &[String]) -> std::process::ExitCode {
     let Some(cmd) = args.first() else {
-        // `bl1z` เฉยๆ = เปิดเครื่องคิดเลข (เร็ว/ง่ายกว่าเครื่องคิดเลขแอป)
+        // `bl1z repl` = เปิดเครื่องคิดเลข (เร็ว/ง่ายกว่าเครื่องคิดเลขแอป)
         return cmd_repl(&[]);
     };
     match cmd.as_str() {
@@ -84,6 +84,7 @@ fn main() -> std::process::ExitCode {
         "eval" => cmd_eval(&args[1..]),
         "repl" => cmd_repl(&args[1..]),
         "functions" => cmd_functions(&args[1..]),
+        "plugin" => plugin::run(&args[1..]),
         other => {
             eprintln!("error: unknown command `{other}`");
             if let Some(s) = suggest(other, &["eval", "repl", "functions", "help"]) {
@@ -96,10 +97,10 @@ fn main() -> std::process::ExitCode {
     }
 }
 
-/// Shared option parsing result: (vars, plugin paths, positional formula, help).
+/// ผลการอ่านตัวเลือก: (ตัวแปร, path ของปลั๊กอิน, สูตรที่ส่งมาเป็นตำแหน่ง, ขอความช่วยเหลือหรือไม่)
 type ParseOutcome = (Vec<(String, Value)>, Vec<String>, Option<String>, bool);
 
-/// Shared option parsing: returns (vars, plugin paths, positional formula, help).
+/// อ่านตัวเลือกที่ใช้ร่วมกันทุกคำสั่ง
 fn parse_args(args: &[String], allow_formula: bool) -> Result<ParseOutcome, String> {
     let mut vars = Vec::new();
     let mut plugins = Vec::new();
@@ -141,10 +142,7 @@ fn parse_args(args: &[String], allow_formula: bool) -> Result<ParseOutcome, Stri
     if allow_formula && formula.is_none() && !help {
         return Err("missing required argument `<FORMULA>`".to_string());
     }
-    if !allow_formula
-        && !help
-        && let Some(ref f) = formula
-    {
+    if let Some(f) = formula.as_ref().filter(|_| !allow_formula && !help) {
         return Err(format!(
             "unexpected positional argument `{f}` — use `bl1z eval` for formulas"
         ));
@@ -152,7 +150,7 @@ fn parse_args(args: &[String], allow_formula: bool) -> Result<ParseOutcome, Stri
     Ok((vars, plugins, formula, help))
 }
 
-/// Parse a NAME=VALUE literal: true/false/null, numbers, otherwise string.
+/// แปลง NAME=VALUE ค่าเป็น true/false/null, ตัวเลข หรือข้อความ
 fn parse_value(s: &str) -> Value {
     match s {
         "true" => Value::Bool(true),
@@ -165,7 +163,7 @@ fn parse_value(s: &str) -> Value {
     }
 }
 
-/// Build a registry with built-ins plus `-p` extras (ปลั๊กอินที่เก็บไว้จัดการโดย bl1z-plugins).
+/// สร้าง registry จากฟังก์ชันในตัวบวกกับปลั๊กอินที่ส่งมาด้วย `-p` (ปลั๊กอินที่ติดตั้งไว้จัดการด้วยคำสั่ง plugin)
 fn build_registry(plugins: &[String]) -> Result<FunctionRegistry, bl1z::FormulaError> {
     let mut registry = FunctionRegistry::new();
     builtins::register_all(&mut registry);
@@ -176,7 +174,7 @@ fn build_registry(plugins: &[String]) -> Result<FunctionRegistry, bl1z::FormulaE
     Ok(registry)
 }
 
-/// Evaluate one formula against a shared registry/context.
+/// ประมวลสูตรหนึ่งบรรทัดด้วย registry และ context ที่ใช้ร่วมกัน
 fn evaluate_line(
     line: &str,
     registry: &FunctionRegistry,
@@ -314,7 +312,7 @@ fn cmd_functions(args: &[String]) -> std::process::ExitCode {
     std::process::ExitCode::from(2)
 }
 
-/// Levenshtein distance — small, used only for command suggestions.
+/// ระยะแก้ไขแบบ Levenshtein ใช้แค่แนะนำชื่อคำสั่งที่พิมพ์ผิด
 pub(crate) fn edit_distance(a: &str, b: &str) -> usize {
     let a: Vec<char> = a.chars().collect();
     let b: Vec<char> = b.chars().collect();
@@ -332,7 +330,7 @@ pub(crate) fn edit_distance(a: &str, b: &str) -> usize {
     prev[b.len()]
 }
 
-/// Closest known command within edit distance 2, for "did you mean?".
+/// หาคำสั่งที่ใกล้ที่สุดที่ระยะแก้ไขไม่เกิน 2 เพื่อแนะนำว่าคุณหมายถึงอะไร
 pub(crate) fn suggest(cmd: &str, known: &[&'static str]) -> Option<&'static str> {
     let mut best: Option<(&str, usize)> = None;
     for k in known {

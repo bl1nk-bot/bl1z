@@ -4,6 +4,8 @@
 //! ไม่ต้องใช้ system library ของ GPUI รัน GUI ด้วย:
 //! รัน GUI: `cargo run -p mylist --features desktop`
 
+mod cli;
+
 #[cfg(feature = "desktop")]
 mod actions;
 #[cfg(feature = "desktop")]
@@ -35,8 +37,18 @@ mod themes;
 #[cfg(feature = "desktop")]
 mod views;
 
+/// มีคำสั่ง = รัน CLI (ไม่เปิดหน้าต่าง) ไม่มีคำสั่ง = เปิดแอป
+fn main() -> std::process::ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if !args.is_empty() {
+        return cli::run(&args);
+    }
+    run_app();
+    std::process::ExitCode::SUCCESS
+}
+
 #[cfg(not(feature = "desktop"))]
-fn main() {
+fn run_app() {
     println!(
         "{} (เปิด GUI ด้วย `--features desktop`)",
         mylist_core::PACKAGE_NAME
@@ -44,7 +56,7 @@ fn main() {
 }
 
 #[cfg(feature = "desktop")]
-fn main() {
+fn run_app() {
     gui::run();
 }
 

@@ -1,20 +1,20 @@
-//! Host contract: `bl1z-plugins` manages the plugin store and nothing else.
+//! สัญญาของคำสั่ง `bl1z plugin`: จัดการร้านปลั๊กอินอย่างเดียว
 //! Each test uses its own store via `BL1Z_PLUGINS_DIR`, never the user's `~/.bl1z`.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-const BIN: &str = env!("CARGO_BIN_EXE_bl1z-plugins");
+const BIN: &str = env!("CARGO_BIN_EXE_bl1z");
 
 fn fixture_plugin() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../bl1z/examples/plugins/string_utils.json")
+        .join("../../crates/bl1z/examples/plugins/string_utils.json")
         .canonicalize()
         .expect("fixture plugin exists")
 }
 
 fn fresh_store(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("bl1z-plugins-test-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("bl1z-plugin-test-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("create temp store");
     dir
@@ -22,10 +22,11 @@ fn fresh_store(name: &str) -> PathBuf {
 
 fn run(store: &Path, args: &[&str]) -> Output {
     Command::new(BIN)
+        .arg("plugin")
         .args(args)
         .env("BL1Z_PLUGINS_DIR", store.join("plugins"))
         .output()
-        .expect("spawn bl1z-plugins")
+        .expect("spawn bl1z")
 }
 
 fn text(out: &Output) -> String {
@@ -62,11 +63,9 @@ fn link_then_list_shows_plugin_enabled() {
 fn disable_marks_plugin_disabled_and_persists() {
     let store = fresh_store("disable");
     let fixture = fixture_plugin();
-    assert!(
-        run(&store, &["link", fixture.to_str().unwrap()])
-            .status
-            .success()
-    );
+    assert!(run(&store, &["link", fixture.to_str().unwrap()])
+        .status
+        .success());
 
     let out = run(&store, &["disable", "string_utils"]);
     assert!(out.status.success(), "{}", text(&out));

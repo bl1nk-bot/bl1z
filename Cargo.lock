@@ -4754,15 +4754,18 @@ version = "0.1.0"
 dependencies = [
  "base-gpui-thumbnail",
  "base-view",
+ "bl1z",
  "gpui-kit",
  "gpui_platform",
  "gpui_renderer_wgpu",
  "image",
  "mylist-core",
+ "plugin",
  "rust-embed",
  "serde",
  "serde_json",
  "tempfile",
+ "unicode-width",
 ]
 
 [[package]]
@@ -5823,7 +5826,6 @@ dependencies = [
  "bl1z",
  "serde",
  "serde_json",
- "unicode-width",
 ]
 
 [[package]]
