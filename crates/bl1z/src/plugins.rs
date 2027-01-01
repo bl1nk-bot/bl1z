@@ -176,11 +176,10 @@ impl Default for PluginManager {
 // ---------------------------------------------------------------------------
 // Script plugins — the manifest (plugin.json) REGISTERS the plugin: metadata
 // plus the function names/params it exposes. The runner is something else:
-// a script (Python, Node, shell, ...) executed by its own interpreter. bl1z
+// a script (Node, Deno, Bun) executed by its own interpreter. bl1z
 // never runs plugin logic — it spawns the script per call, passes the args
 // as JSON on stdin, and reads the result as JSON from stdout. Same shape as
-// Obsidian's manifest.json + main.js (Electron runs the JS), or Hermes'
-// SKILL.md + scripts (the runner runs those). The script can do anything bl1z
+// Obsidian's manifest.json + main.js (Electron runs the JS). The script can do anything bl1z
 // cannot — I/O, network, state — that's the point of a plugin.
 //
 // The plugin contract is defined in proto/bl1z_plugin.proto — the single
@@ -205,11 +204,10 @@ impl Default for PluginManager {
 //   ]
 // }
 //
-// csv_tools.py reads JSON args from stdin, prints JSON to stdout:
-//   import json, sys
-//   args = json.load(sys.stdin)
+// csv_tools.js reads JSON args from stdin, prints JSON to stdout:
+//   const args = JSON.parse(require("fs").readFileSync(0, "utf8"));
 //   ...
-//   print(json.dumps(result))
+//   console.log(JSON.stringify(result));
 //
 // Load with `load_json_plugin(path)` (requires the `serialization` feature).
 // ---------------------------------------------------------------------------
