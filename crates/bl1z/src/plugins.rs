@@ -180,7 +180,7 @@ impl Default for PluginManager {
 // never runs plugin logic — it spawns the script per call, passes the args
 // as JSON on stdin, and reads the result as JSON from stdout. Same shape as
 // Obsidian's manifest.json + main.js (Electron runs the JS), or Hermes'
-// SKILL.md + scripts (python runs those). The script can do anything bl1z
+// SKILL.md + scripts (the runner runs those). The script can do anything bl1z
 // cannot — I/O, network, state — that's the point of a plugin.
 //
 // The plugin contract is defined in proto/bl1z_plugin.proto — the single
@@ -197,8 +197,8 @@ impl Default for PluginManager {
 //   "description": "Read/merge CSV files",
 //   "author": "bl1z team",
 //   "minEngineVersion": "0.2.16",
-//   "runner": "python3",                 // interpreter that runs the script
-//   "script": "csv_tools.py",            // relative to the manifest
+//   "runner": "node",                    // interpreter that runs the script
+//   "script": "csv_tools.js",            // relative to the manifest
 //   "functions": [
 //     { "name": "csv_rows", "params": ["path"] },
 //     { "name": "csv_merge", "params": ["a", "b"] }
@@ -346,26 +346,24 @@ mod json {
             }
         }
         let runner = if file.runner.is_empty() {
-            "python3".to_string()
+            // ไม่มี script = ไม่มีอะไรให้รัน (ปลั๊กอินแค่ส่งไฟล์) จึงไม่ต้องมี runner
+            if !file.script.is_empty() {
+                return Err(FormulaError::new(
+                    ErrorKind::PluginError,
+                    "E806",
+                    "ต้องระบุ runner ของปลั๊กอิน (อนุญาต: node, deno, bun)",
+                    None,
+                ));
+            }
+            String::new()
         } else {
             // security: allowlist of safe runners (no arbitrary commands)
-            const ALLOWED_RUNNERS: &[&str] = &[
-                "python3",
-                "python3.11",
-                "python3.12",
-                "python3.13",
-                "node",
-                "deno",
-                "bun",
-            ];
+            const ALLOWED_RUNNERS: &[&str] = &["node", "deno", "bun"];
             if !ALLOWED_RUNNERS.contains(&file.runner.as_str()) {
                 return Err(FormulaError::new(
                     ErrorKind::PluginError,
                     "E806",
-                    &format!(
-                        "runner '{}' ไม่อนุญาต (อนุญาต: python3, python3.11-13, node, deno, bun)",
-                        file.runner
-                    ),
+                    &format!("runner '{}' ไม่อนุญาต (อนุญาต: node, deno, bun)", file.runner),
                     None,
                 ));
             }
@@ -453,7 +451,7 @@ mod json {
     }
 
     /// A plugin function backed by an external script: spawn the runner
-    /// (e.g. `python3 script.py <fn>`), send the args as JSON on stdin,
+    /// (e.g. `node script.js <fn>`), send the args as JSON on stdin,
     /// read the result as JSON from stdout. The script's interpreter runs
     /// the logic — bl1z only opens the pipe. This is what lets a plugin do
     /// anything bl1z itself cannot (I/O, network, state).

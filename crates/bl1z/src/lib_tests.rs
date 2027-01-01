@@ -950,11 +950,30 @@ fn date_add_wrong_unit_errors() {
     assert!(r.is_err());
 }
 
+/// เขียน manifest ปลั๊กอินชั่วคราวที่ runner ที่ระบุ แล้วคืน path ของมัน
+fn tmp_manifest(name: &str, runner: &str) -> String {
+    // ชื่อไม่ซ้ำต่อการเรียกแต่ละครั้ง: เทสต์ที่รันขนานกันไม่เขียนทับไฟล์ของกันและกัน
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!(
+        "bl1z_test_{name}_{runner}_{}_{n}.json",
+        std::process::id()
+    ));
+    std::fs::write(
+        &path,
+        format!(
+            r#"{{"id":"math_extra","name":"Math Extra","version":"0.1.0","runner":"{runner}","script":"math_extra.js","functions":[]}}"#
+        ),
+    )
+    .unwrap();
+    path.to_string_lossy().into_owned()
+}
+
 // Plugin: function name validation
 #[test]
 fn plugin_loads_valid_manifest() {
     use crate::plugins::load_json_plugin;
-    let r = load_json_plugin("examples/plugins/math_extra.json");
+    let r = load_json_plugin(&tmp_manifest("math_extra_like", "node"));
     assert!(r.is_ok());
     let p = r.unwrap();
     assert_eq!(p.name, "Math Extra");
@@ -975,7 +994,7 @@ fn prerelease_min_engine_version_is_rejected_when_behind() {
     std::fs::write(
         &tmp,
         format!(
-            r#"{{"id":"prerelease_test","name":"Pretest","version":"0.1.0","runner":"python3","script":"noop.py","minEngineVersion":"{}","functions":[]}}"#,
+            r#"{{"id":"prerelease_test","name":"Pretest","version":"0.1.0","runner":"node","script":"noop.js","minEngineVersion":"{}","functions":[]}}"#,
             req
         ),
     )
@@ -1004,8 +1023,8 @@ fn prerelease_min_engine_version_is_accepted_when_current() {
             "id": "prerelease_test",
             "name": "Pretest",
             "version": "0.1.0",
-            "runner": "python3",
-            "script": "noop.py",
+            "runner": "node",
+            "script": "noop.js",
             "minEngineVersion": "0.2.15-beta",
             "functions": []
         }"#,
@@ -1040,8 +1059,8 @@ fn parse_args_accepts_negative_number_as_formula() {
 #[test]
 fn plugin_runner_allowlist() {
     use crate::plugins::load_json_plugin;
-    // Valid runner (python3) should load
-    let r = load_json_plugin("examples/plugins/math_extra.json");
+    // Valid runner (node) should load
+    let r = load_json_plugin(&tmp_manifest("math_extra_like", "node"));
     assert!(r.is_ok());
 }
 
@@ -1052,7 +1071,7 @@ fn plugin_runner_allowlist_rejects_disallowed() {
     let tmp = std::env::temp_dir().join("bl1z_test_bad_runner.json");
     std::fs::write(
         &tmp,
-        r#"{"id":"test","name":"Test","version":"0.1.0","runner":"sh","script":"x.py","functions":[]}"#,
+        r#"{"id":"test","name":"Test","version":"0.1.0","runner":"sh","script":"x.js","functions":[]}"#,
     )
     .unwrap();
     let r = load_json_plugin(tmp.to_str().unwrap());
@@ -1064,10 +1083,19 @@ fn plugin_runner_allowlist_rejects_disallowed() {
 }
 
 #[test]
+fn plugin_runner_python_is_not_allowed() {
+    use crate::plugins::load_json_plugin;
+    let path = tmp_manifest("python_gone", "python3");
+    match load_json_plugin(&path) {
+        Err(e) => assert_eq!(e.code, "E806"),
+        Ok(_) => panic!("python3 ต้องไม่อยู่ในรายการ runner ที่อนุญาต"),
+    }
+}
+
+#[test]
 fn plugin_script_path_blocks_traversal() {
     use crate::plugins::load_json_plugin;
-    // math_extra.json has script: "math_extra.py" which should be valid
-    let r = load_json_plugin("examples/plugins/math_extra.json");
+    let r = load_json_plugin(&tmp_manifest("math_extra_like", "node"));
     assert!(r.is_ok());
 }
 
@@ -1078,7 +1106,7 @@ fn plugin_script_path_rejects_traversal() {
     let tmp = std::env::temp_dir().join("bl1z_test_traversal.json");
     std::fs::write(
         &tmp,
-        r#"{"id":"test","name":"Test","version":"0.1.0","runner":"python3","script":"../evil.py","functions":[]}"#,
+        r#"{"id":"test","name":"Test","version":"0.1.0","runner":"node","script":"../evil.js","functions":[]}"#,
     )
     .unwrap();
     let r = load_json_plugin(tmp.to_str().unwrap());

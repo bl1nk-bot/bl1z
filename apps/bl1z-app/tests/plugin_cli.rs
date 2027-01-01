@@ -6,11 +6,15 @@ use std::process::{Command, Output};
 
 const BIN: &str = env!("CARGO_BIN_EXE_bl1z");
 
-fn fixture_plugin() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../crates/bl1z/examples/plugins/string_utils.json")
-        .canonicalize()
-        .expect("fixture plugin exists")
+/// manifest ปลั๊กอินชั่วคราวใน `dir` (ไม่มีไฟล์ตัวอย่างในรีโพแล้ว)
+fn fixture_plugin(dir: &Path) -> PathBuf {
+    let path = dir.join("string_utils.json");
+    std::fs::write(
+        &path,
+        r#"{"id":"string_utils","name":"String Utils","version":"0.1.0","runner":"node","script":"string_utils.js","functions":[]}"#,
+    )
+    .expect("write fixture plugin");
+    path
 }
 
 fn fresh_store(name: &str) -> PathBuf {
@@ -48,7 +52,7 @@ fn list_on_empty_store_says_no_plugins() {
 #[test]
 fn link_then_list_shows_plugin_enabled() {
     let store = fresh_store("link");
-    let fixture = fixture_plugin();
+    let fixture = fixture_plugin(&store);
     let out = run(&store, &["link", fixture.to_str().unwrap()]);
     assert!(out.status.success(), "{}", text(&out));
 
@@ -62,7 +66,7 @@ fn link_then_list_shows_plugin_enabled() {
 #[test]
 fn disable_marks_plugin_disabled_and_persists() {
     let store = fresh_store("disable");
-    let fixture = fixture_plugin();
+    let fixture = fixture_plugin(&store);
     assert!(run(&store, &["link", fixture.to_str().unwrap()])
         .status
         .success());

@@ -54,14 +54,7 @@ cargo check --workspace --all-features
 cargo test --workspace --all-features
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo clippy --workspace --all-targets -- -D warnings
-# clippy::allow_attributes มองไม่เห็น #![allow] ระดับ crate จึงตรวจเอง: ปิดคำเตือนได้เฉพาะ expect พร้อม reason
-if ! python3 -I scripts/check_crate_allow.py crates apps; then
-    echo "พบ #![allow(...)] ระดับ crate: ใช้ #![expect(..., reason = \"...\")] แทน" >&2
-    exit 1
-fi
-# กัน drift: actions ต้องเป็น SHA, docker ต้องมี digest, toolchain/gpui ต้อง exact
-python3 tools/check_pinning.py
-python3 -I scripts/test_pre_push_gate.py
+# ตรวจระดับรีโพ (#![allow] ระดับ crate, gpui/toolchain ตรึงเวอร์ชัน) อยู่ในเทสต์ apps/bl1z-app/tests/repo_checks.rs แล้ว
 if [ "$run_render" = 1 ]; then
     set +e
     cargo run -p base-gpui-thumbnail --features gpui-render --example render_probe

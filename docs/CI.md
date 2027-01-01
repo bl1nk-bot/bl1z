@@ -12,7 +12,7 @@
 | Coverage (lcov) | **CircleCI** `linux-coverage` | สัปดาห์ละครั้ง | ยังไม่มีที่อื่นทำ + เก็บ artifact ฟรี |
 | Windows `bl1z.exe` | **CircleCI** `windows-exe` | tag `app-v*` | เครื่อง Windows จริง + นาทีฟรีของเขา (ถูกกว่านาที GitHub) |
 | Linux app image + headless screenshot | **GitHub** `app-release` | tag `app-v*` / dispatch | ต้องมี docker + แนบ asset ด้วย token ของ GitHub |
-| CodeQL (rust/python/actions) | **GitHub** `codeql` | PR + จันทร์ 1 ครั้ง | ต้องใช้ security-events API ของ GitHub |
+| CodeQL (rust/actions) | **GitHub** `codeql` | PR + จันทร์ 1 ครั้ง | ต้องใช้ security-events API ของ GitHub |
 | dependency-review | **GitHub** `dependency-review` | PR | ต้องใช้ dependency graph ของ GitHub |
 | publish crate `bl1z` + สร้าง Release | **GitHub** `release` | `crates/bl1z/Cargo.toml` เปลี่ยน / dispatch | ต้องใช้ `CRATES_IO_TOKEN` + Release API |
 | อัป coverage ขึ้น Codecov | **CircleCI** (step ใน job เดิม) | สัปดาห์ละครั้ง | ต่อจาก job ที่มี lcov อยู่แล้ว = **ไม่มีนาทีเพิ่ม** |
