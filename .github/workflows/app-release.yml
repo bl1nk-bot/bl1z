@@ -8,7 +8,7 @@ name: App Release
 #
 # ได้อะไรใน Releases:
 #   bl1z-<version>-linux-amd64.tar (+ .sha256)   → docker load แล้วรันได้ทันที (workflow นี้)
-#   bl1z-<version>-windows-amd64.zip (+ .sha256) → แตกได้ bl1z.exe (CircleCI เป็นคน build/แนบ)
+#   bl1z-windows-amd64.zip (+ .sha256) → แตกได้ bl1z.exe (CircleCI เป็นคน build/แนบ)
 #
 # หมายเหตุความปลอดภัย: ค่า version ส่งผ่าน env (ไม่ฝังใน run:) และตรวจรูปแบบก่อนใช้
 # เพราะ workflow_dispatch input เป็นค่าที่ผู้สั่งกรอกเอง

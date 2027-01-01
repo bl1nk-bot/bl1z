@@ -112,7 +112,7 @@ jobs:
           shell: bash.exe
           command: |
             export PATH="$USERPROFILE/.cargo/bin:$PATH"
-            cargo build --release --locked -p bl1z --features desktop
+            cargo build --release --locked -p bl1z-app --features desktop
 
       - save_cache:
           key: cargo-win-{{ checksum "Cargo.lock" }}

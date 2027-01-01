@@ -9,7 +9,7 @@
 # ใช้:
 #   docker/run.sh                     # เข้า shell (/work = repo ของคุณ)
 #   docker/run.sh cargo test -p bl1z-core
-#   docker/run.sh cargo check -p bl1z --features desktop
+#   docker/run.sh cargo check -p bl1z-app --features desktop
 # ใช้ tag ปกติ (ได้ security patch ของ base อัตโนมัติ)
 # ถ้าต้องการตรึงเป๊ะ: เติม @sha256:<digest> จาก `docker buildx imagetools inspect rust:1-bookworm`
 FROM rust:1-bookworm

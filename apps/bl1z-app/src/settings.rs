@@ -164,7 +164,7 @@ fn is_default_icons(value: &IconSettings) -> bool {
 fn adopt_legacy_dir(base: &std::path::Path) -> std::io::Result<bool> {
     let legacy = base.join("mylist");
     let current = base.join("bl1z");
-    if !legacy.is_dir() || current.exists() {
+    if !legacy.is_dir() || std::fs::symlink_metadata(&current).is_ok() {
         return Ok(false);
     }
     std::fs::rename(&legacy, &current)?;

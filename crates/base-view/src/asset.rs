@@ -518,12 +518,28 @@ impl VaultImage {
         match check_image(&mut reader)? {
             ImageContent::Svg(_) => Ok(None),
             ImageContent::Raster(format) => {
+                use image::metadata::Orientation;
+                use image::ImageDecoder;
                 reader.rewind().map_err(|error| unreadable(&error))?;
-                let (width, height) = image::ImageReader::with_format(reader, format)
-                    .into_dimensions()
+                let mut decoder = image::ImageReader::with_format(reader, format)
+                    .into_decoder()
                     .map_err(|error| unreadable(&error))?;
+                let (width, height) = decoder.dimensions();
                 check_pixels(u64::from(width), u64::from(height))?;
-                Ok(Some((width, height)))
+                // decode_raster หมุนตาม EXIF ก่อนย่อ จึงสลับด้านให้ตรงกับที่จะได้จริง
+                let orientation = decoder.orientation().map_err(|error| unreadable(&error))?;
+                let quarter_turn = matches!(
+                    orientation,
+                    Orientation::Rotate90
+                        | Orientation::Rotate270
+                        | Orientation::Rotate90FlipH
+                        | Orientation::Rotate270FlipH
+                );
+                Ok(Some(if quarter_turn {
+                    (height, width)
+                } else {
+                    (width, height)
+                }))
             }
         }
     }

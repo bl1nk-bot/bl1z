@@ -6,7 +6,7 @@
 #
 # ใช้:
 #   docker/run.sh                                   # เข้า shell ที่ /work
-#   docker/run.sh cargo check -p bl1z --features desktop
+#   docker/run.sh cargo check -p bl1z-app --features desktop
 #   docker/run.sh cargo test -p bl1z-core
 set -euo pipefail
 

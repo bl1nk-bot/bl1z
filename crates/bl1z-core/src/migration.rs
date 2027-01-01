@@ -102,10 +102,11 @@ impl LegacyMigration {
         let destination = self.root.join(destination_name);
         self.ensure_contained(&destination, destination_name)?;
         if fs::symlink_metadata(&destination).is_ok() {
+            self.remove_if_installed(&source, source_name, &destination, raw.as_bytes())?;
             return Ok(false);
         }
         self.atomic_write(&destination, destination_name, raw.as_bytes())?;
-        self.remove_migrated(&source, source_name)?;
+        self.remove_if_installed(&source, source_name, &destination, raw.as_bytes())?;
         Ok(true)
     }
 
@@ -126,9 +127,6 @@ impl LegacyMigration {
             })?;
         let destination = self.root.join(".bl1z/bases/dashboard.base.yaml");
         self.ensure_contained(&destination, ".bl1z/bases/dashboard.base.yaml")?;
-        if fs::symlink_metadata(&destination).is_ok() {
-            return Ok(());
-        }
         let normalized = normalize_dashboard(value).map_err(|reason| MigrationError::Corrupt {
             path: PathBuf::from("dashboard.yaml"),
             reason,
@@ -138,22 +136,40 @@ impl LegacyMigration {
                 path: PathBuf::from("dashboard.yaml"),
                 reason: source.to_string(),
             })?;
+        if fs::symlink_metadata(&destination).is_ok() {
+            return self.remove_if_installed(
+                &source,
+                "dashboard.yaml",
+                &destination,
+                output.as_bytes(),
+            );
+        }
         self.atomic_write(
             &destination,
             ".bl1z/bases/dashboard.base.yaml",
             output.as_bytes(),
         )?;
-        self.remove_migrated(&source, "dashboard.yaml")?;
+        self.remove_if_installed(&source, "dashboard.yaml", &destination, output.as_bytes())?;
         migrated.push(PathBuf::from("dashboard.yaml"));
         Ok(())
     }
 
-    /// ลบต้นฉบับเก่าหลังย้ายสำเร็จ: ข้อมูลจะอยู่ที่เดียว ไม่ให้อ่านซ้ำทุกรอบ
-    fn remove_migrated(&self, source: &Path, display: &str) -> Result<(), MigrationError> {
-        fs::remove_file(source).map_err(|source| MigrationError::Io {
-            path: PathBuf::from(display),
-            source,
-        })
+    /// ลบต้นฉบับเก่าเฉพาะเมื่อปลายทางมีข้อมูลชุดเดียวกับที่ย้ายแล้ว ข้อมูลจึงอยู่ที่เดียว
+    /// ปลายทางที่เป็นข้อมูลอื่น (เช่น มีคนเขียนแทรกระหว่างทาง) ไม่ทำให้ต้นฉบับหายไป
+    fn remove_if_installed(
+        &self,
+        source: &Path,
+        display: &str,
+        destination: &Path,
+        expected: &[u8],
+    ) -> Result<(), MigrationError> {
+        if fs::read(destination).is_ok_and(|bytes| bytes == expected) {
+            fs::remove_file(source).map_err(|source| MigrationError::Io {
+                path: PathBuf::from(display),
+                source,
+            })?;
+        }
+        Ok(())
     }
 
     fn ensure_contained(&self, path: &Path, display: &str) -> Result<(), MigrationError> {

@@ -123,7 +123,7 @@ for shot in "${list[@]}"; do
   # build ครั้งแรกครั้งเดียว (ครั้งถัดไป cargo ใช้ของเดิม)
   if [ "$built" = "0" ]; then
     echo "→ build (ครั้งแรกจะนานหน่อย)…"
-    cargo build -p bl1z --features desktop >/dev/null
+    cargo build -p bl1z-app --features desktop >/dev/null
     built=1
   fi
 
@@ -142,7 +142,7 @@ for shot in "${list[@]}"; do
   [ -n "$MODE" ] && env_args+=("BL1Z_SHOT_MODE=$MODE")
   set +e
   env "${env_args[@]}" \
-    cargo test -p bl1z --features desktop-test \
+    cargo test -p bl1z-app --features desktop-test \
       screenshot_tests::screenshot_writes_ppm_when_asked -- --nocapture >/dev/null
   status=$?
   set -e

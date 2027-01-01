@@ -43,7 +43,7 @@ case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*)
         # Windows: ส่งมอบเป็น .exe (ไม่ต้องใช้ docker บนเครื่องปลายทาง)
         echo "→ build .exe ด้วย cargo (Windows)"
-        cargo build --release --locked -p bl1z --features desktop
+        cargo build --release --locked -p bl1z-app --features desktop
         zip -j "$OUT/bl1z-$TAG-windows-amd64.zip" target/release/bl1z.exe
         (cd "$OUT" && sha256sum "bl1z-$TAG-windows-amd64.zip" > "bl1z-$TAG-windows-amd64.zip.sha256")
         ls -lh "$OUT" | sed 's/^/  /'

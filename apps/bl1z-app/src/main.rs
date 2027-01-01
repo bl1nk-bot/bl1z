@@ -2,7 +2,7 @@
 //!
 //! หน้าต่าง GPUI ถูกกันไว้หลังฟีเจอร์ `desktop` เพื่อให้ build ปกติ/workspace
 //! ไม่ต้องใช้ system library ของ GPUI รัน GUI ด้วย:
-//! รัน GUI: `cargo run -p bl1z --features desktop`
+//! รัน GUI: `cargo run -p bl1z-app --features desktop`
 
 mod cli;
 
@@ -49,10 +49,7 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(not(feature = "desktop"))]
 fn run_app() {
-    println!(
-        "{} (เปิด GUI ด้วย `--features desktop`)",
-        bl1z_core::PACKAGE_NAME
-    );
+    println!("bl1z (เปิด GUI ด้วย `--features desktop`)");
 }
 
 #[cfg(feature = "desktop")]
@@ -72,6 +69,7 @@ mod gui {
         // ย้ายโฟลเดอร์ตั้งค่าเดิม (mylist) มาเป็น bl1z ครั้งเดียวก่อนอ่าน
         if let Err(error) = crate::settings::Settings::adopt_legacy_config_dir() {
             bl1z_core::log::write(&format!("ย้ายโฟลเดอร์ตั้งค่าเดิมไม่สำเร็จ: {error}"));
+            std::process::exit(1);
         }
         let settings = match crate::settings::Settings::load() {
             Ok(settings) => settings,

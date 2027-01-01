@@ -27,7 +27,7 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY apps ./apps
 COPY crates ./crates
-RUN cargo build --release --locked -p bl1z --features desktop \
+RUN cargo build --release --locked -p bl1z-app --features desktop \
     && strip target/release/bl1z
 
 FROM debian:bookworm-slim AS runtime
