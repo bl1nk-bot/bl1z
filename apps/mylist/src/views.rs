@@ -182,7 +182,12 @@ fn render_cards(model: Rc<ViewModel>, _cx: &App) -> AnyElement {
     let count = model.table.rows.len();
     let with_cover = model.cards_with_cover;
     // ปัดความกว้างเป็นขั้นละ 8 จุด: ความสูงรูปมีค่าไม่กี่ค่า ไม่แคชรูปทุกขนาดตอนปรับหน้าต่าง
-    let card_w = (card_fill_width(width, per_row) / 8.0).floor() * 8.0;
+    let fill = card_fill_width(width, per_row);
+    let card_w = if fill >= 8.0 {
+        (fill / 8.0).floor() * 8.0
+    } else {
+        fill.max(1.0)
+    };
     // รูปเป็นสัดส่วนเดิมของ view (ความกว้างการ์ด : ความสูงรูป) เมื่อการ์ดขยายขึ้น
     let image_h = card_w * model.image_height / model.card_width;
     let height = card_height(

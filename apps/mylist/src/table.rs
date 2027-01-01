@@ -292,7 +292,7 @@ fn render_row(model: &ViewModel, row: &Row, position: usize, colors: Palette) ->
                         window.open_dialog(cx, move |dialog, window, _| {
                             let image = image.clone();
                             // ไม่กว้างเกินหน้าต่าง: ไดอะล็อกกับรูปหดตามพื้นที่ที่เหลือ
-                            let fits = window.viewport_size().width.as_f32() - 32.0;
+                            let fits = (window.viewport_size().width.as_f32() - 32.0).max(1.0);
                             dialog
                                 .w(px((width + 48.).min(fits)))
                                 .title(title.clone())
