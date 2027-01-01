@@ -163,7 +163,10 @@ impl LegacyMigration {
         destination: &Path,
         expected: &[u8],
     ) -> Result<(), MigrationError> {
-        if fs::read(destination).is_ok_and(|bytes| bytes == expected) {
+        // เฉพาะไฟล์ปกติที่ขนาดเท่ากัน: symlink (รวมที่ชี้ไปต้นฉบับ) และ FIFO ไม่ถูกอ่านหรือลบทิ้ง
+        let regular_and_same_size = fs::symlink_metadata(destination)
+            .is_ok_and(|m| m.file_type().is_file() && m.len() == expected.len() as u64);
+        if regular_and_same_size && fs::read(destination).is_ok_and(|bytes| bytes == expected) {
             fs::remove_file(source).map_err(|source| MigrationError::Io {
                 path: PathBuf::from(display),
                 source,
