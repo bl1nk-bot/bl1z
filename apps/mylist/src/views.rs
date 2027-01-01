@@ -105,17 +105,29 @@ pub const DEFAULT_IMAGE_HEIGHT: f32 = 200.0;
 /// ขนาดการ์ดและรูปจาก view ใน .base: `cardSize` คือความกว้าง (จุด) และ `imageAspectRatio` คืออัตราส่วนกว้าง/สูงของรูป
 /// ค่าที่ไม่ใช่ตัวเลขบวกใช้ค่าเริ่มต้น คืน (ความกว้างการ์ด, ความสูงรูป)
 pub(crate) fn card_box(view: &base_view::View) -> (f32, f32) {
+    // ค่าจาก .base ไม่น่าเชื่อถือ (vault ที่ใช้ร่วมกันได้): จำกัดช่วงก่อนใช้กำหนดขนาดรูปที่ถอดรหัส
     let number = |key: &str| {
         view.extra
             .get(key)
             .and_then(|value| value.as_f64())
-            .filter(|n| *n > 0.0)
+            .filter(|n| n.is_finite() && *n > 0.0)
     };
-    let width = number("cardSize").map_or(DEFAULT_CARD_WIDTH, |w| w as f32);
+    let width = number("cardSize").map_or(DEFAULT_CARD_WIDTH, |w| {
+        (w as f32).clamp(MIN_CARD_WIDTH, MAX_CARD_WIDTH)
+    });
     let default_ratio = DEFAULT_CARD_WIDTH / DEFAULT_IMAGE_HEIGHT;
-    let ratio = number("imageAspectRatio").map_or(default_ratio, |r| r as f32);
+    let ratio = number("imageAspectRatio").map_or(default_ratio, |r| {
+        (r as f32).clamp(MIN_IMAGE_RATIO, MAX_IMAGE_RATIO)
+    });
     (width, width / ratio)
 }
+
+/// ช่วงที่ยอมรับของ `cardSize` (จุด)
+const MIN_CARD_WIDTH: f32 = 100.0;
+const MAX_CARD_WIDTH: f32 = 800.0;
+/// ช่วงที่ยอมรับของ `imageAspectRatio` (กว้าง/สูง) รูปสูงได้ไม่เกิน 2.5 เท่าของความกว้างการ์ด
+const MIN_IMAGE_RATIO: f32 = 0.4;
+const MAX_IMAGE_RATIO: f32 = 4.0;
 
 /// `imageFit` ของ view: `cover` = เต็มกรอบ (ตัดขอบ) ค่าอื่นหรือไม่มี = `contain` พอดีในกรอบ (ค่าเริ่มต้นตาม mock)
 pub(crate) fn image_cover(view: &base_view::View) -> bool {
@@ -169,7 +181,8 @@ fn render_cards(model: Rc<ViewModel>, _cx: &App) -> AnyElement {
     let per_row = cards_per_row(width, model.card_width);
     let count = model.table.rows.len();
     let with_cover = model.cards_with_cover;
-    let card_w = card_fill_width(width, per_row);
+    // ปัดความกว้างเป็นขั้นละ 8 จุด: ความสูงรูปมีค่าไม่กี่ค่า ไม่แคชรูปทุกขนาดตอนปรับหน้าต่าง
+    let card_w = (card_fill_width(width, per_row) / 8.0).floor() * 8.0;
     // รูปเป็นสัดส่วนเดิมของ view (ความกว้างการ์ด : ความสูงรูป) เมื่อการ์ดขยายขึ้น
     let image_h = card_w * model.image_height / model.card_width;
     let height = card_height(
@@ -590,6 +603,17 @@ fn render_map(model: &ViewModel, cx: &App) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn card_box_clamps_view_values() {
+        let base = base_view::BaseFile::parse(
+            "views:\n  - type: cards\n    name: C\n    cardSize: 1e9\n    imageAspectRatio: 0.0000001\n",
+        )
+        .unwrap();
+        let (width, height) = super::card_box(&base.views[0]);
+        assert_eq!(width, super::MAX_CARD_WIDTH);
+        assert!(height.is_finite() && height <= super::MAX_CARD_WIDTH * 2.5 + 1.0);
+    }
+
     use super::{
         card_height, cards_per_row, CARD_LINE_H, DEFAULT_CARD_WIDTH, DEFAULT_IMAGE_HEIGHT,
     };

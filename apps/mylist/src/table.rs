@@ -289,16 +289,21 @@ fn render_row(model: &ViewModel, row: &Row, position: usize, colors: Palette) ->
                                 .unwrap_or_default(),
                         );
                         let image = image.clone();
-                        window.open_dialog(cx, move |dialog, _, _| {
+                        window.open_dialog(cx, move |dialog, window, _| {
                             let image = image.clone();
-                            dialog.w(px(width + 48.)).title(title.clone()).content(
-                                move |content, window, cx| {
+                            // ไม่กว้างเกินหน้าต่าง: ไดอะล็อกกับรูปหดตามพื้นที่ที่เหลือ
+                            let fits = window.viewport_size().width.as_f32() - 32.0;
+                            dialog
+                                .w(px((width + 48.).min(fits)))
+                                .title(title.clone())
+                                .content(move |content, window, cx| {
                                     // ผ่าน preview เดิม: ย่อแล้วเก็บแค่ขนาดที่แสดง และ preview เช็ก vault ก่อนอ่าน
                                     let shown =
                                         crate::preview::card_image(&image, height, window, cx);
                                     let body = match shown {
                                         Some(Ok(rendered)) => img(rendered)
                                             .w(px(width))
+                                            .max_w_full()
                                             .h(px(height))
                                             .object_fit(if cover {
                                                 gpui::ObjectFit::Cover
@@ -313,8 +318,7 @@ fn render_row(model: &ViewModel, row: &Row, position: usize, colors: Palette) ->
                                         None => SharedString::from("…").into_any_element(),
                                     };
                                     content.child(body)
-                                },
-                            )
+                                })
                         });
                     })
                     .into_any_element(),
