@@ -2,7 +2,7 @@
 
 - สถานะ: Accepted
 - วันที่: 2026-12-02
-- ขอบเขต: mylist desktop และ reusable library ใน monorepo `bl1z`
+- ขอบเขต: bl1z desktop และ reusable library ใน monorepo `bl1z`
 
 ## Context
 
@@ -32,9 +32,9 @@ Vault adapter
 5. `ViewDefinition` ใช้ YAML เป็นโครงสร้างของ source/query/presentation และไม่เก็บ document state
 6. `Dashboard` เป็น view composition ที่ประกอบด้วย views/widgets จาก Dataset และ Query เดียวกัน
 7. table, list, card, kanban และ dashboard เป็นหลาย View/Projection ของ Dataset เดียวกัน
-8. `Projection` เป็นผลลัพธ์สำหรับ renderer; renderer อยู่ใน `apps/mylist` และไม่อ่าน vault หรือประเมินสูตรเอง
+8. `Projection` เป็นผลลัพธ์สำหรับ renderer; renderer อยู่ใน `apps/bl1z` และไม่อ่าน vault หรือประเมินสูตรเอง
 9. formula runtime มี owner เดียวคือ `crates/bl1z`; ห้ามคัดลอก evaluator/value ชุดที่สอง
-10. executable อยู่ `apps/mylist`; domain/persistence/query อยู่ใน crate ตรรกะตาม AGENTS.md ซึ่งไม่มี GPUI
+10. executable อยู่ `apps/bl1z`; domain/persistence/query อยู่ใน crate ตรรกะตาม AGENTS.md ซึ่งไม่มี GPUI
 
 ## Domain contracts ที่ต้องยึด
 
@@ -61,16 +61,16 @@ Vault adapter
 - Dashboard เป็น subsystem ที่มี Document/Property/evaluator ของตัวเอง
 - เก็บ property สำคัญไว้ใน YAML แทน Frontmatter
 - บังคับสร้าง `title` ในทุกไฟล์เพื่อแทน filename
-- สร้าง `crates/mylist-desktop` หรือใส่ GPUI ใน core
+- สร้าง `crates/bl1z-desktop` หรือใส่ GPUI ใน core
 - คัดลอก formula evaluator/value จาก `bl1z` หรือ `base-rs`
 
 ## Amendment 2026-12-06: GPUI + A2UI boundary
 
-- UI framework คือ **GPUI Kit 1.0** (`gpui-kit`, re-export `gpui` 0.3.0) เฉพาะ `apps/mylist` (อัปเกรดจาก 0.12 / `gpui-pre` 0.3.15 เมื่อ 2026-12-18); ย้ายจาก gpui 0.2.2 + `gpui-component` 0.5 เพื่อใช้ `LineDecoration`/`GutterMarker`
-- ธีมมาจาก JSON (21 ชุดใน `apps/mylist/themes/`) และโหลดผ่าน `settings.json`; chrome อ่าน token จาก `Theme` ไม่ hardcode สี
-- `search` เป็น Query capability ใน `mylist-core` (literal + fuzzy ด้วย nucleo + `VectorIndex`); UI เป็น overlay
-- bookmark/breakpoint เก็บใน `~/.config/mylist/markers.json`; gutter จะใช้ `LineDecoration` ของ GPUI Kit
-- **A2UI v1.0** ใช้เป็น protocol/model layer: `a2ui-base` (framework-agnostic) อยู่ใน domain crates; renderer คือ fork ของเรา `crates/a2ui-gpui` (UI-layer crate ที่ depend gpui ได้) และ `apps/mylist` เป็นผู้เปิด `backend` feature
+- UI framework คือ **GPUI Kit 1.0** (`gpui-kit`, re-export `gpui` 0.3.0) เฉพาะ `apps/bl1z` (อัปเกรดจาก 0.12 / `gpui-pre` 0.3.15 เมื่อ 2026-12-18); ย้ายจาก gpui 0.2.2 + `gpui-component` 0.5 เพื่อใช้ `LineDecoration`/`GutterMarker`
+- ธีมมาจาก JSON (21 ชุดใน `apps/bl1z/themes/`) และโหลดผ่าน `settings.json`; chrome อ่าน token จาก `Theme` ไม่ hardcode สี
+- `search` เป็น Query capability ใน `bl1z-core` (literal + fuzzy ด้วย nucleo + `VectorIndex`); UI เป็น overlay
+- bookmark/breakpoint เก็บใน `~/.config/bl1z/markers.json`; gutter จะใช้ `LineDecoration` ของ GPUI Kit
+- **A2UI v1.0** ใช้เป็น protocol/model layer: `a2ui-base` (framework-agnostic) อยู่ใน domain crates; renderer คือ fork ของเรา `crates/a2ui-gpui` (UI-layer crate ที่ depend gpui ได้) และ `apps/bl1z` เป็นผู้เปิด `backend` feature
 - หลักการเดิมยังคงมีผล: core crates ห้ามมี GPUI/window/renderer
 - เพิ่มข้อ: protocol A2UI อยู่ใน core, การ render A2UI surface อยู่ใน app; A2UI text ที่ agent ส่งมาเป็น data ไม่ใช่ i18n resource ของ app
-- **UI หลักคือ native GPUI ที่เราสร้างเอง** (theme + icon อยู่ใน `apps/mylist`: `theme.rs`, `icons.rs`); **A2UI เป็นส่วนเสริม** (supplementary surfaces) ไม่ใช่ renderer หลัก
+- **UI หลักคือ native GPUI ที่เราสร้างเอง** (theme + icon อยู่ใน `apps/bl1z`: `theme.rs`, `icons.rs`); **A2UI เป็นส่วนเสริม** (supplementary surfaces) ไม่ใช่ renderer หลัก

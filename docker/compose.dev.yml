@@ -1,7 +1,7 @@
 # ทางเลือกของ docker/run.sh (สำหรับคนที่ถนัด compose)
 #
 #   docker compose -f docker/compose.dev.yml run --rm dev
-#   docker compose -f docker/compose.dev.yml run --rm dev cargo test -p mylist-core
+#   docker compose -f docker/compose.dev.yml run --rm dev cargo test -p bl1z-core
 #
 # หลักการเดียวกับ run.sh: โค้ดอยู่บนเครื่อง (mount) — image มีแค่เครื่องมือ
 services:

@@ -18,8 +18,8 @@
 ## สถาปัตยกรรม
 
 - formula runtime มีเจ้าของเดียว: `crates/bl1z` — ห้ามก๊อป evaluator/value ชุดที่สอง
-- crate ตรรกะ ห้ามผูก GPUI / window / renderer: `app-core`, `base-rs`, `base-view`, `bl1z`, `doc`, `mylist-core`, `plugin`
-- crate ที่วาดหน้าจอผูก GPUI ได้ และต้องปิดหลัง feature: `apps/mylist` (feature `desktop`), `crates/a2ui-gpui` (feature `backend`), `crates/base-gpui-thumbnail` (feature `gpui-render`)
+- crate ตรรกะ ห้ามผูก GPUI / window / renderer: `app-core`, `base-rs`, `base-view`, `bl1z`, `doc`, `bl1z-core`, `plugin`
+- crate ที่วาดหน้าจอผูก GPUI ได้ และต้องปิดหลัง feature: `apps/bl1z` (feature `desktop`), `crates/a2ui-gpui` (feature `backend`), `crates/base-gpui-thumbnail` (feature `gpui-render`)
 - crate ใหม่ต้องระบุว่าอยู่กลุ่มไหนในสองบรรทัดนี้ ถ้ายังไม่ระบุ ให้ถามเจ้าของก่อน
 - search เป็น Query capability ตาม ADR-0001 ไม่ใช่ semantics แยก
 - local-first: แอปห้ามพึ่ง cloud service (เช่น mgrep); ใช้ capability ใน repo
@@ -49,7 +49,7 @@
 - งานค้นคว้าหรืออ่านโค้ดจำนวนมาก (รวมรีโพอื่น) ให้ส่ง subagent ทำ แล้วรับเฉพาะผลสรุปกลับมา ไม่อ่านไฟล์เองทีละไฟล์ในเซสชันหลัก
 - ติดตั้ง/ตรวจ system deps ของ GPUI: `scripts/setup-gpui-env.sh --check` หรือ `--install`;
   ทาง Docker: `docker compose -f docker/compose.dev.yml run --rm dev`
-- host แบบ headless เปิดหน้าต่าง GUI ไม่ได้ — ให้บอกคำสั่ง `cargo run -p mylist --features desktop` แทนการอ้างว่าตรวจด้วยตา
+- host แบบ headless เปิดหน้าต่าง GUI ไม่ได้ — ให้บอกคำสั่ง `cargo run -p bl1z --features desktop` แทนการอ้างว่าตรวจด้วยตา
 - `scripts/verify.sh` ข้าม render probe เองเมื่อไม่มี `/dev/dri` และไม่มี `DISPLAY`/`WAYLAND_DISPLAY` จึงไม่ต้องใส่ `--no-render` บนเครื่องที่ไม่มี GPU
 - `.claude/settings.json` ของ repo มี hook ที่รัน `scripts/verify.sh --no-render` ก่อนทุก `git commit` (timeout 1200 วินาที เพราะ cold test ราว 10 นาที) ถ้าไม่ผ่านจะบล็อก commit
 - branch ที่ merge แล้วต้องไม่ค้าง: GitHub เปิด auto-delete head branches ไว้ และเครื่องตั้ง `fetch.prune` แล้ว; ตรวจ/เก็บกวาดด้วยสกิล `branch-hygiene` (`scripts/branch-audit.sh`) — สคริปต์ต้องรายงานก่อนลบเสมอ และต้องแยก `REVIEW` (PR ปิดโดยไม่ merge หรือไม่มี PR แต่มี commit ล้ำหน้า) ให้เจ้าของตัดสิน ไม่ลบเอง

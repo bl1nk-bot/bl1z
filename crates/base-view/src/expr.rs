@@ -445,7 +445,7 @@ fn params_before(tokens: &[Token], close: usize) -> Vec<&str> {
 /// alias ที่ไม่ชนกับ identifier ใน expression
 fn fresh_alias(reserved: &BTreeSet<&str>, next: &mut usize) -> String {
     loop {
-        let alias = format!("__mylist_k{next}");
+        let alias = format!("__bl1z_k{next}");
         *next += 1;
         if !reserved.contains(alias.as_str()) {
             return alias;

@@ -99,17 +99,17 @@ fn generated_alias_does_not_shadow_row_property_name() {
 
 #[test]
 fn generated_alias_skips_name_used_in_expression() {
-    // __mylist_k0 ถูกใช้ใน expression แล้ว alias ต้องเลี่ยงชื่อนี้
-    let row = row_with(&[("file.ext", "md"), ("__mylist_k0", "x")]);
-    assert!(eval_bool(r#"file.ext == "md" && __mylist_k0 == "x""#, &row).unwrap());
+    // __bl1z_k0 ถูกใช้ใน expression แล้ว alias ต้องเลี่ยงชื่อนี้
+    let row = row_with(&[("file.ext", "md"), ("__bl1z_k0", "x")]);
+    assert!(eval_bool(r#"file.ext == "md" && __bl1z_k0 == "x""#, &row).unwrap());
 }
 
 #[test]
 fn generated_aliases_stay_unique_when_skipping() {
     // property หลายตัวพร้อมชื่อที่เลี่ยงไว้: alias ต้องไม่ซ้ำกัน
-    let row = row_with(&[("file.ext", "md"), ("file.name", "a"), ("__mylist_k0", "x")]);
+    let row = row_with(&[("file.ext", "md"), ("file.name", "a"), ("__bl1z_k0", "x")]);
     assert!(eval_bool(
-        r#"file.ext == "md" && file.name == "a" && __mylist_k0 == "x""#,
+        r#"file.ext == "md" && file.name == "a" && __bl1z_k0 == "x""#,
         &row
     )
     .unwrap());

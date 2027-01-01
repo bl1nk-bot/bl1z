@@ -1,6 +1,6 @@
 # bl1z
 
-คำศัพท์ของแอป mylist และตัวสูตร bl1z
+คำศัพท์ของแอป bl1z และตัวสูตร bl1z
 
 | group | term | synonyms | english | meaning | created |
 | --- | --- | --- | --- | --- | --- |

@@ -8,8 +8,8 @@
 #
 # ใช้:
 #   docker/run.sh                     # เข้า shell (/work = repo ของคุณ)
-#   docker/run.sh cargo test -p mylist-core
-#   docker/run.sh cargo check -p mylist --features desktop
+#   docker/run.sh cargo test -p bl1z-core
+#   docker/run.sh cargo check -p bl1z --features desktop
 # ใช้ tag ปกติ (ได้ security patch ของ base อัตโนมัติ)
 # ถ้าต้องการตรึงเป๊ะ: เติม @sha256:<digest> จาก `docker buildx imagetools inspect rust:1-bookworm`
 FROM rust:1-bookworm
@@ -28,7 +28,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     fonts-noto-color-emoji fonts-thai-tlwg \
     && rm -rf /var/lib/apt/lists/*
 
-COPY fonts.conf /etc/fonts/conf.d/99-mylist.conf
+COPY fonts.conf /etc/fonts/conf.d/99-bl1z.conf
 RUN fc-cache -f
 
 WORKDIR /work

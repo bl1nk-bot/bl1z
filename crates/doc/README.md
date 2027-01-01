@@ -1,6 +1,6 @@
 # doc
 
-Document model ของ mylist — Universal Document IR + offline converters
+Document model ของ bl1z — Universal Document IR + offline converters
 (Notion-Flavored Markdown, PDF inbound/outbound และ
 
 แยกมาจาก [`kept-doc`](https://github.com/billlzzz18/bl1nk-kept/tree/main/crate/kept-doc)

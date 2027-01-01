@@ -6,8 +6,8 @@
 #
 # ใช้:
 #   docker/run.sh                                   # เข้า shell ที่ /work
-#   docker/run.sh cargo check -p mylist --features desktop
-#   docker/run.sh cargo test -p mylist-core
+#   docker/run.sh cargo check -p bl1z --features desktop
+#   docker/run.sh cargo test -p bl1z-core
 set -euo pipefail
 
 IMAGE="${BL1Z_DEV_IMAGE:-bl1z-dev}"

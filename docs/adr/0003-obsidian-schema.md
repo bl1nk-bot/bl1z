@@ -5,7 +5,7 @@ Accepted (2026-12-06)
 
 ## บริบท
 
- repo เคยมี `schemas/mylist-*.schema.json` ซึ่งนิยาม `.base` แบบของเราเอง
+ repo เคยมี `schemas/bl1z-*.schema.json` ซึ่งนิยาม `.base` แบบของเราเอง
 (`version`, `id`, `source.include/exclude`, `properties.<name>.type|options`,
 `query.filter|sort`, `views[].kind|columns|query|card|widgets`) ขณะที่ไฟล์
 `.base` ที่ผู้ใช้มีอยู่มาจาก Obsidian Bases ซึ่งใช้คีย์ชุดอื่น
@@ -29,8 +29,8 @@ Accepted (2026-12-06)
      `groupBy`/`sort` และระดับไฟล์
 3. ค่า/ข้อมูลส่วนเกิน (ปริมาณ, จำนวน view, จำนวน property) ไม่จำกัด —
    ข้อจำกัดอยู่ที่ "ชื่อคีย์" ไม่ใช่ปริมาณ
-4. สคีมา legacy (`schemas/mylist-*.schema.json`, `docs/specs/SPEC-view-base-schema.md`,
-   `tools/test_mylist_schemas.py`) **ถูกลบออกจาก tree** — ประวัติอยู่ใน git;
+4. สคีมา legacy (`schemas/bl1z-*.schema.json`, `docs/specs/SPEC-view-base-schema.md`,
+   `tools/test_bl1z_schemas.py`) **ถูกลบออกจาก tree** — ประวัติอยู่ใน git;
    ไม่เก็บโมเดลเก่าไว้ให้สับสน
 5. Semantics ที่รันได้เป็น subset ก่อน (table, `order`, `sort`, `limit`;
    `groupBy` เป็น schema ที่ parse ได้แต่ deferred ใน renderer; filter/formula

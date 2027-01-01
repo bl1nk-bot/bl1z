@@ -4,10 +4,10 @@
 # image นี้มี **ตัวแอปที่ build แล้ว** + ไลบรารีที่ต้องใช้ + Xvfb/lavapipe/ฟอนต์
 # → ยกไปเครื่องไหนก็รันได้ ไม่ต้องมี source ไม่ต้อง build ซ้ำ ไม่ต้องต่อเน็ต
 #
-# build:  docker/pack.sh            (ได้ dist/mylist-<version>-linux-amd64.tar + .sha256)
-# ย้าย:   docker load -i dist/mylist-<version>-linux-amd64.tar
-# รัน:    docker run --rm -it mylist:<version>
-# ถ่ายภาพแบบไม่มีจอ: docker run --rm -v "$PWD/out:/out" mylist:<version> --headless-shot /out/shot.png
+# build:  docker/pack.sh            (ได้ dist/bl1z-<version>-linux-amd64.tar + .sha256)
+# ย้าย:   docker load -i dist/bl1z-<version>-linux-amd64.tar
+# รัน:    docker run --rm -it bl1z:<version>
+# ถ่ายภาพแบบไม่มีจอ: docker run --rm -v "$PWD/out:/out" bl1z:<version> --headless-shot /out/shot.png
 ARG RUST_IMAGE=rust:1-bookworm
 FROM ${RUST_IMAGE} AS build
 
@@ -27,7 +27,7 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY apps ./apps
 COPY crates ./crates
-RUN cargo build --release --locked -p mylist --features desktop \
+RUN cargo build --release --locked -p bl1z --features desktop \
     && strip target/release/bl1z
 
 FROM debian:bookworm-slim AS runtime
@@ -46,14 +46,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # ปักว่าชื่อ generic family หมายถึงฟอนต์ชุดไหน (เหมือนกันทุกเครื่องที่รัน image นี้)
-COPY docker/fonts.conf /etc/fonts/conf.d/99-mylist.conf
+COPY docker/fonts.conf /etc/fonts/conf.d/99-bl1z.conf
 RUN fc-cache -f
 
 COPY --from=build /src/target/release/bl1z /usr/local/bin/bl1z
-COPY docker/app-entry.sh /usr/local/bin/mylist-entry
-RUN chmod +x /usr/local/bin/mylist-entry
+COPY docker/app-entry.sh /usr/local/bin/bl1z-entry
+RUN chmod +x /usr/local/bin/bl1z-entry
 
 # config/vault ของผู้ใช้ mount เข้ามา (ไม่เก็บสถานะไว้ใน image)
 ENV XDG_CONFIG_HOME=/config
 WORKDIR /vault
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/mylist-entry"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/bl1z-entry"]

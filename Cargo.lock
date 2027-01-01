@@ -902,6 +902,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "bl1z-app"
+version = "0.1.0"
+dependencies = [
+ "base-gpui-thumbnail",
+ "base-view",
+ "bl1z",
+ "bl1z-core",
+ "gpui-kit",
+ "gpui_platform",
+ "gpui_renderer_wgpu",
+ "image",
+ "plugin",
+ "rust-embed",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "unicode-width",
+]
+
+[[package]]
+name = "bl1z-core"
+version = "0.1.0"
+dependencies = [
+ "bl1z",
+ "doc",
+ "nucleo-matcher",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+]
+
+[[package]]
 name = "block-buffer"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4747,38 +4779,6 @@ name = "multiversion_no_op"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
-
-[[package]]
-name = "mylist"
-version = "0.1.0"
-dependencies = [
- "base-gpui-thumbnail",
- "base-view",
- "bl1z",
- "gpui-kit",
- "gpui_platform",
- "gpui_renderer_wgpu",
- "image",
- "mylist-core",
- "plugin",
- "rust-embed",
- "serde",
- "serde_json",
- "tempfile",
- "unicode-width",
-]
-
-[[package]]
-name = "mylist-core"
-version = "0.1.0"
-dependencies = [
- "bl1z",
- "doc",
- "nucleo-matcher",
- "serde",
- "serde_json",
- "serde_yaml",
-]
 
 [[package]]
 name = "naga"

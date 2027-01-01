@@ -10,7 +10,7 @@
 | fmt / check / clippy / render probe | **Buildkite** (`scripts/verify.sh`) | ทุก PR/push | agent เป็นเครื่องเรา → ไม่กินโควตาใคร |
 | Full workspace test (`--all-features`) | **CircleCI** `linux-coverage` | สัปดาห์ละครั้ง | ใช้โควตาฟรี CircleCI ตรวจของที่ต้องมี system lib/GPU stack |
 | Coverage (lcov) | **CircleCI** `linux-coverage` | สัปดาห์ละครั้ง | ยังไม่มีที่อื่นทำ + เก็บ artifact ฟรี |
-| Windows `mylist.exe` | **CircleCI** `windows-exe` | tag `app-v*` | เครื่อง Windows จริง + นาทีฟรีของเขา (ถูกกว่านาที GitHub) |
+| Windows `bl1z.exe` | **CircleCI** `windows-exe` | tag `app-v*` | เครื่อง Windows จริง + นาทีฟรีของเขา (ถูกกว่านาที GitHub) |
 | Linux app image + headless screenshot | **GitHub** `app-release` | tag `app-v*` / dispatch | ต้องมี docker + แนบ asset ด้วย token ของ GitHub |
 | CodeQL (rust/python/actions) | **GitHub** `codeql` | PR + จันทร์ 1 ครั้ง | ต้องใช้ security-events API ของ GitHub |
 | dependency-review | **GitHub** `dependency-review` | PR | ต้องใช้ dependency graph ของ GitHub |
@@ -72,7 +72,7 @@
 ```bash
 just verify                        # gate เต็ม (fmt/check/test/clippy/render probe)
 ./scripts/verify.sh --no-render    # เครื่องไม่มี GPU
-docker/run.sh cargo test -p mylist-core
+docker/run.sh cargo test -p bl1z-core
 ```
 
 ด่านในเครื่องต้องเขียวก่อน push — CI ที่เหลือมีไว้กันหลุดเท่านั้น

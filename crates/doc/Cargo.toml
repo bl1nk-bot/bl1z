@@ -2,7 +2,7 @@
 name = "doc"
 version = "0.1.0"
 edition = "2024"
-description = "Universal document IR + offline converters สำหรับ editor ของ mylist"
+description = "Universal document IR + offline converters สำหรับ editor ของ bl1z"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

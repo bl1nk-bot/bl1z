@@ -9,7 +9,7 @@
 1. P1: lopdf /Length stack overflow — vendored depth patch did NOT stop the overflow
    (verified with valid chain PDF: exit 127). Options: isolate parsing in a child
    process, or upstream/patch correctly; preflight mitigates plain N 0 R chains; generation/whitespace/compressed bypasses remain open.
-2. GUI: open/save PDF in mylist (document store currently text-only).
+2. GUI: open/save PDF in bl1z (document store currently text-only).
 3. API server: `hermes -p default gateway restart` to pick up the new
    `API_SERVER_KEY` in `~/.hermes/.env`, then point dsh/orca at 127.0.0.1:8642/v1.
 4. GenOffice adaptation: app-core done; engines (docx/xlsx/pptx/pdf), AI panel,
