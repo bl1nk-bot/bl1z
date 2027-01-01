@@ -1115,6 +1115,24 @@ fn plugin_runner_python_is_not_allowed() {
 }
 
 #[test]
+fn plugin_with_functions_but_no_runner_is_rejected() {
+    use crate::plugins::load_json_plugin;
+    let path =
+        std::env::temp_dir().join(format!("bl1z_test_no_runner_{}.json", std::process::id()));
+    std::fs::write(
+        &path,
+        r#"{"id":"x","name":"X","version":"0.1.0","script":"","functions":[{"name":"f","params":[]}]}"#,
+    )
+    .unwrap();
+    let r = load_json_plugin(path.to_str().unwrap());
+    let _ = std::fs::remove_file(&path);
+    match r {
+        Err(e) => assert_eq!(e.code, "E806"),
+        Ok(_) => panic!("ปลั๊กอินที่ประกาศ functions ต้องมี runner"),
+    }
+}
+
+#[test]
 fn plugin_script_path_blocks_traversal() {
     use crate::plugins::load_json_plugin;
     let r = load_json_plugin(&tmp_manifest("math_extra_like", "node"));

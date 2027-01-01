@@ -8,7 +8,13 @@ block() { echo "บล็อก git push: $1" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/.." && pwd) || block "หาโฟลเดอร์ repo ของ hook ไม่เจอ"
 payload=$(cat)
 # build ใหม่เฉพาะตอนซอร์สของตัวจับเปลี่ยน; ทุกคำสั่งที่เหลือใช้ binary เดิมทันที
-gate="$root/target/debug/push-gate"
+# CARGO_TARGET_DIR อาจตั้งไว้ (เช่น Docker ที่ /target) และอาจเป็น path สัมพัทธ์ที่อ้างจาก repo
+target_dir="${CARGO_TARGET_DIR:-$root/target}"
+case "$target_dir" in
+    /*) ;;
+    *) target_dir="$root/$target_dir" ;;
+esac
+gate="$target_dir/debug/push-gate"
 src="$root/apps/bl1z-app/src/bin/push_gate.rs"
 if [ ! -x "$gate" ] || [ "$src" -nt "$gate" ]; then
     (cd "$root" && cargo build -q -p bl1z-app --bin push-gate) >&2 || block "สร้างตัวจับ push ไม่ได้ (cargo build ไม่ผ่าน)"
