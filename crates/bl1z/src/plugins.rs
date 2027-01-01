@@ -345,7 +345,7 @@ mod json {
         }
         let runner = if file.runner.is_empty() {
             // ไม่มี script = ไม่มีอะไรให้รัน (ปลั๊กอินแค่ส่งไฟล์) จึงไม่ต้องมี runner
-            if !file.script.is_empty() {
+            if !file.script.is_empty() || !file.functions.is_empty() {
                 return Err(FormulaError::new(
                     ErrorKind::PluginError,
                     "E806",

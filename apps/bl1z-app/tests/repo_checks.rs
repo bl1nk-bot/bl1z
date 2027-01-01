@@ -424,10 +424,15 @@ fn soft_findings(root: &Path) -> Vec<String> {
 fn has_full_sha(reference: &str) -> bool {
     reference.find('@').is_some_and(|p| {
         let tail = &reference.as_bytes()[p + 1..];
-        tail.len() >= 40
-            && tail[..40]
-                .iter()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b))
+        let hex = tail
+            .iter()
+            .take_while(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b))
+            .count();
+        // SHA ต้องยาว 40 พอดี: ตัวถัดไปต้องไม่ต่อเป็นคำ (ตรงกับ \b ของ SHA_REF เดิม)
+        hex == 40
+            && tail
+                .get(40)
+                .is_none_or(|b| !(b.is_ascii_alphanumeric() || *b == b'_'))
     })
 }
 

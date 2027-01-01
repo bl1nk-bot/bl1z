@@ -417,9 +417,10 @@ fn mask_quotes_and_comments(s: &[char]) -> String {
     while i < s.len() {
         let c = s[i];
         if c == '"' {
-            if let Some((_, end)) = scan_double_quoted(s, i) {
-                out.extend(&s[i..end]);
-                i = end;
+            if let Some((_, close)) = scan_double_quoted(s, i) {
+                // ต้องกินเครื่องหมายปิดด้วย ไม่งั้นคำพูดถัดไปจะถูกจับคู่ผิด
+                out.extend(&s[i..=close]);
+                i = close + 1;
                 continue;
             }
         }

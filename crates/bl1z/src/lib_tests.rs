@@ -951,7 +951,7 @@ fn date_add_wrong_unit_errors() {
 }
 
 /// เขียน manifest ปลั๊กอินชั่วคราวที่ runner ที่ระบุ แล้วคืน path ของมัน
-fn tmp_manifest(name: &str, runner: &str) -> String {
+fn tmp_manifest(name: &str, runner: &str) -> TmpManifest {
     // ชื่อไม่ซ้ำต่อการเรียกแต่ละครั้ง: เทสต์ที่รันขนานกันไม่เขียนทับไฟล์ของกันและกัน
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -966,7 +966,29 @@ fn tmp_manifest(name: &str, runner: &str) -> String {
         ),
     )
     .unwrap();
-    path.to_string_lossy().into_owned()
+    TmpManifest {
+        text: path.to_string_lossy().into_owned(),
+        path,
+    }
+}
+
+/// ไฟล์ manifest ชั่วคราว: ลบไฟล์เมื่อออกจากขอบเขต
+struct TmpManifest {
+    path: std::path::PathBuf,
+    text: String,
+}
+
+impl std::ops::Deref for TmpManifest {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.text
+    }
+}
+
+impl Drop for TmpManifest {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
 }
 
 // Plugin: function name validation
