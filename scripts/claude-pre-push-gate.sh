@@ -7,7 +7,13 @@ block() { echo "บล็อก git push: $1" >&2; exit 2; }
 # ตัวจับเขียนด้วย Rust (apps/bl1z-app/src/bin/push_gate.rs) เพื่อไม่ต้องพึ่ง Python
 root=$(cd "$(dirname "$0")/.." && pwd) || block "หาโฟลเดอร์ repo ของ hook ไม่เจอ"
 payload=$(cat)
-dir=$(printf '%s' "$payload" | (cd "$root" && cargo run -q -p bl1z-app --bin push-gate)) || block "อ่านคำสั่งจาก hook ไม่ได้"
+# build ใหม่เฉพาะตอนซอร์สของตัวจับเปลี่ยน; ทุกคำสั่งที่เหลือใช้ binary เดิมทันที
+gate="$root/target/debug/push-gate"
+src="$root/apps/bl1z-app/src/bin/push_gate.rs"
+if [ ! -x "$gate" ] || [ "$src" -nt "$gate" ]; then
+    (cd "$root" && cargo build -q -p bl1z-app --bin push-gate) >&2 || block "สร้างตัวจับ push ไม่ได้ (cargo build ไม่ผ่าน)"
+fi
+dir=$(printf '%s' "$payload" | "$gate") || block "อ่านคำสั่งจาก hook ไม่ได้"
 [ -n "$dir" ] || exit 0
 top=$(git -C "$dir" rev-parse --show-toplevel) || block "หาโฟลเดอร์ repo ของคำสั่งนี้ไม่เจอ"
 cd "$top" && scripts/verify.sh --no-render >&2 && exit 0
