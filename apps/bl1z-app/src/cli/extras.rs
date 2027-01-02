@@ -38,6 +38,7 @@ commands! {
     "plugin:install", "id= enable", "Install a plugin (user/repo or https URL)", |a| set_plugin(a, "install");
     "plugin:uninstall", "id=", "Uninstall a plugin", |a| set_plugin(a, "uninstall");
     "plugin:reload", "id=", "Reload plugins", plugin_reload;
+    "fonts", "query= total", "List installed fonts", fonts;
     "themes", "versions", "List themes", themes;
     "theme", "name=", "Show the active theme or one theme", theme;
     "theme:set", "name=", "Set the active theme", theme_set;
@@ -552,6 +553,15 @@ fn find_theme(name: &str) -> super::commands::Result<Theme> {
         .into_iter()
         .find(|t| t.name.eq_ignore_ascii_case(name))
         .ok_or_else(|| Error::Failed(format!("theme not found: {name}")))
+}
+
+fn fonts(a: &Args) -> CommandResult {
+    let mut names = crate::system_fonts::families().map_err(failed)?;
+    if let Some(query) = a.get("query") {
+        let query = query.to_lowercase();
+        names.retain(|name| name.to_lowercase().contains(&query));
+    }
+    Ok(a.list(names))
 }
 
 fn themes(a: &Args) -> CommandResult {

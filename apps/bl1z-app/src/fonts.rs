@@ -44,6 +44,16 @@ pub fn install(cx: &mut App, settings: &Settings) {
         eprintln!("bl1z: ลงทะเบียนฟอนต์ที่ฝังไว้ไม่สำเร็จ: {error}");
     }
 
+    apply(cx, settings);
+}
+
+/// family ที่ฝังมากับแอป (เลือกได้เสมอแม้เครื่องไม่ได้ติดตั้ง)
+pub fn bundled_families() -> impl Iterator<Item = &'static str> {
+    BUNDLED.iter().map(|(family, _)| *family)
+}
+
+/// ตั้ง family ตาม `settings.fonts` (เรียกซ้ำได้หลังเปลี่ยนค่าหรือเปลี่ยนธีม)
+pub fn apply(cx: &mut App, settings: &Settings) {
     let theme = Theme::global_mut(cx);
     theme.font_family = settings.fonts.ui.clone().into();
     // gpui-component `Editor` วาดข้อความด้วย `mono_font_family` เสมอ (ไม่มี setter ของมันเอง)

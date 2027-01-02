@@ -5,6 +5,7 @@
 //! รัน GUI: `cargo run -p bl1z-app --features desktop`
 
 mod cli;
+mod system_fonts;
 
 #[cfg(feature = "desktop")]
 mod actions;

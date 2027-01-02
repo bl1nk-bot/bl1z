@@ -542,6 +542,21 @@ impl EditorView {
         }
         let dark = self.settings.is_dark();
         themes::apply_named(cx, &self.settings.theme, dark);
+        crate::fonts::apply(cx, &self.settings);
+        cx.notify();
+    }
+
+    /// ตั้งฟอนต์เมนู (`ui`) หรือฟอนต์เนื้อหาโน้ต แล้วใช้ทันที
+    fn pick_font(&mut self, ui: bool, family: String, cx: &mut Context<Self>) {
+        match ui {
+            true => self.settings.fonts.ui = family,
+            false => self.settings.fonts.editor = family,
+        }
+        if let Err(error) = self.settings.save() {
+            self.report_failure("notice.settings_save_failed", &[], &error);
+        }
+        crate::fonts::apply(cx, &self.settings);
+        cx.refresh_windows();
         cx.notify();
     }
 

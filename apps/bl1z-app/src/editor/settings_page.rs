@@ -20,12 +20,29 @@ const GLYPH: f32 = 20.0;
 const LOG_LINES: usize = 200;
 const FONT_SIZES: [f32; 5] = [12.0, 14.0, 16.0, 18.0, 20.0];
 
+/// ฟอนต์ที่ฝังมากับแอปรวมกับของเครื่อง อ่านครั้งเดียว (ฟอนต์ที่ติดตั้งใหม่เห็นหลังเปิดแอปใหม่)
+fn font_families() -> &'static [String] {
+    static FAMILIES: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+        let mut names = crate::system_fonts::families().unwrap_or_else(|error| {
+            bl1z_core::log::write(&format!("fonts: {error}"));
+            Vec::new()
+        });
+        names.extend(crate::fonts::bundled_families().map(str::to_owned));
+        names.sort_by_key(|name| name.to_lowercase());
+        names.dedup();
+        names
+    });
+    &FAMILIES
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Main,
     About,
     Log,
     Appearance,
+    UiFont,
+    EditorFont,
     Interface,
     Editor,
     Files,
@@ -41,6 +58,8 @@ impl Page {
             Page::About => "settings.about",
             Page::Log => "settings.log",
             Page::Appearance => "settings.appearance",
+            Page::UiFont => "settings.ui_font",
+            Page::EditorFont => "settings.editor_font",
             Page::Interface => "settings.interface",
             Page::Editor => "settings.editor",
             Page::Files => "settings.files",
@@ -54,6 +73,7 @@ impl Page {
         match self {
             Page::Main => None,
             Page::Log => Some(Page::About),
+            Page::UiFont | Page::EditorFont => Some(Page::Appearance),
             _ => Some(Page::Main),
         }
     }
@@ -293,7 +313,43 @@ impl EditorView {
                         }),
                     );
                 }
-                vec![(Some(t("settings.theme")), rows)]
+                let font = |label: &str, current: &str, page: Page| {
+                    Row::new(t(label))
+                        .trail(Trail::Value(current.to_owned()))
+                        .on(move |this, window, cx| this.goto_settings(page, window, cx))
+                };
+                let fonts = vec![
+                    font("settings.ui_font", &self.settings.fonts.ui, Page::UiFont),
+                    font(
+                        "settings.editor_font",
+                        &self.settings.fonts.editor,
+                        Page::EditorFont,
+                    ),
+                ];
+                vec![
+                    (Some(t("settings.fonts")), fonts),
+                    (Some(t("settings.theme")), rows),
+                ]
+            }
+            Page::UiFont | Page::EditorFont => {
+                let ui = page == Page::UiFont;
+                let current = match ui {
+                    true => &self.settings.fonts.ui,
+                    false => &self.settings.fonts.editor,
+                };
+                let rows = font_families()
+                    .iter()
+                    .map(|family| {
+                        let chosen = family.clone();
+                        Row::new(family.clone())
+                            .trail(match family == current {
+                                true => Trail::Value("✓".to_owned()),
+                                false => Trail::None,
+                            })
+                            .on(move |this, _window, cx| this.pick_font(ui, chosen.clone(), cx))
+                    })
+                    .collect();
+                vec![(None, rows)]
             }
             Page::Interface => {
                 let language = |label: &str, code: &'static str| {
