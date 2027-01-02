@@ -63,7 +63,7 @@ commands! {
     "sync:deleted", "total", "Files deleted in sync (Pro, coming soon)", |_| no_sync();
 }
 
-// คำสั่งในเอกสารที่ยังไม่มีของรองรับ: บอกตรง ๆ และจบด้วย error ไม่ทำเป็นสำเร็จ
+// คำสั่งที่ยังไม่มีของรองรับ: บอกตรง ๆ และจบด้วย error ไม่ทำเป็นสำเร็จ
 pub fn unavailable(reason: &str) -> CommandResult {
     Err(Error::Failed(format!("coming soon: {reason}")))
 }

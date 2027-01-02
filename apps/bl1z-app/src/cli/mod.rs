@@ -90,11 +90,11 @@ fn dispatch(vault: Option<&str>, args: &[String]) -> std::process::ExitCode {
             println!("bl1z {VERSION}");
             std::process::ExitCode::SUCCESS
         }
-        // `eval code=...` ตามเอกสาร; รูปแบบเดิม `eval <formula>` ยังใช้ได้
+        // รูปแบบ `eval code=...`; รูปแบบเดิม `eval <formula>` ยังใช้ได้
         "eval" if !args.iter().any(|a| a.starts_with("code=")) => cmd_eval(&args[1..]),
         "repl" => cmd_repl(&args[1..]),
         "functions" => cmd_functions(&args[1..]),
-        // `plugin id=...` ตามเอกสาร; คำสั่งย่อยเดิมยังใช้ได้
+        // รูปแบบ `plugin id=...`; คำสั่งย่อยเดิมยังใช้ได้
         "plugin" if !args.iter().any(|a| a.starts_with("id=")) => plugin::run(&args[1..]),
         _ => commands::run(vault, args),
     }

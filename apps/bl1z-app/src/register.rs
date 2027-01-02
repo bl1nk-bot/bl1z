@@ -1,4 +1,4 @@
-//! ลงทะเบียนคำสั่ง `bl1z` ใน PATH ตามเอกสาร CLI:
+//! ลงทะเบียนคำสั่ง `bl1z` ใน PATH:
 //! Linux คัดลอกไป `~/.local/bin/bl1z`, macOS ลิงก์ที่ `/usr/local/bin/bl1z`
 
 use std::io;

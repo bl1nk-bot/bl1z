@@ -107,7 +107,7 @@ pub struct Args {
 
 fn eval(a: &Args) -> Result {
     let code = a.need("code")?;
-    // เอกสารใช้ JavaScript (`app.…`) ซึ่งแอป native ยังรันไม่ได้
+    // `app.…` คือ JavaScript ซึ่งแอป native รันไม่ได้
     if code.trim_start().starts_with("app.") {
         return extras::unavailable("JavaScript; eval runs formulas only");
     }
@@ -239,7 +239,7 @@ pub fn execute(vault: Option<&str>, args: &[String]) -> Result {
     }
     let root = vault_root(vault)?;
     let store = DocumentStore::new(root.clone());
-    // เอกสาร: คำสั่งแรกเปิดแอปให้ (ทำได้เมื่อมีจอ)
+    // คำสั่งแรกเปิดแอปให้ (ทำได้เมื่อมีจอ)
     live::launch_in_background();
     let output = (command.run)(&Args {
         root,
