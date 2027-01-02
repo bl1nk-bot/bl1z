@@ -80,6 +80,42 @@ pub enum Line {
         lines: Vec<Line>,
     },
     Rule,
+    /// ตาราง base ที่ฝังในโน้ต
+    Base(BaseEmbed),
+}
+
+/// ที่มาของตาราง base ที่ฝังในโน้ต
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum BaseEmbed {
+    /// `![[ชื่อ.base]]` หรือ `![[ชื่อ.base#วิว]]`
+    File {
+        target: String,
+        view: Option<String>,
+    },
+    /// บล็อกโค้ดภาษา `base`: YAML ของ base อยู่ในโน้ตเอง
+    Inline(String),
+}
+
+/// ย่อหน้าที่มีแค่ `![[x.base]]`
+fn base_embed(spans: &[Span]) -> Option<BaseEmbed> {
+    let [bang, link] = spans else {
+        return None;
+    };
+    if bang.text.trim() != "!" {
+        return None;
+    }
+    let wiki = link.wiki_target.as_deref()?;
+    let (target, view) = match wiki.split_once('#') {
+        Some((target, view)) => (target, Some(view.to_owned())),
+        None => (wiki, None),
+    };
+    target
+        .to_ascii_lowercase()
+        .ends_with(".base")
+        .then(|| BaseEmbed::File {
+            target: target.to_owned(),
+            view,
+        })
 }
 
 /// ชนิดของสื่อในเนื้อหา — แอปแมปเป็นไอคอน Fluent (outline) เอง
@@ -115,6 +151,8 @@ impl Line {
                 lines.iter().map(Line::text).collect::<Vec<_>>().join("\n")
             }
             Self::Rule => String::new(),
+            Self::Base(BaseEmbed::File { target, .. }) => target.clone(),
+            Self::Base(BaseEmbed::Inline(source)) => source.clone(),
         }
     }
 }
@@ -181,14 +219,21 @@ fn push_blocks(blocks: &[UniversalBlock], depth: usize, out: &mut Vec<Line>) {
             UniversalBlock::Paragraph { content, .. } => {
                 // ย่อหน้าว่างใน IR = บรรทัดว่าง ไม่ต้องวาดอะไร
                 if !content.is_empty() {
-                    out.push(Line::Paragraph(spans(content)));
+                    let spans = spans(content);
+                    out.push(match base_embed(&spans) {
+                        Some(embed) => Line::Base(embed),
+                        None => Line::Paragraph(spans),
+                    });
                 }
             }
             UniversalBlock::CodeBlock {
                 language, content, ..
-            } => out.push(Line::Code {
-                language: language.clone(),
-                text: content.clone(),
+            } => out.push(match language.as_deref() {
+                Some("base") => Line::Base(BaseEmbed::Inline(content.clone())),
+                _ => Line::Code {
+                    language: language.clone(),
+                    text: content.clone(),
+                },
             }),
             UniversalBlock::Quote { content, .. } => {
                 let mut inner = Vec::new();
@@ -541,6 +586,22 @@ pub fn preview_pdf(bytes: &[u8]) -> Result<Vec<Line>, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn base_embeds_are_recognised() {
+        use super::{lines, BaseEmbed, Line};
+        let source = "![[x.base#Done]]\n\nsee ![[x.base]]\n\n```base\nviews: []\n```\n";
+        let parsed = lines(source).unwrap();
+        assert_eq!(
+            parsed[0],
+            Line::Base(BaseEmbed::File {
+                target: "x.base".into(),
+                view: Some("Done".into())
+            })
+        );
+        assert!(matches!(parsed[1], Line::Paragraph(_)));
+        assert!(matches!(parsed[2], Line::Base(BaseEmbed::Inline(_))));
+    }
+
     use super::{lines, Line, MediaKind};
 
     fn text_of(line: &Line) -> String {

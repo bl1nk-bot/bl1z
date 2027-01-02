@@ -24,7 +24,7 @@ enum Click {
 }
 
 /// ความสูงหัวตาราง/แถว และ padding ของ cell
-const HEAD_H: f32 = 34.0;
+pub(crate) const HEAD_H: f32 = 34.0;
 pub(crate) const ROW_H: f32 = 32.0;
 const CELL_PX: f32 = 10.0;
 

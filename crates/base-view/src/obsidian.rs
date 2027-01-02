@@ -141,11 +141,13 @@ impl BaseFile {
             .order
             .iter()
             .find(|property| crate::project::note_property(property) == column);
-        written
+        let prefixed = format!("note.{column}");
+        let found = written
             .map(String::as_str)
             .into_iter()
-            .chain([column])
-            .find_map(|name| self.properties.get(name)?.display_name.as_deref())
+            .chain([column, prefixed.as_str()])
+            .find_map(|name| self.properties.get(name)?.display_name.as_deref());
+        found
     }
 
     /// ชื่อคอลัมน์ของ view: `order` ตามลำดับ + displayName จาก `properties`
@@ -157,7 +159,8 @@ impl BaseFile {
             .iter()
             .map(|property| {
                 let key = crate::project::note_property(property);
-                let label = [property.as_str(), key]
+                let prefixed = format!("note.{key}");
+                let label = [property.as_str(), key, prefixed.as_str()]
                     .into_iter()
                     .find_map(|name| self.properties.get(name)?.display_name.clone())
                     .unwrap_or_else(|| key.to_owned());

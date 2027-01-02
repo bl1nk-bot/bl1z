@@ -20,6 +20,7 @@ use base_view::layout::{self, ViewKind};
 use bl1z_core::complete::{
     cycle_index, token_prefix, word_candidates, CompletionEngine, Symbol, SymbolKind,
 };
+use bl1z_core::preview::BaseEmbed;
 use bl1z_core::{DocumentStore, I18n, MarkerFile, MarkerKind, Markers, SourceSpec};
 use gpui::component::input::{Editor, EditorState, Input, InputEvent, InputState, Position};
 use gpui::component::notification::Notification;
@@ -29,6 +30,7 @@ use gpui::{
     div, px, AnyElement, Context, Entity, FocusHandle, Hsla, InteractiveElement, Render,
     SharedString, StatefulInteractiveElement, Subscription, Window,
 };
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -100,6 +102,8 @@ pub struct EditorView {
     preview_open: bool,
     /// ผลแปลง IR ของข้อความที่กำลังแสดง (cache ตามข้อความ — ไม่ parse ซ้ำทุกเฟรม)
     preview_doc: Option<(String, Result<Vec<bl1z_core::preview::Line>, String>)>,
+    /// ตาราง base ที่ฝังในโน้ตที่กำลังดู (ยังไม่มีในนี้ = กำลังโหลด)
+    embeds: HashMap<BaseEmbed, EmbedView>,
     /// frontmatter ของเอกสารที่เปิดอยู่ — เขียนกลับทั้งบล็อกตอน save
     current_frontmatter: std::collections::BTreeMap<String, bl1z_core::PropertyValue>,
     table_focus: FocusHandle,
@@ -233,6 +237,7 @@ impl EditorView {
             pending_notices: Vec::new(),
             preview_open: false,
             preview_doc: None,
+            embeds: HashMap::new(),
             current_frontmatter: Default::default(),
             table_focus: cx.focus_handle(),
             preview_focus: cx.focus_handle(),
@@ -556,6 +561,7 @@ impl EditorView {
             view_index: self.view_index,
             i18n: self.i18n.clone(),
             cards_width: self.cards_width,
+            embed: None,
         };
         let task = cx
             .background_executor()
@@ -727,6 +733,8 @@ impl EditorView {
     fn toggle_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.preview_open = !self.preview_open;
         if self.preview_open {
+            // โน้ตอื่นอาจเปลี่ยนตั้งแต่ครั้งก่อน ตารางที่ฝังต้องอ่านใหม่
+            self.preview_doc = None;
             let preview_focus = self.preview_focus.clone();
             window.defer(cx, move |window, cx| {
                 preview_focus.focus(window, cx);
@@ -1404,6 +1412,12 @@ impl Render for EditorView {
                 .unwrap_or(true);
             if stale {
                 let parsed = bl1z_core::preview::lines(&source);
+                self.embeds.clear();
+                if let Ok(lines) = &parsed {
+                    for embed in embeds_in(lines) {
+                        self.load_embed(embed, cx);
+                    }
+                }
                 self.preview_doc = Some((source.clone(), parsed));
             }
             let blocks: Vec<AnyElement> = match self.preview_doc.as_ref() {
@@ -2098,6 +2112,23 @@ struct ViewRequest {
     i18n: I18n,
     /// ความกว้างพื้นที่การ์ดที่วัดได้จากวิวก่อน (frame แรกของวิวใหม่ใช้ค่านี้)
     cards_width: f32,
+    /// โหลดเพื่อฝังในโน้ต (None = เปิดไฟล์ตารางตามปกติ)
+    embed: Option<BaseEmbed>,
+}
+
+type EmbedView = Result<(Rc<ViewModel>, Option<String>), String>;
+
+/// ตารางฝังทั้งหมดในโน้ต รวมที่อยู่ใน callout
+fn embeds_in(lines: &[bl1z_core::preview::Line]) -> Vec<BaseEmbed> {
+    use bl1z_core::preview::Line;
+    lines
+        .iter()
+        .flat_map(|line| match line {
+            Line::Base(embed) => vec![embed.clone()],
+            Line::Callout { lines, .. } => embeds_in(lines),
+            _ => Vec::new(),
+        })
+        .collect()
 }
 
 /// ผลโหลดวิวหนึ่งรอบ สร้างบน thread เบื้องหลังแล้วส่งกลับมาวางที่หน้าจอ
@@ -2173,7 +2204,13 @@ fn prepare_view(
             &format_args!("{}: {error}", root.display()),
         )
     })?;
+    let inline = match &request.embed {
+        Some(BaseEmbed::Inline(source)) => Some(source.clone()),
+        _ => None,
+    };
     let path = match std::fs::canonicalize(root.join(&relative_path)) {
+        // base ที่เขียนในโน้ตไม่มีไฟล์ของตัวเอง
+        _ if inline.is_some() => root.join(&relative_path),
         Ok(path) if path.starts_with(&root) => path,
         Ok(_) => return Err(i18n.t("table.outside_root").to_owned()),
         Err(error) => {
@@ -2194,12 +2231,15 @@ fn prepare_view(
         return Ok((view_model(request, ViewKind::Table, table, root), None));
     }
 
-    let source = std::fs::read_to_string(&path).map_err(|error| {
-        fail(
-            "table.read_failed",
-            &format_args!("{}: {error}", path.display()),
-        )
-    })?;
+    let source = match inline {
+        Some(source) => source,
+        None => std::fs::read_to_string(&path).map_err(|error| {
+            fail(
+                "table.read_failed",
+                &format_args!("{}: {error}", path.display()),
+            )
+        })?,
+    };
     let base = base_view::BaseFile::parse(&source).map_err(|error| {
         fail(
             "table.base_invalid",
@@ -2207,6 +2247,12 @@ fn prepare_view(
         )
     })?;
     *names = base.views.iter().map(|view| view.name.clone()).collect();
+    if let Some(BaseEmbed::File {
+        view: Some(name), ..
+    }) = &request.embed
+    {
+        *index = names.iter().position(|view| view == name).unwrap_or(0);
+    }
     if *index >= base.views.len() {
         *index = 0;
     }
@@ -2258,7 +2304,7 @@ fn prepare_view(
             Some((name.clone(), label.to_owned()))
         })
         .collect();
-    model.base_path = Some(path.clone());
+    model.base_path = request.embed.is_none().then(|| path.clone());
     match kind {
         ViewKind::Table => {
             // groupOrder ซ่อนบางกลุ่มได้: ตัดตารางเหลือแถวที่เห็นก่อน summary จะนับ
@@ -2439,6 +2485,7 @@ mod tests {
             view_index: 0,
             i18n: I18n::with_builtin("en"),
             cards_width: crate::views::DEFAULT_CARDS_WIDTH,
+            embed: None,
         };
         let loaded = std::thread::spawn(move || load_view_data(request))
             .join()
@@ -2520,6 +2567,7 @@ mod tests {
                 view_index: 0,
                 i18n: I18n::with_builtin("en"),
                 cards_width: crate::views::DEFAULT_CARDS_WIDTH,
+                embed: None,
             };
             let (model, _) = load_view_data(request).view.unwrap();
             assert_eq!(model.table.rows.len(), 1, "{kind}");
@@ -2560,6 +2608,7 @@ mod tests {
             view_index: 0,
             i18n: I18n::with_builtin("en"),
             cards_width: crate::views::DEFAULT_CARDS_WIDTH,
+            embed: None,
         };
         let (model, note) = load_view_data(request).view.unwrap();
         assert_eq!(note, None);
@@ -2605,6 +2654,7 @@ mod tests {
             view_index: 0,
             i18n: I18n::with_builtin("en"),
             cards_width,
+            embed: None,
         };
         let (first, _) = load_view_data(request(crate::views::DEFAULT_CARDS_WIDTH))
             .view
@@ -2641,6 +2691,7 @@ mod tests {
             view_index: 0,
             i18n: I18n::with_builtin("en"),
             cards_width: crate::views::DEFAULT_CARDS_WIDTH,
+            embed: None,
         };
         let (model, _) = load_view_data(request).view.unwrap();
         assert_eq!(model.groups.len(), crate::views::MAX_KANBAN_COLUMNS);
@@ -2766,6 +2817,81 @@ impl EditorView {
     }
 
     /// วาดหนึ่งบรรทัดของ preview จาก IR
+    /// โหลดตารางที่ฝังในโน้ตบน thread เบื้องหลัง
+    fn load_embed(&mut self, embed: BaseEmbed, cx: &mut Context<Self>) {
+        let root = self.settings.workspace.root.clone().map(PathBuf::from);
+        let i18n = self.i18n.clone();
+        let key = embed.clone();
+        let task = cx.background_executor().spawn(async move {
+            let relative = match &embed {
+                BaseEmbed::Inline(_) => "inline.base".to_owned(),
+                BaseEmbed::File { target, .. } => root
+                    .as_deref()
+                    .filter(|root| !root.join(target).is_file())
+                    .and_then(|root| base_view::dataset::find_file(root, target))
+                    .map_or_else(|| target.clone(), |found| found.display().to_string()),
+            };
+            load_view_data(ViewRequest {
+                root,
+                relative: Some(relative),
+                view_index: 0,
+                i18n,
+                cards_width: crate::views::DEFAULT_CARDS_WIDTH,
+                embed: Some(embed),
+            })
+        });
+        cx.spawn(async move |this, cx| {
+            let loaded = task.await;
+            // หน้าต่างถูกปิดไปแล้ว = ไม่มีที่ให้วาง ทิ้งผลได้
+            let _ = this.update(cx, |this, cx| {
+                let view = loaded.view.map(|(model, note)| (Rc::new(model), note));
+                this.embeds.insert(key, view);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// ตารางที่ฝังในโน้ต: สูงตามจำนวนแถว เกิน 12 แถวเลื่อนในกรอบ
+    fn preview_embed(
+        &self,
+        embed: &BaseEmbed,
+        cx: &mut Context<Self>,
+        colors: PreviewColors,
+    ) -> AnyElement {
+        let message = |text: String| {
+            div()
+                .text_size(px(crate::metrics::FONT_UI))
+                .text_color(colors.muted)
+                .child(SharedString::from(text))
+        };
+        match self.embeds.get(embed) {
+            None => message(self.i18n.t("view.loading").to_owned()).into_any_element(),
+            Some(Err(error)) => message(error.clone()).into_any_element(),
+            Some(Ok((model, note))) => {
+                let height = match model.kind {
+                    ViewKind::Table => {
+                        let rows = model.lines.len().clamp(1, 12) as f32;
+                        crate::table::HEAD_H + crate::table::ROW_H * rows + 2.
+                    }
+                    ViewKind::List => {
+                        crate::table::ROW_H * model.table.rows.len().clamp(1, 12) as f32
+                    }
+                    _ => 360.,
+                };
+                // ดูอย่างเดียว: แก้สูตรต้องเปิดไฟล์ .base
+                let table = crate::views::render(model.clone(), Rc::new(|_, _, _| {}), cx);
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(metrics::SPACE_XS))
+                    .child(div().h(px(height)).w_full().child(table))
+                    .children(note.clone().map(message))
+                    .into_any_element()
+            }
+        }
+    }
+
     fn preview_block(
         &self,
         line: &bl1z_core::preview::Line,
@@ -2941,6 +3067,7 @@ impl EditorView {
                     )
                     .into_any_element()
             }
+            Line::Base(embed) => self.preview_embed(embed, cx, colors),
             Line::Rule => div()
                 .h(px(1.))
                 .w_full()

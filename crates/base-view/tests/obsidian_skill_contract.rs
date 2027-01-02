@@ -105,3 +105,15 @@ fn grouping_and_every_view_type_load() {
         assert_eq!(query("08-cards-list-map.base", view).0.rows.len(), 3);
     }
 }
+
+#[test]
+fn display_names_use_obsidian_note_prefix() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/obsidian-vault");
+    let source = std::fs::read_to_string(root.join("01-table.base")).unwrap();
+    let base = BaseFile::parse(&source).unwrap();
+    let labels = base.columns(&base.views[0]);
+    assert!(
+        labels.contains(&("price".to_owned(), "Price".to_owned())),
+        "{labels:?}"
+    );
+}

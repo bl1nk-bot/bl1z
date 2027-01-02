@@ -530,17 +530,38 @@ fn render_kanban(model: Rc<ViewModel>, cx: &App) -> AnyElement {
 /// การ์ดหนึ่งใบใน kanban (ช่องล่างเว้นระยะห่างจากใบถัดไป)
 fn kanban_card(table: &Table, row: &Row, cx: &App) -> AnyElement {
     let colors = Palette::from(cx);
+    // การ์ดทุกใบต้องสูงเท่ากัน (uniform_list): มีคอลัมน์อื่นก็กันบรรทัดไว้แม้ค่าว่าง
+    let values = (table.columns.len() > 1).then(|| {
+        let values: Vec<String> = table
+            .columns
+            .iter()
+            .skip(1)
+            .filter_map(|column| {
+                let value = row.cells.get(column).filter(|value| !value.is_empty())?;
+                Some(base_view::display_text(column, value))
+            })
+            .collect();
+        let text = match values.is_empty() {
+            true => " ".to_owned(),
+            false => values.join(" · "),
+        };
+        div()
+            .truncate()
+            .text_size(px(crate::metrics::FONT_UI))
+            .text_color(colors.muted)
+            .child(SharedString::from(text))
+    });
     div()
         .pb(px(crate::metrics::SPACE_XS))
         .child(
             card_frame(colors.background, colors.border, colors.text)
                 .text_size(px(crate::metrics::FONT_CONTENT))
-                .truncate()
-                .child(SharedString::from(layout::row_title(
+                .child(div().truncate().child(SharedString::from(layout::row_title(
                     table.columns.first().map(String::as_str),
                     &row.path,
                     &row.cells,
-                ))),
+                ))))
+                .children(values),
         )
         .into_any_element()
 }

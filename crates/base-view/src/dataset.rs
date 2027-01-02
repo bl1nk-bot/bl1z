@@ -1095,6 +1095,34 @@ pub fn collect_markdown(root: &Path) -> Result<Vec<PathBuf>> {
     })
 }
 
+/// หาไฟล์ตามชื่อทั่วทั้ง vault แบบลิงก์ `[[...]]` (เจอหลายไฟล์ใช้ path แรกตามลำดับตัวอักษร)
+///
+/// # Arguments
+///
+/// * `root` - โฟลเดอร์ vault
+/// * `name` - ชื่อไฟล์พร้อมนามสกุล ไม่สนตัวพิมพ์
+///
+/// # Returns
+///
+/// path เทียบกับ `root` หรือ None เมื่อไม่มี
+///
+/// # Examples
+///
+/// ```
+/// let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+/// assert!(base_view::dataset::find_file(here, "cargo.toml").is_some());
+/// ```
+pub fn find_file(root: &Path, name: &str) -> Option<PathBuf> {
+    let wanted = name.to_lowercase();
+    collect_files(root, |path| {
+        path.file_name()
+            .is_some_and(|file| file.to_string_lossy().to_lowercase() == wanted)
+    })
+    .ok()?
+    .into_iter()
+    .next()
+}
+
 /// เก็บไฟล์ที่ `accept` ยอมรับ; โฟลเดอร์หรือ entry ที่อ่านไม่ได้จะถูกข้าม
 pub(crate) fn collect_files(root: &Path, accept: impl Fn(&Path) -> bool) -> Result<Vec<PathBuf>> {
     fn walk(dir: &Path, base: &Path, out: &mut Vec<PathBuf>, accept: &impl Fn(&Path) -> bool) {
