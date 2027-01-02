@@ -62,9 +62,12 @@ recovery:
   empty: "No earlier versions of this note yet."
   restore: "Restore"
   close: "Close"
+files:
+  open_folder: "Open folder"
 theme:
   restart: Restart to load new themes
 notice:
+  folder_failed: "Couldn't open the folder. See the log for details."
   restart_failed: Couldn't restart Bl1z. See the log for details.
   markers_save_failed: Couldn't save bookmarks. See the log for details.
   settings_save_failed: Couldn't save settings. See the log for details.

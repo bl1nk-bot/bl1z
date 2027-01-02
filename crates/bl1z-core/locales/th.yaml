@@ -62,9 +62,12 @@ recovery:
   empty: "โน้ตนี้ยังไม่มีเวอร์ชันก่อนหน้า"
   restore: "คืนค่า"
   close: "ปิด"
+files:
+  open_folder: "เปิดโฟลเดอร์"
 theme:
   restart: รีสตาร์ทเพื่อโหลดธีมใหม่
 notice:
+  folder_failed: "เปิดโฟลเดอร์ไม่สำเร็จ ดูรายละเอียดใน log"
   restart_failed: รีสตาร์ท Bl1z ไม่ได้ ดูรายละเอียดใน log
   markers_save_failed: บันทึกบุ๊กมาร์กไม่ได้ ดูรายละเอียดใน log
   settings_save_failed: บันทึกการตั้งค่าไม่ได้ ดูรายละเอียดใน log

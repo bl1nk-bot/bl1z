@@ -32,6 +32,7 @@ use gpui::{
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+mod files;
 mod recovery;
 mod remote;
 mod screenshot;
@@ -95,6 +96,9 @@ pub struct EditorView {
     /// markers.json — ไฟล์เสียจะถูกล็อกไม่ให้บันทึกทับ
     marker_file: MarkerFile,
     current_path: Option<String>,
+    /// รายการในแถบไฟล์ และโฟลเดอร์ที่กางอยู่
+    files: Vec<files::Entry>,
+    expanded: std::collections::BTreeSet<PathBuf>,
     /// หน้าการกู้คืนข้อมูลที่เปิดอยู่
     recovery: Option<recovery::Recovery>,
     /// โน้ตที่เปิดเป็นแท็บ
@@ -183,6 +187,8 @@ impl EditorView {
             markers: Markers::default(),
             marker_file,
             current_path: None,
+            files: Vec::new(),
+            expanded: Default::default(),
             recovery: None,
             tabs: Vec::new(),
             new_tab: false,
@@ -1405,7 +1411,10 @@ impl Render for EditorView {
                         div()
                             .text_size(px(crate::metrics::FONT_UI))
                             .child(SharedString::from(
-                                self.i18n.t("editor.untitled").to_owned(),
+                                self.shown_file().and_then(Path::file_stem).map_or_else(
+                                    || self.i18n.t("editor.untitled").to_owned(),
+                                    |name| name.to_string_lossy().into_owned(),
+                                ),
                             )),
                     ),
             )
@@ -1772,6 +1781,7 @@ impl Render for EditorView {
                             this.toggle_panel(SidePanel::Starred, cx)
                         }),
                     ))
+                    .child(self.file_tree(cx))
                     .child(
                         div()
                             .pt(px(metrics::SPACE_MD))

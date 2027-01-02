@@ -26,6 +26,7 @@ impl EditorView {
                 bl1z_core::log::write(&error);
             }
         }
+        self.refresh_files(cx);
         cx.spawn_in(window, async move |this, cx| {
             let mut ticks = 0u32;
             loop {
@@ -40,6 +41,7 @@ impl EditorView {
                     }
                     if ticks.is_multiple_of(10) {
                         this.reload_if_changed(window, cx);
+                        this.refresh_files(cx);
                     }
                 });
                 if alive.is_err() {
@@ -85,7 +87,7 @@ impl EditorView {
     }
 
     /// บันทึกงานค้างให้เสร็จก่อนเปลี่ยน vault; บันทึกไม่ได้ = ไม่เปลี่ยน
-    fn switch_vault(
+    pub(super) fn switch_vault(
         &mut self,
         vault: &Path,
         window: &mut Window,
@@ -102,6 +104,11 @@ impl EditorView {
             return Err("the current note has unsaved changes that cannot be saved".into());
         }
         self.settings.workspace.root = Some(vault.to_string_lossy().into_owned());
+        // ตารางที่เปิดค้างอ้าง path ของ vault เดิม
+        self.settings.workspace.table = None;
+        if let Err(error) = state::remember_vault(vault) {
+            bl1z_core::log::write(&error);
+        }
         self.settings
             .save()
             .map_err(|e| format!("cannot save settings: {e}"))?;
@@ -116,6 +123,8 @@ impl EditorView {
         self.table_open = false;
         self.table_loads.cancel();
         self.view = None;
+        self.expanded.clear();
+        self.refresh_files(cx);
         Ok(())
     }
 
