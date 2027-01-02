@@ -97,10 +97,13 @@ impl EditorView {
             return Ok(());
         }
         self.persist_markers();
-        if self.dirty {
+        // ยังไม่เคยมี vault: ข้อความที่พิมพ์ไว้ตามไปเป็นโน้ตแรกของ vault ใหม่
+        let carried = (self.dirty && self.settings.workspace.root.is_none())
+            .then(|| self.editor.read(cx).value().to_string());
+        if self.dirty && carried.is_none() {
             self.flush(cx);
         }
-        if self.dirty {
+        if self.dirty && carried.is_none() {
             return Err("the current note has unsaved changes that cannot be saved".into());
         }
         self.settings.workspace.root = Some(vault.to_string_lossy().into_owned());
@@ -125,6 +128,12 @@ impl EditorView {
         self.view = None;
         self.expanded.clear();
         self.refresh_files(cx);
+        if let Some(text) = carried {
+            self.editor
+                .update(cx, |state, cx| state.set_value(text, window, cx));
+            self.dirty = true;
+            self.flush(cx);
+        }
         Ok(())
     }
 

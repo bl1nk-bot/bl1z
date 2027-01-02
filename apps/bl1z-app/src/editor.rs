@@ -346,6 +346,10 @@ impl EditorView {
     /// ไม่ผ่าน doc IR โดยตั้งใจ — ข้อความต้นฉบับต้องกลับไปเหมือนเดิมทุก byte
     /// (frontmatter ส่งกลับทั้งบล็อก store จึงคง comment/ลำดับ key ของผู้ใช้)
     fn save_document(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.current_path.is_none() && self.dirty {
+            self.flush(cx);
+            return;
+        }
         self.write_current(cx);
     }
 
@@ -414,9 +418,6 @@ impl EditorView {
 
     /// นัด autosave หลังหยุดพิมพ์ — รอบใหม่ทับรอบเก่า (แก้รัว ๆ ไม่เขียนถี่)
     fn schedule_autosave(&mut self, cx: &mut Context<Self>) {
-        if self.current_path.is_none() {
-            return;
-        }
         self.autosave_tick = self.autosave_tick.wrapping_add(1);
         let tick = self.autosave_tick;
         let delay = std::time::Duration::from_millis(AUTOSAVE_IDLE_MS);
@@ -435,7 +436,40 @@ impl EditorView {
     fn flush(&mut self, cx: &mut Context<Self>) {
         if self.current_path.is_some() {
             self.write_current(cx);
+        } else if self.dirty {
+            self.adopt_untitled(cx);
         }
+    }
+
+    /// พิมพ์ตอนยังไม่มีโน้ตเปิด = สร้างโน้ต Untitled ให้ข้อความนั้น ไม่งั้นมันไม่ถูกบันทึกเลย
+    fn adopt_untitled(&mut self, cx: &mut Context<Self>) {
+        if self.editor.read(cx).value().is_empty() {
+            self.dirty = false;
+            return;
+        }
+        // ยังไม่มี vault: เก็บข้อความไว้ `switch_vault` จะพาไปด้วย
+        let Some(root) = self.settings.workspace.root.clone() else {
+            return;
+        };
+        let mut path = std::path::PathBuf::from("Untitled.md");
+        let mut n = 1;
+        while Path::new(&root).join(&path).exists() {
+            path = std::path::PathBuf::from(format!("Untitled {n}.md"));
+            n += 1;
+        }
+        let store = DocumentStore::new(root);
+        if let Err(error) = store.write_text(&path, "", false) {
+            let file = path.display().to_string();
+            self.report_failure("notice.save_failed", &[("file", &file)], &error);
+            cx.notify();
+            return;
+        }
+        self.current_path = Some(path.to_string_lossy().into_owned());
+        self.current_frontmatter = Default::default();
+        self.saved_fingerprint = store.fingerprint(&path);
+        self.show_tab(&path);
+        self.write_current(cx);
+        self.refresh_files(cx);
     }
 
     /// บรรทัดปัจจุบัน (0-based)
