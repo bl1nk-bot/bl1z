@@ -1,7 +1,7 @@
 //! คำสั่งที่ทำงานกับ vault: ตารางคำสั่งเดียวใช้ทั้งตรวจพารามิเตอร์ help และ autocomplete
 
 use super::{extras, live};
-use base_view::formula::{TableBudget, TABLE_EVAL_LIMIT};
+use base_view::formula::{TABLE_EVAL_LIMIT, TableBudget};
 use base_view::{BaseFile, Table};
 use bl1z_core::notes::{self, TEMPLATE_DIR};
 use bl1z_core::state;
@@ -32,7 +32,7 @@ pub struct Command {
 }
 
 macro_rules! commands {
-    ($($name:literal, $params:literal, $summary:literal, $run:expr;)*) => {
+    ($($name:literal, $params:literal, $summary:literal, $run:expr_2021;)*) => {
         pub const COMMANDS: &[Command] = &[$(Command {
             name: $name, params: $params, summary: $summary, run: $run,
         }),*];
@@ -240,7 +240,7 @@ pub fn execute(vault: Option<&str>, args: &[String]) -> Result {
     match values.get("paneType").map(String::as_str) {
         None | Some("tab") => {}
         Some("split" | "window") => {
-            return extras::unavailable("split and window panes (the app has tabs)")
+            return extras::unavailable("split and window panes (the app has tabs)");
         }
         Some(other) => return Err(Error::Usage(format!("unknown paneType `{other}`"))),
     }
@@ -1302,10 +1302,10 @@ fn read_base(a: &Args, path: &Path) -> Result<BaseFile> {
 fn base_create(a: &Args) -> Result {
     // ตรวจว่า base และวิวมีจริงก่อนสร้างโน้ต
     let base = load_base(a)?;
-    if let Some(name) = a.get("view") {
-        if !base.views.iter().any(|v| v.name == name) {
-            return Err(Error::Failed("view not found".into()));
-        }
+    if let Some(name) = a.get("view")
+        && !base.views.iter().any(|v| v.name == name)
+    {
+        return Err(Error::Failed("view not found".into()));
     }
     // shortcut: สร้างที่รากของ vault ยังไม่อนุมานโฟลเดอร์/property จากตัวกรองของวิว
     let mut name = a.get("name").unwrap_or("Untitled").to_owned();

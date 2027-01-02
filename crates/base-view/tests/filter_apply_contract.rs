@@ -1,6 +1,6 @@
-use base_view::dataset::Row;
-use base_view::filter::{apply, FilterError};
 use base_view::Table;
+use base_view::dataset::Row;
+use base_view::filter::{FilterError, apply};
 use std::collections::BTreeMap;
 
 fn table(statuses: &[&str]) -> Table {

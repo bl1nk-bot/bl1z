@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use bl1z_core::{migrate_legacy, LegacyMigration, MigrationError};
+use bl1z_core::{LegacyMigration, MigrationError, migrate_legacy};
 
 fn temp_vault(name: &str) -> PathBuf {
     let path = std::env::temp_dir().join(format!("bl1z-migration-{name}-{}", std::process::id()));
@@ -33,9 +33,11 @@ fn moves_legacy_metadata_to_bl1z_and_removes_sources() {
 
     let report = migrate_legacy(&root).expect("legacy migration");
 
-    assert!(report
-        .migrated
-        .contains(&PathBuf::from("workspace-desktop.json")));
+    assert!(
+        report
+            .migrated
+            .contains(&PathBuf::from("workspace-desktop.json"))
+    );
     assert!(!root.join("dashboard.yaml").exists());
     assert!(!root.join("workspace-desktop.json").exists());
     assert!(!root.join("types.json").exists());

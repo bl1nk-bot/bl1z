@@ -3,7 +3,7 @@
 
 use base_view::dataset::Row;
 use base_view::expr::eval_bool;
-use base_view::{filter, Table};
+use base_view::{Table, filter};
 use std::collections::BTreeMap;
 
 fn row(path: &str, status: &str, tags: &str, folder: &str, links: &str) -> Row {

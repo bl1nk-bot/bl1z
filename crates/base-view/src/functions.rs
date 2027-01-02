@@ -310,7 +310,7 @@ mod tests {
     use super::register;
     use bl1z::error::ErrorKind;
     use bl1z::value::Duration;
-    use bl1z::{evaluate, parse, tokenize, Context, FormulaError, FunctionRegistry, Value};
+    use bl1z::{Context, FormulaError, FunctionRegistry, Value, evaluate, parse, tokenize};
 
     fn eval(source: &str) -> Result<Value, FormulaError> {
         let mut registry = FunctionRegistry::new();

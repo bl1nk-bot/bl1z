@@ -135,7 +135,7 @@ fn row_title_uses_first_column_then_file_name() {
 // หัวกลุ่ม (ตาราง, คอลัมน์ kanban) บอกชื่อกลุ่มและจำนวน; กลุ่มค่าว่างแสดงเป็น "—"
 #[test]
 fn group_title_shows_key_or_dash_with_count() {
-    use base_view::layout::{group_title, EMPTY_VALUE};
+    use base_view::layout::{EMPTY_VALUE, group_title};
     assert_eq!(group_title("todo", 3), "todo (3)");
     assert_eq!(group_title("", 2), format!("{EMPTY_VALUE} (2)"));
 }

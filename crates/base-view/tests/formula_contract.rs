@@ -1,8 +1,8 @@
 //! contract: สูตรใน `formulas:` ของ `.base` ถูกคำนวณเป็นคอลัมน์ `formula.<ชื่อ>` ทุกแถว
 
+use base_view::Table;
 use base_view::dataset::Row;
 use base_view::formula::{self, FormulaError};
-use base_view::Table;
 use std::collections::BTreeMap;
 
 fn budget() -> base_view::formula::TableBudget {

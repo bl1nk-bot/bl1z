@@ -1,7 +1,7 @@
 //! คำสั่งจาก CLI (ผ่าน `bl1z_core::ipc`) แท็บ และการตามดูไฟล์ที่ถูกแก้จากข้างนอก
 
 use super::EditorView;
-use bl1z_core::{ipc, state, DocumentStore};
+use bl1z_core::{DocumentStore, ipc, state};
 use gpui::{Context, Window};
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -21,10 +21,10 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(root) = self.vault_path() {
-            if let Err(error) = state::remember_vault(&root) {
-                bl1z_core::log::write(&error);
-            }
+        if let Some(root) = self.vault_path()
+            && let Err(error) = state::remember_vault(&root)
+        {
+            bl1z_core::log::write(&error);
         }
         self.refresh_files(cx);
         cx.spawn_in(window, async move |this, cx| {
@@ -211,10 +211,10 @@ impl EditorView {
             .map(PathBuf::from)
             .filter(|p| store.has_file(p))
             .collect();
-        if let Some(active) = saved["active"].as_str() {
-            if store.has_file(Path::new(active)) {
-                self.open_remote(active, true, window, cx)?;
-            }
+        if let Some(active) = saved["active"].as_str()
+            && store.has_file(Path::new(active))
+        {
+            self.open_remote(active, true, window, cx)?;
         }
         if saved["table"].as_bool().unwrap_or_default() != self.table_open {
             self.toggle_table(window, cx);

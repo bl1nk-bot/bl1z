@@ -28,8 +28,8 @@ pub use document_store::{
 };
 pub use i18n::{I18n, I18nError};
 pub use markers::{MarkerFile, MarkerFileError, MarkerKind, MarkerStore, Markers};
-pub use migration::{migrate_legacy, LegacyMigration, MigrationError, MigrationReport};
-pub use search::{cosine, hashing_embed, search, SearchHit, VectorIndex};
+pub use migration::{LegacyMigration, MigrationError, MigrationReport, migrate_legacy};
+pub use search::{SearchHit, VectorIndex, cosine, hashing_embed, search};
 
 /// ชื่อ package คงที่ ใช้ใน smoke check ของ workspace
 pub const PACKAGE_NAME: &str = "bl1z-core";

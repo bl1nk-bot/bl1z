@@ -67,9 +67,11 @@ fn link_then_list_shows_plugin_enabled() {
 fn disable_marks_plugin_disabled_and_persists() {
     let store = fresh_store("disable");
     let fixture = fixture_plugin(&store);
-    assert!(run(&store, &["link", fixture.to_str().unwrap()])
-        .status
-        .success());
+    assert!(
+        run(&store, &["link", fixture.to_str().unwrap()])
+            .status
+            .success()
+    );
 
     let out = run(&store, &["disable", "string_utils"]);
     assert!(out.status.success(), "{}", text(&out));

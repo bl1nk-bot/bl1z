@@ -1,4 +1,4 @@
-use base_rs::formula::{builtins, evaluate, parse, tokenize, Context, FunctionRegistry, Value};
+use base_rs::formula::{Context, FunctionRegistry, Value, builtins, evaluate, parse, tokenize};
 
 #[test]
 fn base_rs_formula_facade_uses_bl1z_engine() {

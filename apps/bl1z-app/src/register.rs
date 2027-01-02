@@ -77,13 +77,15 @@ mod tests {
     fn register_copies_into_local_bin_and_unregister_removes_it() {
         let home = tempfile::tempdir().unwrap();
         let old = std::env::var_os("HOME");
-        std::env::set_var("HOME", home.path());
+        // FIXME: Audit that the environment access only happens in single-threaded code.
+        unsafe { std::env::set_var("HOME", home.path()) };
         let registered = super::register().unwrap();
         assert!(registered.starts_with(home.path()) && super::is_registered());
         super::unregister().unwrap();
         assert!(!super::is_registered());
         if let Some(old) = old {
-            std::env::set_var("HOME", old);
+            // FIXME: Audit that the environment access only happens in single-threaded code.
+            unsafe { std::env::set_var("HOME", old) };
         }
     }
 }

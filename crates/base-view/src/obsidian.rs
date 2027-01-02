@@ -99,12 +99,13 @@ where
     D: serde::Deserializer<'de>,
 {
     let direction = Option::<String>::deserialize(deserializer)?;
-    if let Some(value) = &direction {
-        if !value.eq_ignore_ascii_case("asc") && !value.eq_ignore_ascii_case("desc") {
-            return Err(serde::de::Error::custom(format!(
-                "invalid sort direction: {value}"
-            )));
-        }
+    if let Some(value) = &direction
+        && !value.eq_ignore_ascii_case("asc")
+        && !value.eq_ignore_ascii_case("desc")
+    {
+        return Err(serde::de::Error::custom(format!(
+            "invalid sort direction: {value}"
+        )));
     }
     Ok(direction)
 }
@@ -142,12 +143,12 @@ impl BaseFile {
             .iter()
             .find(|property| crate::project::note_property(property) == column);
         let prefixed = format!("note.{column}");
-        let found = written
+
+        written
             .map(String::as_str)
             .into_iter()
             .chain([column, prefixed.as_str()])
-            .find_map(|name| self.properties.get(name)?.display_name.as_deref());
-        found
+            .find_map(|name| self.properties.get(name)?.display_name.as_deref())
     }
 
     /// ชื่อคอลัมน์ของ view: `order` ตามลำดับ + displayName จาก `properties`

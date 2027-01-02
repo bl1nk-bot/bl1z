@@ -266,12 +266,10 @@ fn sub_uninstall(args: &[String]) -> std::process::ExitCode {
     if let Err(e) = save_state(&state) {
         return report(&e);
     }
-    if is_managed {
-        if let Err(e) = fs::remove_dir_all(store.join(id)) {
-            return report(&io_err("ลบโฟลเดอร์ปลั๊กอิน")(
-                e,
-            ));
-        }
+    if is_managed && let Err(e) = fs::remove_dir_all(store.join(id)) {
+        return report(&io_err("ลบโฟลเดอร์ปลั๊กอิน")(
+            e,
+        ));
     }
     println!("Uninstalled {id}");
     std::process::ExitCode::SUCCESS

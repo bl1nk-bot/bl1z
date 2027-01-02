@@ -1,5 +1,5 @@
-use crate::expr::{compile, CompiledExpr};
-use crate::{dataset::Row, Table};
+use crate::expr::{CompiledExpr, compile};
+use crate::{Table, dataset::Row};
 use serde_yaml::Value;
 use std::collections::{BTreeMap, HashMap};
 

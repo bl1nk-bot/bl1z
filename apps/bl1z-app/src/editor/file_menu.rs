@@ -6,7 +6,7 @@ use crate::palette::Palette;
 use bl1z_core::DocumentStore;
 use gpui::component::input::Input;
 use gpui::prelude::*;
-use gpui::{anchored, deferred, div, px, AnyElement, Context, Pixels, Point, SharedString, Window};
+use gpui::{AnyElement, Context, Pixels, Point, SharedString, Window, anchored, deferred, div, px};
 use std::path::{Path, PathBuf};
 
 const WIDTH: f32 = 220.0;

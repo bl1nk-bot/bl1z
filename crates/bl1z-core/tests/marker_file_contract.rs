@@ -41,11 +41,13 @@ fn missing_file_opens_empty_and_saves() {
     let mut markers = Markers::default();
     markers.toggle(MarkerKind::Bookmark, 4);
     file.save_markers("a.md", markers).expect("save new file");
-    assert!(MarkerFile::open(&path)
-        .store()
-        .get("a.md")
-        .expect("saved")
-        .is_set(MarkerKind::Bookmark, 4));
+    assert!(
+        MarkerFile::open(&path)
+            .store()
+            .get("a.md")
+            .expect("saved")
+            .is_set(MarkerKind::Bookmark, 4)
+    );
 }
 
 #[test]
@@ -80,11 +82,12 @@ fn valid_file_loads_markers() {
     .expect("write valid file");
     let file = MarkerFile::open(&path);
     assert!(file.load_error().is_none());
-    assert!(file
-        .store()
-        .get("a.md")
-        .expect("a.md")
-        .is_set(MarkerKind::Bookmark, 2));
+    assert!(
+        file.store()
+            .get("a.md")
+            .expect("a.md")
+            .is_set(MarkerKind::Bookmark, 2)
+    );
 }
 
 // ดาวของไฟล์ต้องอยู่รอดหลังบันทึกและเปิดใหม่ และรายการไฟล์ที่ติดดาวเรียงตาม path
@@ -144,14 +147,18 @@ fn fixed_file_saves_again_and_keeps_its_markers() {
 
     let reopened = MarkerFile::open(&path);
     let store = reopened.store();
-    assert!(store
-        .get("a.md")
-        .expect("a.md kept")
-        .is_set(MarkerKind::Bookmark, 2));
-    assert!(store
-        .get("b.md")
-        .expect("b.md saved")
-        .is_set(MarkerKind::Bookmark, 7));
+    assert!(
+        store
+            .get("a.md")
+            .expect("a.md kept")
+            .is_set(MarkerKind::Bookmark, 2)
+    );
+    assert!(
+        store
+            .get("b.md")
+            .expect("b.md saved")
+            .is_set(MarkerKind::Bookmark, 7)
+    );
 }
 
 // ไฟล์เสียตอนเปิดแอป ผู้ใช้เปิด a.md (แอปบันทึกรายการว่างของ a.md) แล้วตั้ง bookmark บรรทัด 9

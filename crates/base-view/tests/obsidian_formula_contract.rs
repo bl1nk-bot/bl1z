@@ -1,6 +1,6 @@
 //! contract: สูตรที่เขียนใน Obsidian Bases ต้องให้ผลเดียวกันที่นี่
 
-use base_view::{dataset, formula, BaseFile};
+use base_view::{BaseFile, dataset, formula};
 
 #[test]
 fn quarter_formula_from_obsidian_runs() {

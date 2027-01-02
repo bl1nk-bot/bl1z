@@ -970,17 +970,17 @@ fn enrich_inlinks(root: &Path, table: &mut Table) -> Result<()> {
 pub(crate) fn row_key(root: &Path, row_path: &str) -> String {
     let file_part = row_path.split('#').next().unwrap_or(row_path);
     let path = Path::new(file_part);
-    if let Ok(relative) = path.strip_prefix(root) {
-        if !relative.as_os_str().is_empty() {
-            return normalize(relative);
-        }
+    if let Ok(relative) = path.strip_prefix(root)
+        && !relative.as_os_str().is_empty()
+    {
+        return normalize(relative);
     }
     // `Path::join` keeps an absolute `row_path`, so this covers both rows
     // labeled relative to the root and rows labeled with a host path.
-    if let Ok(canonical) = fs::canonicalize(root.join(path)) {
-        if let Ok(relative) = canonical.strip_prefix(root) {
-            return normalize(relative);
-        }
+    if let Ok(canonical) = fs::canonicalize(root.join(path))
+        && let Ok(relative) = canonical.strip_prefix(root)
+    {
+        return normalize(relative);
     }
     path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -1046,10 +1046,10 @@ fn resolve_from_root(
                 return Some(with_extension);
             }
         }
-        if !relative.contains('/') {
-            if let Some([only]) = by_name.get(&candidate).map(Vec::as_slice) {
-                return Some(only.clone());
-            }
+        if !relative.contains('/')
+            && let Some([only]) = by_name.get(&candidate).map(Vec::as_slice)
+        {
+            return Some(only.clone());
         }
     }
     None
@@ -1139,10 +1139,11 @@ pub(crate) fn collect_files(root: &Path, accept: impl Fn(&Path) -> bool) -> Resu
                 if !name.starts_with('.') {
                     walk(&path, base, out, accept);
                 }
-            } else if !file_type.is_symlink() && accept(&path) {
-                if let Ok(relative) = path.strip_prefix(base) {
-                    out.push(relative.to_path_buf());
-                }
+            } else if !file_type.is_symlink()
+                && accept(&path)
+                && let Ok(relative) = path.strip_prefix(base)
+            {
+                out.push(relative.to_path_buf());
             }
         }
     }

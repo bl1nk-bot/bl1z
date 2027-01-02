@@ -7,9 +7,9 @@
 mod adapter;
 
 use crate::settings::Settings;
+use gpui::App;
 use gpui::component::theme::{ThemeMode, ThemeRegistry};
 use gpui::component::{Theme, ThemeConfig, ThemeSet};
-use gpui::App;
 use rust_embed::RustEmbed;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -273,7 +273,7 @@ pub fn apply_named(cx: &mut App, name: &str, dark: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::{ensure_themes_dir, load_from, parse_set, snapshot, ThemeAssets};
+    use super::{ThemeAssets, ensure_themes_dir, load_from, parse_set, snapshot};
 
     // ธีมที่ฝังมาทุกไฟล์ต้องเป็น Zed และโหลดเป็น ThemeSet ได้จริง
     #[test]

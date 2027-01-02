@@ -1,7 +1,7 @@
 //! ภาพรวมของ vault สำหรับแดชบอร์ด
 
-use crate::notes;
 use crate::DocumentStore;
+use crate::notes;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -199,10 +199,10 @@ pub fn collect(root: &Path) -> Result<Overview, String> {
     newest.sort_by(|a, b| b.cmp(a));
     let mut tags: BTreeMap<String, usize> = BTreeMap::new();
     for (modified, path) in &newest {
-        if let Some(day) = modified.and_then(day_of) {
-            if let Some((_, count)) = overview.activity.iter_mut().find(|(d, _)| *d == day) {
-                *count += 1;
-            }
+        if let Some(day) = modified.and_then(day_of)
+            && let Some((_, count)) = overview.activity.iter_mut().find(|(d, _)| *d == day)
+        {
+            *count += 1;
         }
         let Ok(document) = store.read(path) else {
             overview.unreadable += 1;

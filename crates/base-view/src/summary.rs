@@ -3,10 +3,10 @@
 //! สูตรที่นิยามเองอยู่ใน `summaries:` ระดับไฟล์ และได้ตัวแปร `values` เป็น list ของทุกค่า
 //! ในคอลัมน์นั้น (ค่าว่างเป็น null ตามสเปก Obsidian) เช่น `max(values)`
 
-use crate::formula::{value_to_cell, TableBudget, TypedCells};
 use crate::Table;
+use crate::formula::{TableBudget, TypedCells, value_to_cell};
 use bl1z::builtins::date::parse_timestamp;
-use bl1z::{evaluate_with_config, parse_formula_with_config, Context, Value};
+use bl1z::{Context, Value, evaluate_with_config, parse_formula_with_config};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// error ของ summary ระดับตาราง

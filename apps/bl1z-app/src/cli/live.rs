@@ -1,6 +1,6 @@
 //! คำสั่งที่ต้องใช้แอปที่เปิดอยู่ คุยผ่าน [`bl1z_core::ipc`]
 
-use super::commands::{commands, line, Args, Command, Error, Result as CommandResult};
+use super::commands::{Args, Command, Error, Result as CommandResult, commands, line};
 use super::extras::unavailable;
 use bl1z_core::ipc;
 use std::path::{Path, PathBuf};
@@ -58,10 +58,10 @@ static STARTED: Mutex<Option<Child>> = Mutex::new(None);
 
 fn spawn_app() -> std::io::Result<()> {
     let mut started = STARTED.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(child) = started.as_mut() {
-        if child.try_wait()?.is_none() {
-            return Ok(());
-        }
+    if let Some(child) = started.as_mut()
+        && child.try_wait()?.is_none()
+    {
+        return Ok(());
     }
     *started = Some(
         std::process::Command::new(std::env::current_exe()?)
@@ -76,10 +76,11 @@ fn spawn_app() -> std::io::Result<()> {
 
 /// เปิดแอปเมื่อยังไม่เปิดและเปิดได้ โดยไม่รอ
 pub fn launch_in_background() {
-    if can_launch() && !running() {
-        if let Err(error) = spawn_app() {
-            eprintln!("warning: cannot start the app: {error}");
-        }
+    if can_launch()
+        && !running()
+        && let Err(error) = spawn_app()
+    {
+        eprintln!("warning: cannot start the app: {error}");
     }
 }
 
@@ -102,10 +103,10 @@ fn app(argv: &[&str]) -> CommandResult {
         let start = Instant::now();
         while start.elapsed() < Duration::from_secs(20) {
             std::thread::sleep(Duration::from_millis(200));
-            if running() {
-                if let Some(out) = send(argv)? {
-                    return Ok(out);
-                }
+            if running()
+                && let Some(out) = send(argv)?
+            {
+                return Ok(out);
             }
         }
     }

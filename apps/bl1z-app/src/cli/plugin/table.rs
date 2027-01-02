@@ -217,12 +217,11 @@ fn make_border(
 static STTY_WIDTH: OnceLock<usize> = OnceLock::new();
 
 fn terminal_width() -> usize {
-    if let Ok(c) = std::env::var("COLUMNS") {
-        if let Ok(n) = c.trim().parse::<usize>() {
-            if n > 0 {
-                return n;
-            }
-        }
+    if let Ok(c) = std::env::var("COLUMNS")
+        && let Ok(n) = c.trim().parse::<usize>()
+        && n > 0
+    {
+        return n;
     }
     *STTY_WIDTH.get_or_init(|| {
         std::process::Command::new("stty")
@@ -276,10 +275,11 @@ fn parse_md_max_line_length(text: &str) -> Option<usize> {
             section = &line[1..line.len() - 1];
             continue;
         }
-        if let Some((k, v)) = line.split_once('=') {
-            if k.trim() == "max_line_length" && (section == "*" || section == "*.md") {
-                value = v.trim().parse().ok(); // "off" fails to parse => no cap
-            }
+        if let Some((k, v)) = line.split_once('=')
+            && k.trim() == "max_line_length"
+            && (section == "*" || section == "*.md")
+        {
+            value = v.trim().parse().ok(); // "off" fails to parse => no cap
         }
     }
     value

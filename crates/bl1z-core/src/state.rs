@@ -1,7 +1,7 @@
 //! สถานะเล็ก ๆ ที่แอปกับ CLI ใช้ร่วมกัน: ไฟล์ JSON ในโฟลเดอร์ตั้งค่า
 //! และบุ๊กมาร์กใน `<vault>/.bl1z`
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 /// อ่าน JSON ทั้งไฟล์

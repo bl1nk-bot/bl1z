@@ -1,4 +1,4 @@
-use base_view::dataset::{load, load_single, Vault};
+use base_view::dataset::{Vault, load, load_single};
 use std::fs;
 use std::path::{Path, PathBuf};
 use tempfile::tempdir;

@@ -1,9 +1,9 @@
 //! กดคีย์จริงใน TUI ผ่าน pty แล้วตรวจผลจากหน้าจอ ไฟล์ใน vault และประวัติ
 #![cfg(unix)]
 
-use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use std::io::{Read, Write};
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 const TAB: &str = "\t";

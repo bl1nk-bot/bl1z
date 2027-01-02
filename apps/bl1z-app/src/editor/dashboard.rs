@@ -1,14 +1,14 @@
 //! แดชบอร์ด: ภาพรวมของ vault
 //! (การ์ดตัวเลขใบแรกถมสีเน้น, กราฟแท่ง, รายการด้านล่าง) สีมาจากธีมทั้งหมด
 
-use super::ui::chrome;
 use super::EditorView;
+use super::ui::chrome;
 use crate::icons::AppIcon;
 use crate::metrics;
 use crate::palette::Palette;
 use bl1z_core::overview::{self, Overview};
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, Context, Div, SharedString, Stateful, Window};
+use gpui::{AnyElement, Context, Div, SharedString, Stateful, Window, div, px};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 

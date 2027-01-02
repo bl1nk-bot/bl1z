@@ -518,8 +518,8 @@ impl VaultImage {
         match check_image(&mut reader)? {
             ImageContent::Svg(_) => Ok(None),
             ImageContent::Raster(format) => {
-                use image::metadata::Orientation;
                 use image::ImageDecoder;
+                use image::metadata::Orientation;
                 reader.rewind().map_err(|error| unreadable(&error))?;
                 let mut decoder = image::ImageReader::with_format(reader, format)
                     .into_decoder()
@@ -595,7 +595,7 @@ pub(crate) fn open_inside(root: &Path, path: &Path) -> Result<File, AssetError> 
 /// การเปิดล้มทันที handle ที่ได้จึงอยู่ใต้ vault เสมอ ไม่ต้องถามระบบทีหลังว่าไฟล์อยู่ที่ไหน
 #[cfg(unix)]
 fn open_confined(root: &Path, path: &Path) -> Result<File, AssetError> {
-    use rustix::fs::{openat, Mode, OFlags};
+    use rustix::fs::{Mode, OFlags, openat};
     let root = fs::canonicalize(root).map_err(|_| AssetError::NotFound)?;
     let real = fs::canonicalize(path).map_err(|_| AssetError::NotFound)?;
     let inside = real
@@ -708,10 +708,10 @@ fn index_names(root: &Path) -> HashMap<OsString, PathBuf> {
         for (path, kind) in entries {
             if kind.is_dir() {
                 queue.push_back(path);
-            } else if kind.is_file() {
-                if let Some(name) = path.file_name() {
-                    names.entry(name.to_owned()).or_insert(path);
-                }
+            } else if kind.is_file()
+                && let Some(name) = path.file_name()
+            {
+                names.entry(name.to_owned()).or_insert(path);
             }
         }
     }

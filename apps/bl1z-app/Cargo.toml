@@ -1,7 +1,7 @@
 [package]
 name = "bl1z-app"
 version = "0.1.0-alpha.1"
-edition = "2021"
+edition = "2024"
 description = "bl1z desktop application"
 autobins = false
 

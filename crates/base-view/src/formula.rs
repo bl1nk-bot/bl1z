@@ -4,8 +4,8 @@
 //! สูตรที่ syntax ผิดหรือวนอ้างกันคืน error ทั้งชุด; error รายแถวทำให้ช่องนั้นว่าง
 //! และถูกรายงานใน [`FormulaReport`] ไม่กลืนเงียบ
 
-use crate::expr::{compile, CompiledExpr};
 use crate::Table;
+use crate::expr::{CompiledExpr, compile};
 use bl1z::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};

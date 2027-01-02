@@ -4,10 +4,10 @@
 //! cards ใช้ `image:` (property ที่เป็นรูปหน้าการ์ด), kanban ใช้ `groupBy:`
 //! map คือกราฟลิงก์ระหว่างโน้ตในวิว (issue 96) จัดตำแหน่งแบบวงกลมที่คงที่
 
-use crate::dataset::{joined_matches, LIST_SEPARATOR};
-use crate::obsidian::View;
-use crate::project::{group_rows, note_property, RowGroup};
 use crate::Table;
+use crate::dataset::{LIST_SEPARATOR, joined_matches};
+use crate::obsidian::View;
+use crate::project::{RowGroup, group_rows, note_property};
 use std::collections::BTreeMap;
 use std::path::Path;
 

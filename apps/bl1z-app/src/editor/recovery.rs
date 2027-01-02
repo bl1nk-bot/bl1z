@@ -3,9 +3,9 @@
 use super::EditorView;
 use crate::metrics;
 use crate::palette::Palette;
-use bl1z_core::{history, DocumentStore};
+use bl1z_core::{DocumentStore, history};
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, Context, SharedString, Window};
+use gpui::{AnyElement, Context, SharedString, Window, div, px};
 use std::path::{Path, PathBuf};
 
 const PREVIEW_LINES: usize = 12;
@@ -62,11 +62,11 @@ impl EditorView {
     }
 
     fn select_version(&mut self, index: usize, cx: &mut Context<Self>) {
-        if let Some(recovery) = &mut self.recovery {
-            if let Some((_, copy)) = recovery.versions.get(index) {
-                recovery.preview = preview_of(copy);
-                recovery.selected = index;
-            }
+        if let Some(recovery) = &mut self.recovery
+            && let Some((_, copy)) = recovery.versions.get(index)
+        {
+            recovery.preview = preview_of(copy);
+            recovery.selected = index;
         }
         cx.notify();
     }

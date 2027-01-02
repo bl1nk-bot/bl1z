@@ -435,37 +435,39 @@ fn split_wikilinks_all(spans: Vec<Span>) -> Vec<Span> {
     while i + 1 < chars.len() {
         // วงเล็บที่อยู่ใน inline code เป็นโค้ด ไม่ใช่ลิงก์
         let in_code = |at: usize| spans[style_of[at]].code;
-        if chars[i] == '[' && chars[i + 1] == '[' && !in_code(i) && !in_code(i + 1) {
-            if let Some(offset) = chars[i + 2..]
+        if chars[i] == '['
+            && chars[i + 1] == '['
+            && !in_code(i)
+            && !in_code(i + 1)
+            && let Some(offset) = chars[i + 2..]
                 .windows(2)
                 .position(|pair| pair[0] == ']' && pair[1] == ']')
-            {
-                let close = i + 2 + offset;
-                // `[[` ก่อนถึงตรงนี้เจอ `]]` ตัวเดียวกันหมด จึงกระโดดข้ามได้ ไม่ค้นซ้ำ
-                if in_code(close) || in_code(close + 1) {
-                    i = close;
-                    continue;
-                }
-                let inner: String = chars[i + 2..close].iter().collect();
-                let (target, label) = match inner.split_once('|') {
-                    Some((target, label)) => (target.trim().to_owned(), label.trim().to_owned()),
-                    None => (inner.trim().to_owned(), inner.trim().to_owned()),
-                };
-                flush(&mut out, plain_start, i);
-                let template = &spans[style_of[i]];
-                out.push(Span {
-                    text: label,
-                    bold: template.bold,
-                    italic: template.italic,
-                    strike: template.strike,
-                    code: false,
-                    link: template.link.clone(),
-                    wiki_target: Some(target),
-                });
-                i = close + 2;
-                plain_start = i;
+        {
+            let close = i + 2 + offset;
+            // `[[` ก่อนถึงตรงนี้เจอ `]]` ตัวเดียวกันหมด จึงกระโดดข้ามได้ ไม่ค้นซ้ำ
+            if in_code(close) || in_code(close + 1) {
+                i = close;
                 continue;
             }
+            let inner: String = chars[i + 2..close].iter().collect();
+            let (target, label) = match inner.split_once('|') {
+                Some((target, label)) => (target.trim().to_owned(), label.trim().to_owned()),
+                None => (inner.trim().to_owned(), inner.trim().to_owned()),
+            };
+            flush(&mut out, plain_start, i);
+            let template = &spans[style_of[i]];
+            out.push(Span {
+                text: label,
+                bold: template.bold,
+                italic: template.italic,
+                strike: template.strike,
+                code: false,
+                link: template.link.clone(),
+                wiki_target: Some(target),
+            });
+            i = close + 2;
+            plain_start = i;
+            continue;
         }
         i += 1;
     }
@@ -588,7 +590,7 @@ pub fn preview_pdf(bytes: &[u8]) -> Result<Vec<Line>, String> {
 mod tests {
     #[test]
     fn base_embeds_are_recognised() {
-        use super::{lines, BaseEmbed, Line};
+        use super::{BaseEmbed, Line, lines};
         let source = "![[x.base#Done]]\n\nsee ![[x.base]]\n\n```base\nviews: []\n```\n";
         let parsed = lines(source).unwrap();
         assert_eq!(
@@ -602,7 +604,7 @@ mod tests {
         assert!(matches!(parsed[2], Line::Base(BaseEmbed::Inline(_))));
     }
 
-    use super::{lines, Line, MediaKind};
+    use super::{Line, MediaKind, lines};
 
     fn text_of(line: &Line) -> String {
         line.text()

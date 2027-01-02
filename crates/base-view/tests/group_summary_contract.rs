@@ -1,7 +1,7 @@
 //! contract: `groupBy`, `groupOrder` และ `summaries` ของ view ถูกใช้งานจริง
 
 use base_view::dataset::Row;
-use base_view::{group_rows, group_table, summary, GroupBy, Table};
+use base_view::{GroupBy, Table, group_rows, group_table, summary};
 use std::collections::BTreeMap;
 
 fn budget() -> base_view::formula::TableBudget {

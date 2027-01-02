@@ -3,7 +3,7 @@
 //! เพิ่มความสามารถของ `.base` เมื่อไร ให้เพิ่มไฟล์ `.base` ใน vault นี้และคำตอบที่ถูกที่นี่
 //! ข้อมูลในโน้ต: Alpha (10 x 2, done), Beta (30 x 1, reading), Gamma (5 x 4, to-read)
 
-use base_view::formula::{TableBudget, TABLE_EVAL_LIMIT};
+use base_view::formula::{TABLE_EVAL_LIMIT, TableBudget};
 use base_view::{BaseFile, Table};
 use std::path::Path;
 
@@ -75,9 +75,11 @@ fn date_methods_and_arithmetic() {
         .map(|days| days.parse().expect("จำนวนวัน"))
         .collect();
     assert_eq!(left[0] - left[1], 40);
-    assert!(column(&table, "formula.created")
-        .iter()
-        .all(|year| year.len() == 4));
+    assert!(
+        column(&table, "formula.created")
+            .iter()
+            .all(|year| year.len() == 4)
+    );
     assert_eq!(errors, 0);
 }
 

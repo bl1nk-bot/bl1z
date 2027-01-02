@@ -167,7 +167,7 @@ pub fn card_image(
 
 #[cfg(test)]
 mod tests {
-    use super::{cover_size, ShownImages, MAX_COVER_SIDE, MAX_SHOWN_FILES, RECENTLY_SHOWN};
+    use super::{MAX_COVER_SIDE, MAX_SHOWN_FILES, RECENTLY_SHOWN, ShownImages, cover_size};
     use base_view::asset::AssetIndex;
     use std::time::Instant;
 
@@ -220,14 +220,18 @@ mod tests {
         let mut shown = ShownImages::default();
         let start = Instant::now();
         for image in &images[..MAX_SHOWN_FILES] {
-            assert!(shown
-                .record_at(&(image.clone(), boxed(120)), start)
-                .is_empty());
+            assert!(
+                shown
+                    .record_at(&(image.clone(), boxed(120)), start)
+                    .is_empty()
+            );
         }
         let later = start + RECENTLY_SHOWN;
-        assert!(shown
-            .record_at(&(images[0].clone(), boxed(120)), later)
-            .is_empty());
+        assert!(
+            shown
+                .record_at(&(images[0].clone(), boxed(120)), later)
+                .is_empty()
+        );
         let evicted = shown.record_at(&(images[MAX_SHOWN_FILES].clone(), boxed(120)), later);
         assert_eq!(evicted, vec![(images[1].clone(), boxed(120))]);
     }

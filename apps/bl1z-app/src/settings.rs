@@ -318,10 +318,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("bl1z")).unwrap();
         std::fs::write(dir.join("bl1z/settings.json"), "{ not json").unwrap();
-        std::env::set_var("XDG_CONFIG_HOME", &dir);
+        // FIXME: Audit that the environment access only happens in single-threaded code.
+        unsafe { std::env::set_var("XDG_CONFIG_HOME", &dir) };
 
         let result = Settings::load();
-        std::env::remove_var("XDG_CONFIG_HOME");
+        // FIXME: Audit that the environment access only happens in single-threaded code.
+        unsafe { std::env::remove_var("XDG_CONFIG_HOME") };
         let _ = std::fs::remove_dir_all(&dir);
 
         assert!(matches!(result, Err(SettingsError::Parse { .. })));

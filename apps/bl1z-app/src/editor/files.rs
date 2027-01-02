@@ -1,15 +1,15 @@
 //! แถบไฟล์ของ vault แบบต้นไม้: ลูกศรกางโฟลเดอร์ เส้นไกด์บอกชั้น แถบปุ่มด้านบน ชื่อ vault ด้านล่าง
 
-use super::ui::chrome;
 use super::EditorView;
+use super::ui::chrome;
 use crate::icons::AppIcon;
 use crate::metrics;
 use crate::palette::Palette;
 use gpui::component::tooltip::Tooltip;
 use gpui::prelude::*;
 use gpui::{
-    div, px, uniform_list, AnyElement, Context, MouseButton, PathPromptOptions, SharedString,
-    Window,
+    AnyElement, Context, MouseButton, PathPromptOptions, SharedString, Window, div, px,
+    uniform_list,
 };
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

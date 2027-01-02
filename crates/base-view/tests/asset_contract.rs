@@ -2,7 +2,7 @@
 //! (path สัมพัทธ์ก่อน แล้วค่อยหาตามชื่อไฟล์ โดยตื้นสุดชนะ) ไม่หลุดออกนอก vault
 //! ทั้งทาง `..` และทาง symlink และไม่ส่งรูปที่ใหญ่เกินไปให้ถอดรหัส
 
-use base_view::asset::{AssetError, AssetIndex, Preview, MAX_IMAGE_PIXELS, MAX_SVG_BYTES};
+use base_view::asset::{AssetError, AssetIndex, MAX_IMAGE_PIXELS, MAX_SVG_BYTES, Preview};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -730,9 +730,11 @@ fn rooted_cell_value_resolves_from_the_root_only() {
         index.resolve_shown_image("[[/cover.png]]", "cover.png"),
         Err(AssetError::NotFound)
     );
-    assert!(index
-        .resolve_shown_image("[[cover.png]]", "cover.png")
-        .is_ok());
+    assert!(
+        index
+            .resolve_shown_image("[[cover.png]]", "cover.png")
+            .is_ok()
+    );
 }
 
 // ผลที่จำไว้ของการหาจากราก vault (`[[/top.png]]` ที่มีไฟล์จริง) ไม่ปนกับ `resolve_image("/top.png")`

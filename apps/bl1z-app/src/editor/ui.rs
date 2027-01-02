@@ -14,8 +14,8 @@ use gpui::component::input::Input;
 use gpui::component::tooltip::Tooltip;
 use gpui::prelude::*;
 use gpui::{
-    div, img, px, svg, uniform_list, AnyElement, Context, Div, Hsla, SharedString, Stateful, Svg,
-    Window,
+    AnyElement, Context, Div, Hsla, SharedString, Stateful, Svg, Window, div, img, px, svg,
+    uniform_list,
 };
 use std::path::Path;
 use std::rc::Rc;

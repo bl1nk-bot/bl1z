@@ -4,7 +4,7 @@
 //! ผลลัพธ์มีรูปร่างตามที่ไลบรารี UI ต้องการ จึงอยู่ฝั่งแอป ไม่ใช่ core
 //! สีที่ Zed ไม่มีให้ จะถูกข้าม — ไลบรารี UI คำนวณค่าตั้งต้นให้เอง
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 /// คีย์สีของแอป ← คีย์ของ Zed (ลองตามลำดับ ตัวแรกที่เป็นสีถูกต้องชนะ)
 ///
@@ -651,8 +651,10 @@ mod tests {
             out["themes"][0]["highlight"]["syntax"]["comment"]["color"],
             "#888888ff"
         );
-        assert!(out["themes"][0]["colors"]
-            .get("title_bar.background")
-            .is_none());
+        assert!(
+            out["themes"][0]["colors"]
+                .get("title_bar.background")
+                .is_none()
+        );
     }
 }

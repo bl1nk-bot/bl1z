@@ -19,7 +19,7 @@
 //! เอโมจิที่ผู้ใช้พิมพ์ในเนื้อหาใช้ฟอนต์เอโมจิของระบบ ไม่ใช่ SVG ของเรา
 
 use crate::settings::IconStyleSetting;
-use gpui::{svg, Svg};
+use gpui::{Svg, svg};
 
 /// ไอคอนเชิงความหมายที่ใช้ในแอป
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

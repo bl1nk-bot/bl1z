@@ -9,8 +9,8 @@
 //! ใบอนุญาตอยู่ใน `assets/fonts/LICENSE-*.txt` (OFL 1.1 ทั้งคู่)
 
 use crate::settings::Settings;
-use gpui::component::Theme;
 use gpui::App;
+use gpui::component::Theme;
 use std::borrow::Cow;
 
 /// ฟอนต์ที่ฝังมากับแอป: (ชื่อ family ที่คาดหวัง, ข้อมูลไบต์)

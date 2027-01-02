@@ -10,10 +10,10 @@
 //! ทุกไฟล์ (รูปและโน้ตที่ลิงก์มา) ผ่านตัวหาของ vault: ไม่ออกนอก vault ทั้งทาง `..` path เต็ม และ symlink
 //! โน้ตที่ลิงก์มาอ่านครั้งเดียวต่อตัวหา (ต่อการโหลด) แม้หลายแถวลิงก์โน้ตเดียวกัน
 
-use crate::asset::{open_inside, AssetError, AssetIndex, Lookup, VaultImage};
-use crate::dataset::{joined_matches, LIST_SEPARATOR};
+use crate::asset::{AssetError, AssetIndex, Lookup, VaultImage, open_inside};
+use crate::dataset::{LIST_SEPARATOR, joined_matches};
 use crate::property_display::{image_targets, is_vault_rooted};
-use crate::{display_property_value, DisplayContext, DisplayValue};
+use crate::{DisplayContext, DisplayValue, display_property_value};
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};

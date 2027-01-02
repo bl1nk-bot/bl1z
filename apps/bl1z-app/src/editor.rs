@@ -18,17 +18,17 @@ use base_view::asset::AssetIndex;
 use base_view::card::card_cover;
 use base_view::layout::{self, ViewKind};
 use bl1z_core::complete::{
-    cycle_index, token_prefix, word_candidates, CompletionEngine, Symbol, SymbolKind,
+    CompletionEngine, Symbol, SymbolKind, cycle_index, token_prefix, word_candidates,
 };
 use bl1z_core::preview::BaseEmbed;
 use bl1z_core::{DocumentStore, I18n, MarkerFile, MarkerKind, Markers, SourceSpec};
+use gpui::component::WindowExt;
 use gpui::component::input::{Editor, EditorState, Input, InputEvent, InputState, Position};
 use gpui::component::notification::Notification;
-use gpui::component::WindowExt;
 use gpui::prelude::*;
 use gpui::{
-    div, px, AnyElement, Context, Entity, FocusHandle, Hsla, InteractiveElement, Render,
-    SharedString, StatefulInteractiveElement, Subscription, Window,
+    AnyElement, Context, Entity, FocusHandle, Hsla, InteractiveElement, Render, SharedString,
+    StatefulInteractiveElement, Subscription, Window, div, px,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -770,13 +770,13 @@ impl EditorView {
         };
         let store = DocumentStore::new(root);
         let path = bl1z_core::notes::daily_path();
-        if !store.has_file(&path) {
-            if let Err(error) = store.write_text(&path, "", false) {
-                let file = path.display().to_string();
-                self.report_failure("notice.open_failed", &[("file", &file)], &error);
-                cx.notify();
-                return;
-            }
+        if !store.has_file(&path)
+            && let Err(error) = store.write_text(&path, "", false)
+        {
+            let file = path.display().to_string();
+            self.report_failure("notice.open_failed", &[("file", &file)], &error);
+            cx.notify();
+            return;
         }
         self.open_document(&path, window, cx);
     }
@@ -933,17 +933,17 @@ impl EditorView {
         let query = self.search_input.read(cx).value().to_string();
         self.search_results.clear();
 
-        if !query.trim().is_empty() {
-            if let Some(root) = self.settings.workspace.root.clone() {
-                let store = DocumentStore::new(root);
-                if let Ok(dataset) = store.list(&SourceSpec::Vault) {
-                    for hit in bl1z_core::search(&dataset, &query, 20) {
-                        self.search_results.push(SearchRow {
-                            path: hit.document.path.clone(),
-                            filename: hit.document.filename.clone(),
-                            snippet: hit.snippet,
-                        });
-                    }
+        if !query.trim().is_empty()
+            && let Some(root) = self.settings.workspace.root.clone()
+        {
+            let store = DocumentStore::new(root);
+            if let Ok(dataset) = store.list(&SourceSpec::Vault) {
+                for hit in bl1z_core::search(&dataset, &query, 20) {
+                    self.search_results.push(SearchRow {
+                        path: hit.document.path.clone(),
+                        filename: hit.document.filename.clone(),
+                        snippet: hit.snippet,
+                    });
                 }
             }
         }
@@ -1436,11 +1436,13 @@ impl Render for EditorView {
                         .map(|line| this.preview_block(line, cx, colors))
                         .collect()
                 }
-                Some((_, Err(error))) => vec![div()
-                    .text_size(px(crate::metrics::FONT_UI))
-                    .text_color(accent)
-                    .child(SharedString::from(format!("อ่าน markdown ไม่ได้: {error}")))
-                    .into_any_element()],
+                Some((_, Err(error))) => vec![
+                    div()
+                        .text_size(px(crate::metrics::FONT_UI))
+                        .text_color(accent)
+                        .child(SharedString::from(format!("อ่าน markdown ไม่ได้: {error}")))
+                        .into_any_element(),
+                ],
                 None => Vec::new(),
             };
             div()
@@ -1690,19 +1692,23 @@ impl Render for EditorView {
         }
         if working && self.side_panel != SidePanel::None {
             let panel_rows: Vec<AnyElement> = match self.side_panel {
-                SidePanel::Agent => vec![div()
-                    .text_size(px(crate::metrics::FONT_UI))
-                    .text_color(muted_fg)
-                    .child(SharedString::from(self.i18n.t("agent.none").to_owned()))
-                    .into_any_element()],
+                SidePanel::Agent => vec![
+                    div()
+                        .text_size(px(crate::metrics::FONT_UI))
+                        .text_color(muted_fg)
+                        .child(SharedString::from(self.i18n.t("agent.none").to_owned()))
+                        .into_any_element(),
+                ],
                 SidePanel::Starred => {
                     let paths = self.starred.clone();
                     if paths.is_empty() {
-                        vec![div()
-                            .text_size(px(crate::metrics::FONT_UI))
-                            .text_color(muted_fg)
-                            .child(SharedString::from(self.i18n.t("starred.empty").to_owned()))
-                            .into_any_element()]
+                        vec![
+                            div()
+                                .text_size(px(crate::metrics::FONT_UI))
+                                .text_color(muted_fg)
+                                .child(SharedString::from(self.i18n.t("starred.empty").to_owned()))
+                                .into_any_element(),
+                        ]
                     } else {
                         paths
                             .into_iter()
@@ -2217,7 +2223,7 @@ fn prepare_view(
             return Err(fail(
                 "table.file_missing",
                 &format_args!("{}: {error}", relative_path.display()),
-            ))
+            ));
         }
     };
     let is_base = path
@@ -2460,8 +2466,8 @@ fn logged(i18n: &I18n, key: &str, args: &[(&str, &str)], detail: &dyn std::fmt::
 #[cfg(test)]
 mod tests {
     use super::{
-        carried_cards_width, load_view_data, replace_all_allowed, starred_files, TableLoads,
-        ViewRequest,
+        TableLoads, ViewRequest, carried_cards_width, load_view_data, replace_all_allowed,
+        starred_files,
     };
     use base_view::card::{CardCover, CardImage, CardImageOrigin};
     use bl1z_core::I18n;

@@ -169,7 +169,7 @@ impl Value {
                     "cannot add {} and {}",
                     self.type_name(),
                     rhs.type_name()
-                )))
+                )));
             }
         })
     }
@@ -191,7 +191,7 @@ impl Value {
                     "cannot subtract {} from {}",
                     rhs.type_name(),
                     self.type_name()
-                )))
+                )));
             }
         })
     }

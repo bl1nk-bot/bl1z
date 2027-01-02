@@ -9,12 +9,12 @@ use base_view::asset::{AssetIndex, VaultImage};
 use base_view::dataset::Row;
 use base_view::layout;
 use base_view::{
-    display_property_value, infer_property_type, DisplayContext, DisplayValue, PropertyType,
-    RowGroup,
+    DisplayContext, DisplayValue, PropertyType, RowGroup, display_property_value,
+    infer_property_type,
 };
 use gpui::component::WindowExt;
 use gpui::prelude::*;
-use gpui::{div, img, px, uniform_list, AnyElement, App, SharedString, Window};
+use gpui::{AnyElement, App, SharedString, Window, div, img, px, uniform_list};
 use std::rc::Rc;
 
 /// การกระทำเมื่อคลิกช่องที่มีลิงก์หรือรูป
@@ -428,10 +428,10 @@ fn cell() -> gpui::Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{cell_display, table_lines, CellContent, TableLine};
+    use super::{CellContent, TableLine, cell_display, table_lines};
+    use base_view::RowGroup;
     use base_view::asset::AssetIndex;
     use base_view::dataset::Row;
-    use base_view::RowGroup;
 
     fn rows(count: usize) -> Vec<Row> {
         (0..count)

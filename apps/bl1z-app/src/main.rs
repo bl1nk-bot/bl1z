@@ -118,7 +118,7 @@ mod gui {
     use crate::editor::EditorView;
     use gpui::component::Root;
     use gpui::prelude::*;
-    use gpui::{px, size, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions};
+    use gpui::{TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions, px, size};
 
     pub fn run(from_cli: bool) {
         // จอง socket ก่อนเปิดหน้าต่าง: CLI สองตัวพร้อมกันต้องได้หน้าต่างเดียว
@@ -139,10 +139,10 @@ mod gui {
             }
         };
         // ย้ายข้อมูล metadata เดิมของ vault ไปไว้ใน .bl1z (ย้ายแล้วลบต้นฉบับ)
-        if let Some(root) = settings.workspace.root.as_deref() {
-            if let Err(error) = bl1z_core::migrate_legacy(std::path::Path::new(root)) {
-                bl1z_core::log::write(&error.to_string());
-            }
+        if let Some(root) = settings.workspace.root.as_deref()
+            && let Err(error) = bl1z_core::migrate_legacy(std::path::Path::new(root))
+        {
+            bl1z_core::log::write(&error.to_string());
         }
         let locale = settings.locale.clone();
 

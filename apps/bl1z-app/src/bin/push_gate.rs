@@ -416,13 +416,13 @@ fn mask_quotes_and_comments(s: &[char]) -> String {
     let mut i = 0;
     while i < s.len() {
         let c = s[i];
-        if c == '"' {
-            if let Some((_, close)) = scan_double_quoted(s, i) {
-                // ต้องกินเครื่องหมายปิดด้วย ไม่งั้นคำพูดถัดไปจะถูกจับคู่ผิด
-                out.extend(&s[i..=close]);
-                i = close + 1;
-                continue;
-            }
+        if c == '"'
+            && let Some((_, close)) = scan_double_quoted(s, i)
+        {
+            // ต้องกินเครื่องหมายปิดด้วย ไม่งั้นคำพูดถัดไปจะถูกจับคู่ผิด
+            out.extend(&s[i..=close]);
+            i = close + 1;
+            continue;
         }
         if c == '\\' && i + 1 < s.len() && s[i + 1] != '\n' {
             let mut end = i + 2;
@@ -433,14 +433,14 @@ fn mask_quotes_and_comments(s: &[char]) -> String {
             i = end;
             continue;
         }
-        if c == '\'' {
-            if let Some(close) = s[i + 1..].iter().position(|&x| x == '\'') {
-                let end = i + 1 + close + 1;
-                let piece: String = s[i..end].iter().collect();
-                out.push_str(&piece.replace("$(", "\u{1}(").replace('`', "\u{2}"));
-                i = end;
-                continue;
-            }
+        if c == '\''
+            && let Some(close) = s[i + 1..].iter().position(|&x| x == '\'')
+        {
+            let end = i + 1 + close + 1;
+            let piece: String = s[i..end].iter().collect();
+            out.push_str(&piece.replace("$(", "\u{1}(").replace('`', "\u{2}"));
+            i = end;
+            continue;
         }
         if c == '#' && (i == 0 || is_comment_lead(s[i - 1])) {
             i = s[i..]
@@ -464,12 +464,12 @@ fn double_quoted_contents(s: &[char]) -> Vec<String> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < s.len() {
-        if s[i] == '"' {
-            if let Some((start, end)) = scan_double_quoted(s, i) {
-                out.push(s[start..end].iter().collect());
-                i = end + 1;
-                continue;
-            }
+        if s[i] == '"'
+            && let Some((start, end)) = scan_double_quoted(s, i)
+        {
+            out.push(s[start..end].iter().collect());
+            i = end + 1;
+            continue;
         }
         i += 1;
     }
@@ -491,12 +491,12 @@ fn dollar_or_backtick_contents(s: &[char]) -> Vec<String> {
                 i = j + 1;
                 continue;
             }
-        } else if s[i] == '`' {
-            if let Some(close) = s[i + 1..].iter().position(|&x| x == '`') {
-                out.push(s[i + 1..i + 1 + close].iter().collect());
-                i = i + 1 + close + 1;
-                continue;
-            }
+        } else if s[i] == '`'
+            && let Some(close) = s[i + 1..].iter().position(|&x| x == '`')
+        {
+            out.push(s[i + 1..i + 1 + close].iter().collect());
+            i = i + 1 + close + 1;
+            continue;
         }
         i += 1;
     }
@@ -508,14 +508,14 @@ fn backticks_to_dollar_paren(s: &[char]) -> String {
     let mut out = String::new();
     let mut i = 0;
     while i < s.len() {
-        if s[i] == '`' {
-            if let Some(close) = s[i + 1..].iter().position(|&x| x == '`') {
-                out.push_str("$(");
-                out.extend(&s[i + 1..i + 1 + close]);
-                out.push(')');
-                i = i + 1 + close + 1;
-                continue;
-            }
+        if s[i] == '`'
+            && let Some(close) = s[i + 1..].iter().position(|&x| x == '`')
+        {
+            out.push_str("$(");
+            out.extend(&s[i + 1..i + 1 + close]);
+            out.push(')');
+            i = i + 1 + close + 1;
+            continue;
         }
         out.push(s[i]);
         i += 1;

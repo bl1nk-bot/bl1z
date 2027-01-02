@@ -4,7 +4,7 @@
 //! ทุกรูปผ่านตัวหารูปของ vault (ไม่ออกนอก vault) และไม่ตามลิงก์เกินหนึ่งชั้น
 
 use base_view::asset::{AssetError, AssetIndex};
-use base_view::card::{card_cover, CardCover, CardImageOrigin};
+use base_view::card::{CardCover, CardImageOrigin, card_cover};
 use base_view::{Row, Vault};
 use std::fs;
 use std::path::{Path, PathBuf};

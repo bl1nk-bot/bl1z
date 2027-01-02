@@ -152,14 +152,14 @@ pub fn display_property_value(
             return DisplayValue::Source(value.to_owned());
         }
         let items = split_link_list(value);
-        if lowered == "file.embeds" {
-            if let [only] = items.as_slice() {
-                let target = link_target(only);
-                if target.is_image && !is_host_like(&target.href) {
-                    return DisplayValue::Image {
-                        source: target.href,
-                    };
-                }
+        if lowered == "file.embeds"
+            && let [only] = items.as_slice()
+        {
+            let target = link_target(only);
+            if target.is_image && !is_host_like(&target.href) {
+                return DisplayValue::Image {
+                    source: target.href,
+                };
             }
         }
         if !items.is_empty() {

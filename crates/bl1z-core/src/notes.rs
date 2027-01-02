@@ -2,7 +2,7 @@
 //!
 //! ทำงานกับข้อความดิบของไฟล์ เพื่อให้เลขบรรทัดตรงกับไฟล์จริงและไม่จัดรูปเนื้อหาของผู้ใช้ใหม่
 
-use crate::document_store::{frontmatter_bounds, PropertyValue};
+use crate::document_store::{PropertyValue, frontmatter_bounds};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 

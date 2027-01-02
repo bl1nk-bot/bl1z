@@ -12,8 +12,8 @@ use bl1z::ast::SpannedExpr;
 use bl1z::lexer::{Token, TokenKind};
 use bl1z::span::Span;
 use bl1z::{
-    builtins, evaluate_with_config, parse, tokenize, Context, EngineConfig, FormulaError,
-    FunctionRegistry, Value,
+    Context, EngineConfig, FormulaError, FunctionRegistry, Value, builtins, evaluate_with_config,
+    parse, tokenize,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;

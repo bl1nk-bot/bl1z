@@ -4,7 +4,7 @@
 //! ที่นี่แค่วาด สีทั้งหมดมาจากธีม
 
 use crate::palette::Palette;
-use crate::table::{cell_content, TableLine, ROW_H};
+use crate::table::{ROW_H, TableLine, cell_content};
 use base_view::asset::AssetIndex;
 use base_view::card::{CardCover, CardImageOrigin};
 use base_view::dataset::Row;
@@ -12,8 +12,8 @@ use base_view::layout::{self, MapGraph, ViewKind};
 use base_view::{RowGroup, Table};
 use gpui::prelude::*;
 use gpui::{
-    canvas, div, img, point, px, relative, uniform_list, AnyElement, App, Div, Hsla, PathBuilder,
-    SharedString, Window,
+    AnyElement, App, Div, Hsla, PathBuilder, SharedString, Window, canvas, div, img, point, px,
+    relative, uniform_list,
 };
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -649,7 +649,7 @@ mod tests {
     }
 
     use super::{
-        card_height, cards_per_row, CARD_LINE_H, DEFAULT_CARD_WIDTH, DEFAULT_IMAGE_HEIGHT,
+        CARD_LINE_H, DEFAULT_CARD_WIDTH, DEFAULT_IMAGE_HEIGHT, card_height, cards_per_row,
     };
     use crate::metrics::{SPACE_SM, SPACE_XS};
 

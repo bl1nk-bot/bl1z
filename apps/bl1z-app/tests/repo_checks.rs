@@ -125,10 +125,10 @@ fn char_literal_end(chars: &[char], i: usize) -> Option<usize> {
 /// `allow(...)` โดยตรง หรือเป็นรายการชั้นบนสุดใน cfg_attr (ไม่นับ token ที่ซ้อนในค่าอื่น)
 fn is_allow(attr: &str) -> bool {
     let trimmed = attr.trim_start();
-    if let Some(rest) = trimmed.strip_prefix("allow") {
-        if rest.trim_start().starts_with('(') {
-            return true;
-        }
+    if let Some(rest) = trimmed.strip_prefix("allow")
+        && rest.trim_start().starts_with('(')
+    {
+        return true;
     }
     let Some(rest) = trimmed.strip_prefix("cfg_attr") else {
         return false;

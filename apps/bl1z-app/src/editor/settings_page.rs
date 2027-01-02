@@ -2,8 +2,8 @@
 //!
 //! ใส่เฉพาะรายการที่ทำงานได้จริง ของที่ยังไม่มีขึ้น coming soon
 
-use super::ui::chrome;
 use super::EditorView;
+use super::ui::chrome;
 use crate::icons::AppIcon;
 use crate::metrics;
 use crate::palette::Palette;
@@ -11,7 +11,7 @@ use crate::themes;
 use bl1z_core::app_commands::APP_COMMANDS;
 use gpui::component::input::Input;
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, Context, Div, SharedString, Stateful, Window};
+use gpui::{AnyElement, Context, Div, SharedString, Stateful, Window, div, px};
 
 /// ความกว้างสูงสุดของคอลัมน์รายการ
 const COLUMN: f32 = 680.0;
@@ -312,9 +312,11 @@ impl EditorView {
                     ),
                     (
                         Some(t("settings.command_line")),
-                        vec![Row::new(t("cli.enable_label"))
-                            .trail(Trail::Switch(crate::register::is_registered()))
-                            .on(|this, _window, cx| this.toggle_cli(cx))],
+                        vec![
+                            Row::new(t("cli.enable_label"))
+                                .trail(Trail::Switch(crate::register::is_registered()))
+                                .on(|this, _window, cx| this.toggle_cli(cx)),
+                        ],
                     ),
                 ]
             }
@@ -336,15 +338,17 @@ impl EditorView {
                 vec![
                     (
                         None,
-                        vec![Row::new(t("settings.autocomplete"))
-                            .trail(Trail::Switch(autocomplete))
-                            .on(move |this, _window, cx| {
-                                this.settings.editor.autocomplete = !autocomplete;
-                                this.open = false;
-                                this.suggest.clear();
-                                this.save_settings();
-                                cx.notify();
-                            })],
+                        vec![
+                            Row::new(t("settings.autocomplete"))
+                                .trail(Trail::Switch(autocomplete))
+                                .on(move |this, _window, cx| {
+                                    this.settings.editor.autocomplete = !autocomplete;
+                                    this.open = false;
+                                    this.suggest.clear();
+                                    this.save_settings();
+                                    cx.notify();
+                                }),
+                        ],
                     ),
                     (
                         Some(t("settings.font_size")),
@@ -411,9 +415,11 @@ impl EditorView {
                 vec![
                     (
                         None,
-                        vec![Row::new(t("settings.restricted"))
-                            .trail(Trail::Switch(restricted))
-                            .on(move |this, _window, cx| this.set_restricted(!restricted, cx))],
+                        vec![
+                            Row::new(t("settings.restricted"))
+                                .trail(Trail::Switch(restricted))
+                                .on(move |this, _window, cx| this.set_restricted(!restricted, cx)),
+                        ],
                     ),
                     (Some(t("settings.installed")), installed),
                 ]

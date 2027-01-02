@@ -2,12 +2,12 @@
 
 use crate::palette::Palette;
 use crate::views::ViewModel;
-use base_view::formula::FormulaError;
 use base_view::Table;
+use base_view::formula::FormulaError;
 use bl1z_core::i18n::I18n;
 use gpui::component::input::{Input, InputState};
 use gpui::prelude::*;
-use gpui::{div, px, App, Entity, SharedString};
+use gpui::{App, Entity, SharedString, div, px};
 use std::time::Duration;
 
 /// จำนวนแถวที่ลองคำนวณระหว่างพิมพ์ (รันบน UI thread จึงต้องเล็ก)
