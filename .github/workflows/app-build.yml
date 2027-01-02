@@ -167,7 +167,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="alpha-$VERSION"
-          files=$(find out -type f \( -name '*.zip' -o -name '*.tar.gz' -o -name '*.deb' -o -name '*.tgz' \))
+          files=$(find out -type f \( -name '*.zip' -o -name '*.tar.gz' -o -name '*.deb' -o -name '*.tgz' -o -name '*.sha256' -o -name SHA256SUMS \))
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" $files --clobber
           else
