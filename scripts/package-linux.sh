@@ -22,7 +22,7 @@ Categories=Office;
 DESKTOP
 cat > "$root/DEBIAN/control" <<CONTROL
 Package: bl1z
-Version: ${version/-/~}
+Version: ${version/-/\~}
 Architecture: $arch
 Maintainer: bl1z Team
 Depends: libc6, libfontconfig1, libfreetype6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libx11-6, libx11-xcb1, libxcb1, libvulkan1, libasound2 | libasound2t64, libssl3 | libssl3t64
