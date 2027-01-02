@@ -96,7 +96,7 @@ jobs:
             target/release/bl1z vault="$PWD/vault" open file=a
             target/release/bl1z vault="$PWD/vault" tabs | grep -q a.md
             target/release/bl1z vault="$PWD/vault" dev:screenshot path=dist/smoke.png
-            pkill -f "bl1z --gui"
+            pkill -f "bl1z --gu[i]"
           '
           test -s dist/smoke.png
       - name: ติดตั้ง .deb บน Debian และ Ubuntu
