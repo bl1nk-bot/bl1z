@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **breaking:** `bl1z plugins` moved to the `bl1z-plugins` binary (crate `plugin`); `bl1z eval` no longer loads installed plugins, pass them with `-p`.
+- **breaking:** the `bl1z` app and CLI are one binary now (package `mylist`): `bl1z eval|repl|functions|plugin <คำสั่ง>`; running `bl1z` with no command opens the app. The `bl1z` crate is a library only, and the `bl1z-plugins` binary is removed (use `bl1z plugin ...`).
 
 ## [0.3.0] - 2026-12-20
 

@@ -7,8 +7,8 @@ name: App Release
 #   - หรือกด Run workflow เอง (กำหนด version)
 #
 # ได้อะไรใน Releases:
-#   mylist-<version>-linux-amd64.tar (+ .sha256)   → docker load แล้วรันได้ทันที (workflow นี้)
-#   mylist-<version>-windows-amd64.zip (+ .sha256) → แตกได้ mylist.exe (CircleCI เป็นคน build/แนบ)
+#   bl1z-<version>-linux-amd64.tar (+ .sha256)   → docker load แล้วรันได้ทันที (workflow นี้)
+#   bl1z-windows-amd64.zip (+ .sha256) → แตกได้ bl1z.exe (CircleCI เป็นคน build/แนบ)
 #
 # หมายเหตุความปลอดภัย: ค่า version ส่งผ่าน env (ไม่ฝังใน run:) และตรวจรูปแบบก่อนใช้
 # เพราะ workflow_dispatch input เป็นค่าที่ผู้สั่งกรอกเอง
@@ -64,12 +64,12 @@ jobs:
         run: |
           set -euo pipefail
           for family in "Inter" "Noto Sans Thai" "Noto Color Emoji" "Noto Sans Mono"; do
-            if ! docker run --rm --entrypoint fc-list "mylist:$VERSION" | grep -qiF "$family"; then
+            if ! docker run --rm --entrypoint fc-list "bl1z:$VERSION" | grep -qiF "$family"; then
               echo "ขาดฟอนต์: $family" >&2
               exit 1
             fi
           done
-          matched="$(docker run --rm --entrypoint fc-match "mylist:$VERSION" sans-serif)"
+          matched="$(docker run --rm --entrypoint fc-match "bl1z:$VERSION" sans-serif)"
           echo "sans-serif → $matched"
           printf '%s' "$matched" | grep -qi "Inter" || {
             echo "sans-serif ไม่ได้ชี้ไปที่ Inter (fontconfig ไม่ถูกปัก)" >&2
@@ -85,7 +85,7 @@ jobs:
           printf -- '---\ntitle: ทดสอบ\n---\n\n# สวัสดี\n\n- [x] รันในเครื่องปิดได้\n' > vault/note.md
           printf '{"locale":"th","workspace":{"root":"/vault"}}' > config/settings.json
           docker run --rm -v "$PWD/out:/out" -v "$PWD/vault:/vault" -v "$PWD/config:/config" \
-            "mylist:$VERSION" --headless-shot /out/shot.png
+            "bl1z:$VERSION" --headless-shot /out/shot.png
           ls -l out
           test -s out/shot.png
 
@@ -97,6 +97,6 @@ jobs:
           set -euo pipefail
           TAG="app-v$VERSION"
           gh release view "$TAG" >/dev/null 2>&1 || \
-            gh release create "$TAG" --target "$GITHUB_SHA" --title "mylist $VERSION" --generate-notes
-          gh release upload "$TAG" "dist/mylist-$VERSION-linux-amd64.tar" \
-            "dist/mylist-$VERSION-linux-amd64.tar.sha256" --clobber
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "bl1z $VERSION" --generate-notes
+          gh release upload "$TAG" "dist/bl1z-$VERSION-linux-amd64.tar" \
+            "dist/bl1z-$VERSION-linux-amd64.tar.sha256" --clobber

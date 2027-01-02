@@ -1,7 +1,7 @@
 # Pinning: ตรึงเท่าที่จำเป็น
 
 หลักคิด: **ตรึงเฉพาะของที่พังแล้วเจ็บจริง** ที่เหลือปล่อยให้ไหล (ได้ patch/ความปลอดภัย)
-ตัวตรวจ: `python3 tools/check_pinning.py` (มี `--strict` สำหรับคนที่อยากเข้ม)
+ตัวตรวจ: `cargo test -p bl1z-app --test repo_checks` (ตั้ง `BL1Z_PINNING_STRICT=1` สำหรับคนที่อยากเข้ม)
 
 ## ตรึง 3 อย่าง (จำเป็น)
 
@@ -29,13 +29,13 @@
 
 ```bash
 # GPUI (งานมือ เพราะ API เปลี่ยน): แก้ =1.0.0 → =1.1.0 ใน 3 ไฟล์
-#   apps/mylist/Cargo.toml (2 จุด) + crates/base-gpui-thumbnail/Cargo.toml
+#   apps/bl1z/Cargo.toml (2 จุด) + crates/base-gpui-thumbnail/Cargo.toml
 cargo check --workspace --all-features && ./scripts/verify.sh --no-render
 
 # toolchain: แก้ channel = "1.100" → "1.101" แล้วรัน gate
 
 # ตรวจว่ายังตรึงครบ
-python3 tools/check_pinning.py            # เข้มขึ้น: --strict (บังคับ SHA/digest)
+BL1Z_PINNING_STRICT=1 cargo test -p bl1z-app --test repo_checks   # เข้มขึ้น (บังคับ SHA/digest)
 ```
 
 ## คำเตือน

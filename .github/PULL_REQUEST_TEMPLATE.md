@@ -24,7 +24,7 @@
 ## ✅ หลักฐานว่าใช้ได้ (คำสั่งจริง + ผลจริง)
 ```bash
 ./scripts/verify.sh --no-render
-python3 tools/check_pinning.py
+cargo test -p bl1z-app --test repo_checks
 ```
 ```text
 # ผล: เช่น 345 passed / pinning ok
@@ -44,7 +44,7 @@ python3 tools/check_pinning.py
 - [ ] scope เดียว ไม่มีของแปลกปลอมใน diff (ไม่มี secret / generated artifact)
 - [ ] มีเทสต์ครอบ behavior ที่เปลี่ยน (หรืออธิบายว่าทำไมไม่มี)
 - [ ] `./scripts/verify.sh --no-render` ผ่านในเครื่อง — CI เป็นด่านสุดท้าย ไม่ใช่ที่หาบั๊ก
-- [ ] `python3 tools/check_pinning.py` ผ่าน (ถ้าแตะ actions/docker/toolchain/gpui)
+- [ ] `cargo test -p bl1z-app --test repo_checks` ผ่าน (ถ้าแตะ actions/docker/toolchain/gpui)
 - [ ] ถ้าเพิ่ม dependency: อยู่ใน `Cargo.toml` ที่ถูกต้อง และ `Cargo.lock` อัปเดต
 - [ ] ถ้าแตะ CI: งานไม่ซ้ำกับเจ้าอื่น (ดูตารางเจ้าภาพใน `docs/CI.md`)
 - [ ] เอกสาร/schema อัปเดตเมื่อ contract เปลี่ยน

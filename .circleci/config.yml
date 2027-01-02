@@ -108,11 +108,11 @@ jobs:
             - cargo-win-
 
       - run:
-          name: Build mylist.exe
+          name: Build bl1z.exe
           shell: bash.exe
           command: |
             export PATH="$USERPROFILE/.cargo/bin:$PATH"
-            cargo build --release --locked -p mylist --features desktop
+            cargo build --release --locked -p bl1z-app --features desktop
 
       - save_cache:
           key: cargo-win-{{ checksum "Cargo.lock" }}
@@ -127,10 +127,10 @@ jobs:
           command: |
             set -euo pipefail
             mkdir -p dist
-            cp target/release/mylist.exe dist/
+            cp target/release/bl1z.exe dist/
             cd dist
-            7z a mylist-windows-amd64.zip mylist.exe >/dev/null
-            sha256sum mylist-windows-amd64.zip > mylist-windows-amd64.zip.sha256
+            7z a bl1z-windows-amd64.zip bl1z.exe >/dev/null
+            sha256sum bl1z-windows-amd64.zip > bl1z-windows-amd64.zip.sha256
 
       - store_artifacts:
           path: dist
@@ -150,10 +150,10 @@ jobs:
             VERSION="${CIRCLE_TAG#app-v}"
             TAG="$CIRCLE_TAG"
             gh release view "$TAG" >/dev/null 2>&1 || \
-              gh release create "$TAG" --title "mylist $VERSION" --generate-notes
+              gh release create "$TAG" --title "bl1z $VERSION" --generate-notes
             gh release upload "$TAG" \
-              "dist/mylist-windows-amd64.zip" \
-              "dist/mylist-windows-amd64.zip.sha256" --clobber
+              "dist/bl1z-windows-amd64.zip" \
+              "dist/bl1z-windows-amd64.zip.sha256" --clobber
 
 workflows:
   windows-exe:

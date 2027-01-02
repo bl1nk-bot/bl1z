@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
-    "apps/mylist",
+    "apps/bl1z-app",
     "crates/a2ui-gpui",
     "crates/app-core",
     "crates/base-gpui-thumbnail",
@@ -10,7 +10,7 @@ members = [
     "crates/bl1z",
     "crates/doc",
     "crates/plugin",
-    "crates/mylist-core",
+    "crates/bl1z-core",
 ]
 # บิ้ว dev: crate ของเราเก็บแค่ตารางบรรทัด dependency ไม่เก็บ debuginfo (target/ เล็กลงมาก)
 [profile.dev]

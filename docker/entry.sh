@@ -12,7 +12,7 @@ bl1z-dev: /work ยังว่าง — ยังไม่ได้ mount โ�
 image นี้ไม่เก็บสำเนาโค้ด (กันโค้ดสองชุดที่ไม่ตรงกัน) จึงต้อง mount ทุกครั้ง:
 
   docker/run.sh                                  # เข้า shell
-  docker/run.sh cargo test -p mylist-core        # สั่งงานเดียว
+  docker/run.sh cargo test -p bl1z-core        # สั่งงานเดียว
 
 หรือถ้าเรียก docker เอง:
   docker run --rm -it -v "$PWD:/work" -v bl1z-cargo:/cargo -v bl1z-target:/target bl1z-dev

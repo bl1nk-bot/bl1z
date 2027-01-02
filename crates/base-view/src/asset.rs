@@ -494,6 +494,57 @@ impl VaultImage {
     }
 }
 
+impl VaultImage {
+    /// ขนาดจริงของรูป raster ที่ pixel (อ่านเฉพาะ header ไม่ถอดรหัส) SVG คืน `None` เพราะวาดได้ทุกขนาด
+    ///
+    /// # Arguments
+    ///
+    /// * `self` - รูปใน vault ที่อ่านขนาดแล้ว
+    ///
+    /// # Returns
+    ///
+    /// `Some((กว้าง, สูง))` ของรูป raster หรือ `None` สำหรับ SVG
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let dir = tempfile::tempdir().unwrap();
+    /// image::RgbaImage::new(4, 2).save(dir.path().join("a.png")).unwrap();
+    /// let image = base_view::asset::AssetIndex::new(dir.path()).resolve_image("a.png").unwrap();
+    /// assert_eq!(image.raster_dimensions().unwrap(), Some((4, 2)));
+    /// ```
+    pub fn raster_dimensions(&self) -> Result<Option<(u32, u32)>, AssetError> {
+        let mut reader = BufReader::new(open_inside(&self.root, &self.path)?);
+        match check_image(&mut reader)? {
+            ImageContent::Svg(_) => Ok(None),
+            ImageContent::Raster(format) => {
+                use image::metadata::Orientation;
+                use image::ImageDecoder;
+                reader.rewind().map_err(|error| unreadable(&error))?;
+                let mut decoder = image::ImageReader::with_format(reader, format)
+                    .into_decoder()
+                    .map_err(|error| unreadable(&error))?;
+                let (width, height) = decoder.dimensions();
+                check_pixels(u64::from(width), u64::from(height))?;
+                // decode_raster หมุนตาม EXIF ก่อนย่อ จึงสลับด้านให้ตรงกับที่จะได้จริง
+                let orientation = decoder.orientation().map_err(|error| unreadable(&error))?;
+                let quarter_turn = matches!(
+                    orientation,
+                    Orientation::Rotate90
+                        | Orientation::Rotate270
+                        | Orientation::Rotate90FlipH
+                        | Orientation::Rotate270FlipH
+                );
+                Ok(Some(if quarter_turn {
+                    (height, width)
+                } else {
+                    (width, height)
+                }))
+            }
+        }
+    }
+}
+
 /// สลับช่องสีแดงกับน้ำเงินของทุก pixel (RGBA ↔ BGRA) สำหรับตัววาดที่รับ pixel แบบ BGRA
 ///
 /// # Arguments

@@ -18,7 +18,9 @@
 ## สถาปัตยกรรม
 
 - formula runtime มีเจ้าของเดียว: `crates/bl1z` — ห้ามก๊อป evaluator/value ชุดที่สอง
-- core crates ห้ามมี GPUI / window / renderer; GUI อยู่ที่ `apps/mylist` และปิดหลัง feature `desktop`
+- crate ตรรกะ ห้ามผูก GPUI / window / renderer: `app-core`, `base-rs`, `base-view`, `bl1z`, `doc`, `bl1z-core`, `plugin`
+- crate ที่วาดหน้าจอผูก GPUI ได้ และต้องปิดหลัง feature: `apps/bl1z` (feature `desktop`), `crates/a2ui-gpui` (feature `backend`), `crates/base-gpui-thumbnail` (feature `gpui-render`)
+- crate ใหม่ต้องระบุว่าอยู่กลุ่มไหนในสองบรรทัดนี้ ถ้ายังไม่ระบุ ให้ถามเจ้าของก่อน
 - search เป็น Query capability ตาม ADR-0001 ไม่ใช่ semantics แยก
 - local-first: แอปห้ามพึ่ง cloud service (เช่น mgrep); ใช้ capability ใน repo
 - ธีมใช้ชื่อคีย์และไฟล์ตามรูปแบบ Zed (schema v0.2.0) เพื่อให้ผู้ใช้ Zed ใช้ธีมของตนได้เลย (VSCode ยังไม่รองรับ)
@@ -34,16 +36,20 @@
 - เอกสารและคอมเมนต์ที่เอไอเขียนไว้ไม่ใช่เจตนาของเจ้าของ ถ้าขัดกับคำสั่งเจ้าของให้ยึดคำสั่งเจ้าของ
 - เขียนเอกสารให้น้อยที่สุด ความหมายของคำศัพท์อยู่ที่ `GLOSSARY.md` ที่ราก (เขียนตามสกิล `domain-modeling`) ที่เดียว
 - ใช้สกิล `domain-modeling` ทุกครั้งที่เกิดความขัดแย้งระหว่างคำของเจ้าของ ความเข้าใจของเอไอ `GLOSSARY.md` หรือ ADR รวมถึงตอนแก้คำที่บันทึกไว้แล้ว ไม่ว่าเล็กหรือใหญ่ ห้ามผ่อนปรนหรือเว้นเป็นข้อยกเว้นว่าเรื่องเล็ก ข้อตกลงและสกิลเองผิดได้ ให้แก้และเคลียร์ให้จบในรอบนั้น
-- แผน งาน ปัญหา ฟีเจอร์ ให้ลงเป็น GitHub issue ติดป้าย `ready-to-human` (เอไอส่งให้เจ้าของตรวจ) เจ้าของเป็นคนเปลี่ยนป้ายเพื่อส่งต่อ; agent ห้ามเริ่มงานจากป้ายนี้
+- แผน ไอเดีย และงานที่ยังไม่ตัดสิน: เสนอให้เจ้าของในแชทก่อน ห้ามเอาขึ้นเป็น GitHub issue หรือโพสต์สาธารณะเอง (repo นี้เป็น public)
+- ลง GitHub issue ได้เฉพาะเมื่อเจ้าของตัดสินแล้วหรือสั่งให้ลง โดยติดป้าย `ready-to-human`; เจ้าของเป็นคนเปลี่ยนป้ายเพื่อส่งต่อ และ agent ห้ามเริ่มงานจากป้ายนี้
+- ข้อมูลภายในของเจ้าของ (สถานะงานที่ยังไม่เสร็จ ปัญหาที่ยังไม่แก้ เรื่องส่วนตัว) ห้ามใส่ใน issue, PR, คอมเมนต์ หรือเอกสารสาธารณะโดยไม่ได้รับอนุญาต
 - ใน issue ต้องแยกให้ชัดว่าอะไร "เจ้าของตัดสินแล้ว" กับอะไร "เอไอเสนอ รอตรวจ"
+- งานที่ต้องเสร็จก่อนงานที่กำลังทำ ต้องถูกระบุไว้ในหัวข้อ "ต้องทำก่อน" ของ `docs/NEXT-STEPS.md` และต้องเสร็จก่อนเริ่มงานหลัก
 
 ## งาน
 
 - ก่อน push ทุกครั้ง ให้รัน `scripts/verify.sh --no-render` ให้ผ่านทั้งตัว (fmt, check, test, clippy) เพราะบอตรีวิวและ CI ทำงานทันทีที่ push; ถ้า stable คอมไพล์ GPUI ไม่ผ่าน ให้ตั้ง `RUSTUP_TOOLCHAIN` เป็นเวอร์ชันใหม่กว่า (ลง rustfmt/clippy ให้ครบ)
 - งานเสร็จเมื่อเจ้าของบอกว่าเสร็จ ไม่ใช่เมื่อเอไอรายงาน; ด่านผ่านเป็นแค่เงื่อนไขขั้นต่ำก่อนส่ง
+- งานค้นคว้าหรืออ่านโค้ดจำนวนมาก (รวมรีโพอื่น) ให้ส่ง subagent ทำ แล้วรับเฉพาะผลสรุปกลับมา ไม่อ่านไฟล์เองทีละไฟล์ในเซสชันหลัก
 - ติดตั้ง/ตรวจ system deps ของ GPUI: `scripts/setup-gpui-env.sh --check` หรือ `--install`;
   ทาง Docker: `docker compose -f docker/compose.dev.yml run --rm dev`
-- host แบบ headless เปิดหน้าต่าง GUI ไม่ได้ — ให้บอกคำสั่ง `cargo run -p mylist --features desktop` แทนการอ้างว่าตรวจด้วยตา
+- host แบบ headless เปิดหน้าต่าง GUI ไม่ได้ — ให้บอกคำสั่ง `cargo run -p bl1z-app --features desktop` แทนการอ้างว่าตรวจด้วยตา
 - `scripts/verify.sh` ข้าม render probe เองเมื่อไม่มี `/dev/dri` และไม่มี `DISPLAY`/`WAYLAND_DISPLAY` จึงไม่ต้องใส่ `--no-render` บนเครื่องที่ไม่มี GPU
 - `.claude/settings.json` ของ repo มี hook ที่รัน `scripts/verify.sh --no-render` ก่อนทุก `git commit` (timeout 1200 วินาที เพราะ cold test ราว 10 นาที) ถ้าไม่ผ่านจะบล็อก commit
 - branch ที่ merge แล้วต้องไม่ค้าง: GitHub เปิด auto-delete head branches ไว้ และเครื่องตั้ง `fetch.prune` แล้ว; ตรวจ/เก็บกวาดด้วยสกิล `branch-hygiene` (`scripts/branch-audit.sh`) — สคริปต์ต้องรายงานก่อนลบเสมอ และต้องแยก `REVIEW` (PR ปิดโดยไม่ merge หรือไม่มี PR แต่มี commit ล้ำหน้า) ให้เจ้าของตัดสิน ไม่ลบเอง

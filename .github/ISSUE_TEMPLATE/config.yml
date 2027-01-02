@@ -4,7 +4,7 @@ blank_issues_enabled: false
 contact_links:
   - name: "📖 วิธีรัน/ตรวจในเครื่อง (ก่อนแจ้งปัญหา)"
     url: https://github.com/bl1nk-bot/bl1z/blob/main/CONTRIBUTING.md
-    about: "gate ในเครื่อง: ./scripts/verify.sh --no-render · pinning: python3 tools/check_pinning.py"
+    about: "gate ในเครื่อง: ./scripts/verify.sh --no-render · pinning: cargo test -p bl1z-app --test repo_checks"
   - name: "🧭 นโยบาย CI (ใครรันอะไร)"
     url: https://github.com/bl1nk-bot/bl1z/blob/main/docs/CI.md
     about: "ตารางเจ้าภาพ Buildkite / CircleCI / GitHub Actions และวิธีประหยัดนาที"

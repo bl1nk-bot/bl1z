@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  ถ่ายภาพหน้าจอ Mylist สำหรับเดโม/โปรโมต บน Windows (ไม่ต้องติดตั้งอะไรเพิ่ม)
+  ถ่ายภาพหน้าจอ Bl1z สำหรับเดโม/โปรโมต บน Windows (ไม่ต้องติดตั้งอะไรเพิ่ม)
 
 .DESCRIPTION
   เปิดแอปจริงแล้วจับภาพหน้าต่างด้วย PrintWindow(PW_RENDERFULLCONTENT)
@@ -67,12 +67,12 @@ function New-DemoVault([string]$Path) {
 ---
 title: ยินดีต้อนรับ
 tags:
-  - mylist
+  - bl1z
   - เดโม
 status: draft
 ---
 
-# ยินดีต้อนรับสู่ Mylist
+# ยินดีต้อนรับสู่ Bl1z
 
 โน้ตทั้งหมดเป็นไฟล์ **Markdown ธรรมดา** บนเครื่องคุณ — ไม่มี cloud ไม่มีบัญชี
 ลิงก์ไป [[โปรเจกต์]] และ [[โปรเจกต์|โครงการแรก]]
@@ -163,7 +163,7 @@ function Capture-Window([IntPtr]$Hwnd, [string]$Path, [switch]$IncludeFrame) {
 # ---------- 1) เตรียม vault + config ----------
 $repo = Get-RepoRoot
 if (-not $Vault) {
-    $Vault = Join-Path $env:TEMP ("mylist-demo-vault-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+    $Vault = Join-Path $env:TEMP ("bl1z-demo-vault-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
     New-DemoVault $Vault
     Write-Host "สร้าง vault ตัวอย่าง: $Vault" -ForegroundColor DarkGray
 } elseif (-not (Test-Path $Vault)) {
@@ -171,22 +171,22 @@ if (-not $Vault) {
     Write-Host "สร้าง vault ใหม่: $Vault" -ForegroundColor DarkGray
 }
 
-$configHome = Join-Path $env:TEMP ("mylist-demo-config-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+$configHome = Join-Path $env:TEMP ("bl1z-demo-config-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
 $settings = @{
     locale    = "th"
     workspace = @{ root = $Vault }
 } | ConvertTo-Json -Depth 5
-Write-Utf8 (Join-Path $configHome "mylist\settings.json") $settings
+Write-Utf8 (Join-Path $configHome "bl1z\settings.json") $settings
 
 if (-not (Test-Path (Join-Path $repo $Out))) { New-Item -ItemType Directory -Path (Join-Path $repo $Out) -Force | Out-Null }
 $outDir = Join-Path $repo $Out
 
 # ---------- 2) build ----------
-$profileArgs = @("build", "-p", "mylist", "--features", "desktop")
-$exe = Join-Path $repo "target\debug\mylist.exe"
+$profileArgs = @("build", "-p", "bl1z", "--features", "desktop")
+$exe = Join-Path $repo "target\debug\bl1z.exe"
 if ($Release) {
     $profileArgs += "--release"
-    $exe = Join-Path $repo "target\release\mylist.exe"
+    $exe = Join-Path $repo "target\release\bl1z.exe"
 }
 if (-not $NoBuild) {
     Write-Host "→ build: cargo $($profileArgs -join ' ')" -ForegroundColor Cyan

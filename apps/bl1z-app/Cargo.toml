@@ -1,0 +1,58 @@
+[package]
+name = "bl1z-app"
+version = "0.1.0"
+edition = "2021"
+description = "bl1z desktop application"
+autobins = false
+
+[[bin]]
+name = "bl1z"
+path = "src/main.rs"
+
+# ตัวจับ git push ของ hook (scripts/claude-pre-push-gate.sh) — ต้องไม่ผูกกับ GUI
+[[bin]]
+name = "push-gate"
+path = "src/bin/push_gate.rs"
+
+[features]
+default = []
+# Enables the native GPUI window. OFF by default so default / workspace builds do
+# not require GPUI's system libraries (xkbcommon, xkbcommon-x11, x11, wayland,
+# GL). Build/run the GUI with `--features desktop`.
+desktop = ["dep:base-view", "dep:base-gpui-thumbnail", "dep:gpui", "dep:gpui-platform", "dep:image", "dep:rust-embed", "dep:serde"]
+# เทสต์ที่ต้องมีจอ/ตัวแปลงภาพ headless — แยกออกมาเพื่อให้ `cargo test` ปกติ
+# ไม่ต้องคอมไพล์ GPUI ทั้งก้อน (คอมไพล์เร็วขึ้นมากบนเครื่องที่ไม่มี lib จอ)
+desktop-test = [
+    "desktop",
+    "dep:gpui-wgpu",
+    "gpui/test-support",
+    "gpui-platform/test-support",
+]
+
+[dependencies]
+# GPUI Kit 1.0 (re-export gpui + component + assets); มี LineDecoration/GutterMarker
+gpui = { package = "gpui-kit", version = "=1.0.0", optional = true }
+gpui-platform = { package = "gpui_platform", version = "=0.3.0", features = ["font-kit", "x11", "wayland"], optional = true }
+base-view = { path = "../../crates/base-view", optional = true }
+# ถอด/วาดรูปในช่องตารางด้วยตัวเดียวกับภาพย่อ (SVG วาดที่ crate นี้ ไม่ใช่ใน core crate)
+base-gpui-thumbnail = { path = "../../crates/base-gpui-thumbnail", optional = true }
+# ใช้แค่ image::Frame ห่อรูปย่อจาก base_view::asset::decode_preview ส่งให้ GPUI
+image = { version = "0.25", default-features = false, optional = true }
+bl1z-core = { path = "../../crates/bl1z-core" }
+bl1z = { path = "../../crates/bl1z" }
+plugin = { path = "../../crates/plugin" }
+unicode-width = "0.2"
+rust-embed = { version = "8", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = "1"
+
+# renderer ของ headless screenshot — optional เพราะ dev-dependency ตั้ง optional ไม่ได้
+gpui-wgpu = { package = "gpui_renderer_wgpu", version = "=0.3.0", optional = true }
+
+[dev-dependencies]
+tempfile = "3"
+# เทสต์ตรวจรีโพ (tests/repo_checks.rs) อ่าน Cargo.toml และ rust-toolchain.toml
+toml = "0.8"
+
+[lints]
+workspace = true

@@ -62,7 +62,7 @@ crate นี้มีไว้ทำสิ่งเดียว: **markdown ข�
 `DocumentMetadata::raw_frontmatter` แล้วเขียนกลับทั้งบล็อก → comment, ลำดับ key,
 `&anchor`, block scalar คงเดิมทุก byte (เทสต์: fidelity `frontmatter_survives`)
 
-การอ่าน/เขียน property ของ vault เป็นหน้าที่ `mylist_core::DocumentStore` (คนละชั้น):
+การอ่าน/เขียน property ของ vault เป็นหน้าที่ `bl1z_core::DocumentStore` (คนละชั้น):
 | ชั้น | เก็บอะไร | ใครใช้ |
 |---|---|---|
 | `DocumentMetadata::raw_frontmatter` (crate นี้) | ข้อความ YAML ดิบ | render กลับให้เป๊ะ |

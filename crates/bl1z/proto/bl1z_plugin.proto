@@ -20,8 +20,8 @@ message Plugin {
   optional string author = 5;
   // Minimum engine version required; load fails with E804 when unmet.
   optional string min_engine_version = 6;
-  // Interpreter that runs the script (e.g. "python3", "node"). Defaults to
-  // python3 when absent. The runner executes the logic — bl1z only spawns it.
+  // Interpreter that runs the script (e.g. "node", "deno", "bun"). Required
+  // when a script is given. The runner executes the logic — bl1z only spawns it.
   optional string runner = 7;
   // Path to the script file, relative to this manifest. Read as JSON args
   // from stdin, write a JSON value to stdout.

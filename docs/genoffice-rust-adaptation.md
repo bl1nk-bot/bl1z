@@ -14,12 +14,12 @@
 ## mapping to our workspace
 | GenOffice | ours |
 | --- | --- |
-| `apps/shell` + per-app renderers | `apps/mylist` (GPUI shell/views) + future app entries |
+| `apps/shell` + per-app renderers | `apps/bl1z` (GPUI shell/views) + future app entries |
 | `packages/file-parse`, `docx-engine`, `xlsx-gateway`, `pdf2docx`, `pptx-engine` | `crates/doc` (IR/adapters) + proposed `file-parse`, per-format engines |
-| `packages/project-store` | `crates/mylist-core` (document/preview state) + future store |
+| `packages/project-store` | `crates/bl1z-core` (document/preview state) + future store |
 | `packages/agent-core`, `ai-provider`, `ai-search` | new `crates/agent-core` (provider-agnostic agent), search |
 | `packages/cli` | new `crates/cli` / MCP wrapper over the same core |
-| `packages/ui` (ribbons, canvas) | `apps/mylist` views + themes |
+| `packages/ui` (ribbons, canvas) | `apps/bl1z` views + themes |
 
 ## app layout target (language-agnostic)
 - app rail: Docs / Sheets / Slides / PDF / Markdown / HTML / Whiteboard

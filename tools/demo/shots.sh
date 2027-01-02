@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ถ่ายภาพหน้าจอของ Mylist แบบ headless (ไม่ต้องมีจอ/X server) — ใช้ทำภาพเดโม/โปรโมต
+# ถ่ายภาพหน้าจอของ Bl1z แบบ headless (ไม่ต้องมีจอ/X server) — ใช้ทำภาพเดโม/โปรโมต
 #
 # ตัวอย่าง:
 #   tools/demo/shots.sh                        # ภาพชุดมาตรฐาน 3 ภาพ (preview/edit) ที่ 2x
@@ -52,12 +52,12 @@ if [ -z "$VAULT" ]; then
 ---
 title: ยินดีต้อนรับ
 tags:
-  - mylist
+  - bl1z
   - เดโม
 status: draft
 ---
 
-# ยินดีต้อนรับสู่ Mylist
+# ยินดีต้อนรับสู่ Bl1z
 
 โน้ตทั้งหมดเป็นไฟล์ **Markdown ธรรมดา** บนเครื่องคุณ — ไม่มี cloud ไม่มีบัญชี
 ลิงก์ไป [[โปรเจกต์]] และ [[โปรเจกต์|โครงการแรก]]
@@ -123,26 +123,26 @@ for shot in "${list[@]}"; do
   # build ครั้งแรกครั้งเดียว (ครั้งถัดไป cargo ใช้ของเดิม)
   if [ "$built" = "0" ]; then
     echo "→ build (ครั้งแรกจะนานหน่อย)…"
-    cargo build -p mylist --features desktop >/dev/null
+    cargo build -p bl1z-app --features desktop >/dev/null
     built=1
   fi
 
   echo "→ ถ่ายภาพ: $shot (${WIDTH}x${HEIGHT} @${SCALE}x, locale=$LOCALE, preview=$PREVIEW)"
   env_args=(
-    "MYLIST_SCREENSHOT=$ppm"
-    "MYLIST_SHOT_VAULT=$VAULT"
-    "MYLIST_SHOT_NOTE=$NOTE"
-    "MYLIST_SHOT_LOCALE=$LOCALE"
-    "MYLIST_SHOT_WIDTH=$WIDTH"
-    "MYLIST_SHOT_HEIGHT=$HEIGHT"
-    "MYLIST_SHOT_SCALE=$SCALE"
+    "BL1Z_SCREENSHOT=$ppm"
+    "BL1Z_SHOT_VAULT=$VAULT"
+    "BL1Z_SHOT_NOTE=$NOTE"
+    "BL1Z_SHOT_LOCALE=$LOCALE"
+    "BL1Z_SHOT_WIDTH=$WIDTH"
+    "BL1Z_SHOT_HEIGHT=$HEIGHT"
+    "BL1Z_SHOT_SCALE=$SCALE"
   )
-  [ "$PREVIEW" = "1" ] && env_args+=("MYLIST_SHOT_PREVIEW=1")
-  [ -n "$THEME" ] && env_args+=("MYLIST_SHOT_THEME=$THEME")
-  [ -n "$MODE" ] && env_args+=("MYLIST_SHOT_MODE=$MODE")
+  [ "$PREVIEW" = "1" ] && env_args+=("BL1Z_SHOT_PREVIEW=1")
+  [ -n "$THEME" ] && env_args+=("BL1Z_SHOT_THEME=$THEME")
+  [ -n "$MODE" ] && env_args+=("BL1Z_SHOT_MODE=$MODE")
   set +e
   env "${env_args[@]}" \
-    cargo test -p mylist --features desktop-test \
+    cargo test -p bl1z-app --features desktop-test \
       screenshot_tests::screenshot_writes_ppm_when_asked -- --nocapture >/dev/null
   status=$?
   set -e
