@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/install.sh` / `uninstall.sh` (Linux, macOS) and `install.ps1` / `uninstall.ps1` (Windows) install from GitHub Releases with checksum verification; `install.sh --source` builds the CLI from the repository.
 - Packaging for `0.1.0-alpha.1`: Linux and macOS packaging scripts, a Nix flake, a container image and a Helm chart that runs CLI commands against a vault volume. No downloadable builds are published yet.
 - Desktop: icon-only toolbars with tooltips, rounder iOS-like surfaces, and an icon picker for notes, folders and tables (right-click in the file tree or click the icon beside the title).
-- Icon packs are a plugin kind; the built-in core plugins are Fluent Color, Fluent Emoji and Fluent filled (all MIT). Extra packs go in `icon-packs/<id>/` in the config folder.
+- Icon packs are a plugin kind; the built-in core plugins are Fluent Color, Fluent Emoji and Fluent filled (all MIT). Extra packs are `kind: icons` plugins.
 - Desktop: a file and folder sidebar (notes and `.base`/`.csv`/`.tsv` tables), an Open folder button, and the open file's name in the header.
 - Desktop: note tabs, saved workspaces, recent files, local file history, a command line interface toggle in the theme panel, and reloading a note changed outside the app.
 - Desktop: `Ctrl+Shift+D` opens today's daily note.

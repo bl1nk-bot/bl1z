@@ -7,7 +7,7 @@
 ต้องใช้ Rust ตาม `rust-toolchain.toml` บน Linux ติดตั้ง system library ของ GPUI ด้วย `scripts/setup-gpui-env.sh --install`
 
 ```bash
-cargo run -p bl1z-app --features desktop   # เปิดแอป
+cargo run -p bl1z-app --features desktop -- --gui   # เปิดแอป
 cargo run -p bl1z-app -- help              # CLI อย่างเดียว ไม่ต้องใช้ GPUI
 scripts/verify.sh --no-render              # ต้องผ่านก่อน push
 ```
@@ -28,4 +28,4 @@ crate ตรรกะห้ามผูกกับ GPUI
 
 ## บิลด์ตัวติดตั้ง
 
-ใช้ `scripts/package-linux.sh` และ `scripts/package-macos.sh` ยังไม่มีงาน CI ที่เรียกให้อัตโนมัติ (ดู [CI](../CI.md))
+ใช้ `scripts/package-linux.sh` และ `scripts/package-macos.sh` ยังไม่มีงาน CI ที่สร้างตัวติดตั้งครบชุด (CircleCI มีงาน Windows exe ตอน tag `app-v*`) (ดู [CI](../CI.md))

@@ -172,7 +172,14 @@ pub fn run(vault: Option<&str>, args: &[String]) -> std::process::ExitCode {
 /// `vault=` > โฟลเดอร์ปัจจุบันที่เป็น vault (`.obsidian`) > vault ของแอป > โฟลเดอร์ปัจจุบัน
 pub fn vault_root(vault: Option<&str>) -> Result<PathBuf> {
     let known = || state::vaults().map_err(Error::Failed);
-    let is_vault = |dir: &Path| dir.join(".obsidian").is_dir() || dir.join(".bl1z").is_dir();
+    // `~/.bl1z` คือที่เก็บปลั๊กอิน ห้ามทำให้ทั้ง home กลายเป็น vault
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .and_then(|home| Path::new(&home).canonicalize().ok());
+    let is_vault = |dir: &Path| {
+        dir.join(".obsidian").is_dir()
+            || (dir.join(".bl1z").is_dir() && dir.canonicalize().ok() != home)
+    };
     let root = match vault {
         Some(value) => {
             let found = known()?
@@ -667,6 +674,11 @@ fn move_file(a: &Args) -> Result {
     // ปลายทางลงท้าย `/` หรือเป็นโฟลเดอร์ = ย้ายเข้าโดยใช้ชื่อเดิม
     if to.ends_with('/') || a.root.join(&to_path).is_dir() {
         to_path = to_path.join(from.file_name().unwrap_or_default());
+    } else if let Some(ext) = from.extension().and_then(|e| e.to_str()) {
+        // ไม่ใส่นามสกุล = คงของเดิม ไม่งั้นโน้ตหายจากรายการ
+        if !to.ends_with(&format!(".{ext}")) {
+            to_path = PathBuf::from(format!("{to}.{ext}"));
+        }
     }
     relocate(a, &from, to_path)
 }

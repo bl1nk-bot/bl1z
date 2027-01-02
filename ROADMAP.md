@@ -19,7 +19,7 @@
 
 ### เงื่อนไขปิดหมุดหมาย
 
-- [ ] ตัวติดตั้ง Windows x64, macOS (arm64, x64), Linux (`.deb`, `.tar.gz`), Nix flake, container image และ Helm chart มีให้ดาวน์โหลด (ตอนนี้มีสคริปต์แพ็ก flake และ chart แต่ยังไม่มีงานบิลด์)
+- [ ] ตัวติดตั้ง Windows x64, macOS (arm64, x64), Linux (`.deb`, `.tar.gz`), Nix flake, container image และ Helm chart มีให้ดาวน์โหลด (ตอนนี้มีสคริปต์แพ็ก flake และ chart แต่ยังไม่มีงานบิลด์ครบชุด)
 - [ ] ตั้งงานบิลด์บน Buildkite / CircleCI (ยังไม่ได้ทำ)
 - [ ] บิลด์ผ่านครบทุกระบบ
 - [ ] เปิดแอปได้จริงบนเครื่อง Windows

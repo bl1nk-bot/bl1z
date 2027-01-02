@@ -9,7 +9,7 @@ $api = "https://api.github.com/repos/$repo/releases"
 $api = if ($Version) { "$api/tags/$Version" } else { "${api}?per_page=20" }
 $releases = Invoke-RestMethod -Uri $api -UseBasicParsing
 $asset = $releases | ForEach-Object { $_.assets } |
-    Where-Object { $_.name -like 'bl1z-*-windows-x64.zip' } | Select-Object -First 1
+    Where-Object { $_.name -like 'bl1z-*-windows-*64.zip' } | Select-Object -First 1
 if (-not $asset) { throw "no release of $repo has a Windows file yet" }
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid())

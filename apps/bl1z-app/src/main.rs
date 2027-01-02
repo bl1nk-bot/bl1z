@@ -41,6 +41,12 @@ mod views;
 
 /// มีคำสั่ง = รัน CLI (ไม่เปิดหน้าต่าง) ไม่มีคำสั่ง = เปิดแอป
 fn main() -> std::process::ExitCode {
+    // ต้องย้ายโฟลเดอร์ตั้งค่าเดิม (mylist) ก่อน CLI หรือ socket จะสร้างโฟลเดอร์ใหม่ทับโอกาส
+    #[cfg(feature = "desktop")]
+    if let Err(error) = settings::Settings::adopt_legacy_config_dir() {
+        eprintln!("error: ย้ายโฟลเดอร์ตั้งค่าเดิมไม่สำเร็จ: {error}");
+        return std::process::ExitCode::FAILURE;
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "--gui") {
         run_app(true);
@@ -124,11 +130,6 @@ mod gui {
                 None
             }
         };
-        // ย้ายโฟลเดอร์ตั้งค่าเดิม (mylist) มาเป็น bl1z ครั้งเดียวก่อนอ่าน
-        if let Err(error) = crate::settings::Settings::adopt_legacy_config_dir() {
-            bl1z_core::log::write(&format!("ย้ายโฟลเดอร์ตั้งค่าเดิมไม่สำเร็จ: {error}"));
-            std::process::exit(1);
-        }
         let settings = match crate::settings::Settings::load() {
             Ok(settings) => settings,
             Err(error) => {

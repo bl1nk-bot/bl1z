@@ -41,8 +41,8 @@ sudo apt install ./bl1z-<รุ่น>-amd64.deb
 ## Nix
 
 ```bash
-# ก่อน merge เข้า main ต้องระบุ branch
-nix run "github:bl1nk-bot/bl1z?ref=claude-cloud/awesome-turing-n4zxtr"
+# ใช้ได้หลัง flake.nix เข้า main แล้ว
+nix run github:bl1nk-bot/bl1z
 ```
 
 ## Container และ Helm

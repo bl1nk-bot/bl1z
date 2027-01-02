@@ -935,6 +935,11 @@ impl EditorView {
         if self.dirty {
             self.flush(cx);
         }
+        // บันทึกไม่ได้ (เช่นไฟล์ถูกแก้จากข้างนอก) = อยู่โน้ตเดิม ข้อความที่พิมพ์ไว้ต้องไม่หาย
+        if self.dirty {
+            cx.notify();
+            return;
+        }
         let document = match store.read(path) {
             Ok(document) => document,
             Err(error) => {

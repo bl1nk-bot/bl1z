@@ -66,7 +66,11 @@ pub fn manifest_in(dir: &Path) -> PathBuf {
 }
 
 pub fn is_managed_install(entry: &PluginEntry, store: &Path, id: &str) -> bool {
-    entry.managed && Path::new(&entry.path) == manifest_in(&store.join(id))
+    let dir = store.join(id);
+    // `plugin.json` คือที่รุ่นเก่าติดตั้งไว้ ยังต้องถอนได้
+    entry.managed
+        && (Path::new(&entry.path) == manifest_in(&dir)
+            || Path::new(&entry.path) == dir.join("plugin.json"))
 }
 
 pub fn insert_scanned_plugin(
@@ -105,7 +109,9 @@ pub fn store_dir() -> PathBuf {
         return PathBuf::from(d);
     }
     // ponytail: HOME-only, no XDG_DATA_HOME; add when Linux desktop matters
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .unwrap_or_else(|_| ".".to_string());
     PathBuf::from(home).join(".bl1z").join("plugins")
 }
 
@@ -164,11 +170,33 @@ pub fn io_err(what: &str) -> impl Fn(std::io::Error) -> FormulaError + '_ {
 
 /// Manifest paths of all enabled plugins — used by eval/repl auto-load.
 pub fn enabled_plugin_paths() -> Result<Vec<String>, FormulaError> {
+    if restricted() {
+        return Ok(Vec::new());
+    }
     Ok(load_state()?
         .into_iter()
         .filter(|(_, e)| e.enabled)
         .map(|(_, e)| e.path)
         .collect())
+}
+
+/// โหมดจำกัดเปิดอยู่หรือไม่ (เปิดอยู่ = ไม่โหลดปลั๊กอินของผู้ใช้เลย)
+///
+/// # Arguments
+///
+/// ไม่มี
+///
+/// # Returns
+///
+/// `true` เมื่อมีไฟล์ `restricted` ในที่เก็บปลั๊กอิน
+///
+/// # Examples
+///
+/// ```
+/// let _ = plugin::formula::restricted();
+/// ```
+pub fn restricted() -> bool {
+    store_dir().join("restricted").exists()
 }
 
 /// ปลั๊กอินที่เปิดใช้อยู่และ manifest เป็นชนิด `kind`
@@ -187,6 +215,9 @@ pub fn enabled_plugin_paths() -> Result<Vec<String>, FormulaError> {
 /// assert!(plugin::formula::enabled_of_kind("no-such-kind").is_empty());
 /// ```
 pub fn enabled_of_kind(kind: &str) -> Vec<(String, PathBuf)> {
+    if restricted() {
+        return Vec::new();
+    }
     let Ok(state) = load_state() else {
         return Vec::new();
     };

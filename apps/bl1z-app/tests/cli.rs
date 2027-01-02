@@ -359,3 +359,58 @@ fn default_theme_attachments_and_core_plugins_resolve() {
     let out = bl1z(v, &["plugin:disable", "id=color"]);
     assert!(String::from_utf8_lossy(&out.stderr).contains("built in"));
 }
+
+// `~/.bl1z` (ที่เก็บปลั๊กอิน) ต้องไม่ทำให้ home กลายเป็น vault แทน vault ที่ตั้งไว้
+#[test]
+fn home_with_a_plugin_store_is_not_a_vault() {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(home.path().join(".bl1z/plugins")).unwrap();
+    std::fs::create_dir_all(home.path().join(".config/bl1z")).unwrap();
+    let vault = home.path().join("notes");
+    std::fs::create_dir(&vault).unwrap();
+    std::fs::write(vault.join("inside.md"), "x").unwrap();
+    std::fs::write(home.path().join("outside.md"), "x").unwrap();
+    std::fs::write(
+        home.path().join(".config/bl1z/settings.json"),
+        serde_json::json!({"workspace": {"root": vault}}).to_string(),
+    )
+    .unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_bl1z"))
+        .arg("files")
+        .current_dir(home.path())
+        .env("HOME", home.path())
+        .env_remove("XDG_CONFIG_HOME")
+        .env("BL1Z_NO_LAUNCH", "1")
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "inside.md");
+}
+
+// ย้ายโดยไม่ใส่นามสกุลต้องยังเป็นโน้ต และโหมดจำกัดต้องไม่โหลดปลั๊กอินที่ link ไว้
+#[test]
+fn move_keeps_extension_and_restricted_mode_loads_no_plugins() {
+    let dir = tempfile::tempdir().unwrap();
+    let v = dir.path();
+    std::fs::write(v.join("a.md"), "x").unwrap();
+    assert_eq!(
+        ok(v, &["move", "path=a.md", "to=Archive"]).trim(),
+        "Archive.md"
+    );
+    let pack = v.join("pack");
+    std::fs::create_dir(&pack).unwrap();
+    std::fs::write(
+        pack.join("plugin.yaml"),
+        "id: sea\nkind: theme\nname: Sea\nversion: 1.0.0\n",
+    )
+    .unwrap();
+    std::fs::write(
+        pack.join("sea.json"),
+        r#"{"name":"Sea","themes":[{"name":"Sea Deep","appearance":"dark","style":{}}]}"#,
+    )
+    .unwrap();
+    ok(v, &["plugins:restrict", "on"]);
+    ok(v, &["plugin", "link", &pack.display().to_string()]);
+    assert!(!ok(v, &["themes"]).contains("Sea Deep"));
+    ok(v, &["plugins:restrict", "off"]);
+    assert!(ok(v, &["themes"]).contains("Sea Deep"));
+}

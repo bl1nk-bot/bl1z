@@ -23,7 +23,7 @@ if [ "$1" = "--headless-shot" ]; then
         export VK_ICD_FILENAMES="$(ls /usr/share/vulkan/icd.d/lvp_icd.*.json 2>/dev/null | head -1)"
     fi
 
-    bl1z >/tmp/bl1z.log 2>&1 &
+    bl1z --gui >/tmp/bl1z.log 2>&1 &
     app_pid=$!
     sleep "$wait_seconds"
 
@@ -66,4 +66,6 @@ MSG
     exit 1
 fi
 
+# ไม่มีอาร์กิวเมนต์ = เปิดหน้าต่าง (รันใน -it จะกลายเป็น TUI ถ้าไม่ระบุ)
+[ "$#" -eq 0 ] && set -- --gui
 exec bl1z "$@"

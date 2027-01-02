@@ -239,11 +239,15 @@ impl EditorView {
                 if self.dirty {
                     self.flush(cx);
                 }
-                self.reload_current(window, cx);
-                if self.table_open {
-                    self.load_view(cx);
+                if self.dirty {
+                    Err("unsaved changes cannot be saved, not reloading".into())
+                } else {
+                    self.reload_current(window, cx);
+                    if self.table_open {
+                        self.load_view(cx);
+                    }
+                    Ok(String::new())
                 }
-                Ok(String::new())
             }
             ["restart"] => {
                 self.persist_markers();

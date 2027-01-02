@@ -38,7 +38,7 @@ pub fn register() -> io::Result<PathBuf> {
     }
     #[cfg(target_os = "macos")]
     {
-        if target.symlink_metadata().is_ok() {
+        if target.is_symlink() {
             std::fs::remove_file(&target)?;
         }
         std::os::unix::fs::symlink(&source, &target)?;
@@ -55,6 +55,14 @@ pub fn register() -> io::Result<PathBuf> {
 
 pub fn unregister() -> io::Result<()> {
     let target = target().ok_or_else(unsupported)?;
+    // ติดตั้งด้วย install.sh: target คือตัวโปรแกรมเอง ลบแล้วแอปหาย
+    if !target.is_symlink()
+        && target.canonicalize().ok() == std::env::current_exe()?.canonicalize().ok()
+    {
+        return Err(io::Error::other(
+            "this is the installed app itself; use scripts/uninstall.sh",
+        ));
+    }
     match std::fs::remove_file(target) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
         _ => Ok(()),
