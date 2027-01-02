@@ -62,6 +62,8 @@ x11rb = { version = "0.13", optional = true }
 
 [dev-dependencies]
 tempfile = "3"
+# เทสต์ TUI (tests/tui.rs) ต้องมี pty จริง
+portable-pty = "0.9"
 # เทสต์ตรวจรีโพ (tests/repo_checks.rs) อ่าน Cargo.toml และ rust-toolchain.toml
 toml = "0.8"
 
