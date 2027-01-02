@@ -1,0 +1,11 @@
+filters: 'file.inFolder("Books")'
+views:
+  - type: cards
+    name: C
+    order: [file.name, author, price]
+  - type: list
+    name: L
+    order: [file.name, status]
+  - type: map
+    name: M
+    order: [file.name, lat, lng]

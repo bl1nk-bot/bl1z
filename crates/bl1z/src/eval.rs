@@ -117,6 +117,20 @@ fn evaluate_impl(
         Expr::PropertyAccess { object, property } => {
             let obj = evaluate_impl(object, ctx, registry, depth + 1, config)?;
             match obj {
+                Value::String(text) if property == "length" => {
+                    Ok(Value::Number(text.chars().count() as f64))
+                }
+                Value::Array(items) if property == "length" => {
+                    Ok(Value::Number(items.len() as f64))
+                }
+                Value::Duration(duration) => duration_part(&duration, property).ok_or_else(|| {
+                    FormulaError::new(
+                        ErrorKind::PropertyNotFound,
+                        "E307",
+                        &format!("ช่วงเวลาไม่มี property '{}'", property),
+                        Some(span),
+                    )
+                }),
                 Value::Map(map) => map.get(property).cloned().ok_or_else(|| {
                     FormulaError::new(
                         ErrorKind::PropertyNotFound,
@@ -491,6 +505,7 @@ fn add_values(l: Value, r: Value, span: Span) -> Result<Value, FormulaError> {
     match (l, r) {
         (Number(a), Number(b)) => Ok(Number(a + b)),
         (String(a), String(b)) => Ok(String(format!("{}{}", a, b))),
+        (DateTime(at), other) => shift_date(at, other, 1, span),
         _ => Err(FormulaError::new(
             ErrorKind::TypeError,
             "E401",
@@ -503,6 +518,12 @@ fn add_values(l: Value, r: Value, span: Span) -> Result<Value, FormulaError> {
 fn sub_values(l: Value, r: Value, span: Span) -> Result<Value, FormulaError> {
     if let (Value::Number(a), Value::Number(b)) = (&l, &r) {
         Ok(Value::Number(a - b))
+    } else if let (Value::DateTime(a), Value::DateTime(b)) = (&l, &r) {
+        a.since(*b)
+            .map(|between| Value::Duration(crate::value::Duration(between)))
+            .map_err(|error| date_error(error, span))
+    } else if let Value::DateTime(at) = l {
+        shift_date(at, r, -1, span)
     } else {
         Err(FormulaError::new(
             ErrorKind::TypeError,
@@ -611,6 +632,53 @@ fn logic_or(l: Value, r: Value, span: Span) -> Result<Value, FormulaError> {
 }
 
 /// ส่วนของวันที่ตาม UTC (เขียนแบบ Obsidian: `date(x).month`)
+fn date_error(error: impl std::fmt::Display, span: Span) -> FormulaError {
+    FormulaError::new(ErrorKind::TypeError, "E401", &error.to_string(), Some(span))
+}
+
+/// วันที่ บวก/ลบ ช่วงเวลา (ค่าช่วงเวลา หรือข้อความอย่าง `7d`, `1 day`)
+fn shift_date(
+    at: jiff::Timestamp,
+    by: Value,
+    sign: i64,
+    span: Span,
+) -> Result<Value, FormulaError> {
+    let by = match by {
+        Value::Duration(duration) => duration.0,
+        Value::String(text) => text
+            .parse::<jiff::Span>()
+            .map_err(|error| date_error(error, span))?,
+        other => {
+            return Err(date_error(
+                format!("วันที่บวกลบได้กับช่วงเวลาเท่านั้น แต่ได้ {}", other.type_name()),
+                span,
+            ));
+        }
+    };
+    let by = if sign < 0 { by.negate() } else { by };
+    // บวกบนปฏิทิน UTC เพื่อให้หน่วยเดือนและปีใช้ได้
+    at.to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .checked_add(by)
+        .map(|moved| Value::DateTime(moved.timestamp()))
+        .map_err(|error| date_error(error, span))
+}
+
+fn duration_part(duration: &crate::value::Duration, name: &str) -> Option<Value> {
+    let unit = match name {
+        "days" => jiff::Unit::Day,
+        "hours" => jiff::Unit::Hour,
+        "minutes" => jiff::Unit::Minute,
+        "seconds" => jiff::Unit::Second,
+        "milliseconds" => jiff::Unit::Millisecond,
+        _ => return None,
+    };
+    duration
+        .0
+        .total((unit, jiff::SpanRelativeTo::days_are_24_hours()))
+        .ok()
+        .map(Value::Number)
+}
+
 fn date_part(timestamp: jiff::Timestamp, name: &str) -> Option<Value> {
     let at = timestamp.to_zoned_datetime(jiff::tz::TimeZone::UTC);
     let number = match name {

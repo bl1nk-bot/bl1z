@@ -5,6 +5,7 @@ edition = "2021"
 description = "Obsidian Bases (.base) parser + dataset loaders (frontmatter, CSV/TSV) — UI-free"
 
 [dependencies]
+base-rs = { path = "../base-rs" }
 bl1z = { path = "../bl1z" }
 csv = "1"
 jiff = "1.1"

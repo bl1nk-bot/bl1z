@@ -19,6 +19,7 @@
 ```
 apps/bl1z-app          หน้าจอ, CLI, TUI, รับคำสั่งผ่าน socket
   ├─ crates/base-view  อ่าน .base, คัดแถว, คำนวณ, จัดกลุ่ม, สรุป
+  │    ├─ crates/base-rs  ตรรกะของเมธอด Bases (วันที่ ข้อความ ตัวเลข)
   │    └─ crates/bl1z  ตัวสูตร (เจ้าของ evaluator ที่เดียว)
   ├─ crates/bl1z-core  ไฟล์ใน vault, ประวัติ, สถานะ, IPC, i18n, log, ค้นหา
   │    └─ crates/doc   แปลงเอกสาร (Markdown, PDF, Notion)
@@ -26,7 +27,7 @@ apps/bl1z-app          หน้าจอ, CLI, TUI, รับคำสั่ง
   └─ crates/base-gpui-thumbnail  ภาพย่อของ base
 ```
 
-ยังไม่ถูกต่อเข้ากับอะไร: `crates/base-rs` (ฟังก์ชันของ Bases), `crates/app-core` (ชนิดเอกสารกับแอปเจ้าของ), `crates/a2ui-gpui` (วาดหน้าจอจาก A2UI)
+ยังไม่ถูกต่อเข้ากับอะไร: `crates/app-core` (ชนิดเอกสารกับแอปเจ้าของ), `crates/a2ui-gpui` (วาดหน้าจอจาก A2UI)
 
 ## เส้นทางของไฟล์ `.base`
 

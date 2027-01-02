@@ -57,8 +57,19 @@ pub fn run(
 ) -> Result<(Table, FormulaReport), QueryError> {
     let files = dataset::collect_markdown(root).map_err(QueryError::Vault)?;
     let mut table = dataset::load(root, &files, &view.order).map_err(QueryError::Dataset)?;
+    // คอลัมน์ชื่อตาม Obsidian (`file.links`) เติมจากช่องที่ loader เก็บ
+    for name in &view.order {
+        let source = crate::expr::cell_name(name);
+        if source != name {
+            for row in &mut table.rows {
+                if let Some(value) = row.cells.get(source).cloned() {
+                    row.cells.insert(name.clone(), value);
+                }
+            }
+        }
+    }
     // สูตรก่อน filter เพราะ filter อ้าง `formula.*` ได้
-    let report = formula::apply(&mut table, &base.formulas, &view.order, budget)
+    let mut report = formula::apply(&mut table, &base.formulas, &view.order, budget)
         .map_err(QueryError::Formula)?;
     for filters in [base.filters.as_ref(), view.filters.as_ref()]
         .into_iter()
@@ -66,6 +77,10 @@ pub fn run(
     {
         filter::apply(&mut table, filters).map_err(QueryError::Filter)?;
     }
+    // รายงานเฉพาะช่องของแถวที่ยังแสดง โน้ตที่ถูกกรองออกไม่นับเป็น error
+    report
+        .cell_errors
+        .retain(|error| table.rows.iter().any(|row| row.path == error.path));
     crate::apply_sort(&mut table, &view.sort);
     crate::apply_limit(&mut table, view.limit);
     Ok((table, report))

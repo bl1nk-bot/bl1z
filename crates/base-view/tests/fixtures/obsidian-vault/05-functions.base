@@ -1,0 +1,15 @@
+filters: file.hasTag("book")
+formulas:
+  money: 'price.toFixed(2) + " THB"'
+  upper: 'author.upper()'
+  title: 'status.title()'
+  has: 'file.tags.contains("fav")'
+  joined: 'file.tags.join(" / ")'
+  link: 'link(file.path, author)'
+  emoji: 'if(status == "done", "✅", "📖")'
+  lst: '[1,2,3].map(value * 2).join(",")'
+  dur: 'duration("1d").hours'
+views:
+  - type: table
+    name: T
+    order: [file.name, formula.money, formula.upper, formula.title, formula.has, formula.joined, formula.link, formula.emoji, formula.lst, formula.dur]

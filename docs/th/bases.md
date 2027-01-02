@@ -41,17 +41,16 @@ views:
 
 | สิ่งที่เขียน | ผลตอนนี้ |
 | --- | --- |
-| เมธอดของวันที่: `.format()`, `.relative()`, ผลต่างวันที่ `.days`, บวกช่วงเวลา `+ "7d"` | ช่องว่างและนับเป็นสูตรที่คำนวณไม่ได้ (`date()`, `today()`, `.year` ใช้ได้) |
-| `.toFixed()`, `.title()`, `.length`, `min()`, `max()`, `reduce`, `link()`, `image()`, `icon()`, `html()`, `file()` | ช่องว่าง |
-| `file.hasProperty()`, `file.properties`, `file.asLink()` | ช่องว่าง |
-| `file.links`, `file.backlinks` | ว่าง (ใช้ `file.outlinks`, `file.inlinks` แทน) |
+| `file()`, `file.properties` แบบอ่านค่าออกมาแสดง | ช่องว่าง |
 | regex แบบ `/.../` | ทั้งไฟล์เปิดไม่ได้ |
 | `this` | ตัวกรองใช้ไม่ได้ ไม่แสดงแถว |
 | `displayName` | หัวตารางยังเป็นชื่อ property |
 | `![[x.base]]` และบล็อก ```` ```base ```` ในโน้ต | แสดงเป็นลิงก์หรือโค้ด ไม่แสดงตาราง |
 | วิว `map` | แสดงกราฟลิงก์ระหว่างโน้ต ไม่ใช่แผนที่พิกัด |
 | วิว `kanban` | การ์ดแสดงแค่ชื่อไฟล์ |
-| `bl1z open` กับไฟล์ `.base` | เปิดเป็นข้อความ (คลิกจากต้นไม้ไฟล์จะเป็นตาราง) |
 
-ใช้ได้: `filters` แบบ `and`/`or`/`not`, สูตรคำนวณและ `if`, `sort`, `limit`, `groupBy`, `groupOrder`, สรุปท้ายตารางทั้งสำเร็จรูปและที่เขียนเอง, `file.hasTag`, `file.inFolder`, `file.hasLink`
-จำนวน "สูตรที่คำนวณไม่ได้" นับรวมโน้ตที่ถูกกรองออกด้วย
+ค่าใน `file.tags` มี `#` นำหน้า ตรวจแท็กให้ใช้ `file.hasTag()`
+
+## ทดสอบ
+
+ไฟล์ `.base` ตัวอย่างพร้อมโน้ตอยู่ที่ `crates/base-view/tests/fixtures/obsidian-vault` และคำตอบที่ถูกอยู่ใน `crates/base-view/tests/obsidian_skill_contract.rs` รันด้วย `cargo test -p base-view` เปิดโฟลเดอร์นั้นในแอปเพื่อดูด้วยตาได้

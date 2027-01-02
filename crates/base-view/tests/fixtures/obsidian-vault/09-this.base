@@ -1,0 +1,5 @@
+filters: 'file.hasLink(this.file)'
+views:
+  - type: table
+    name: T
+    order: [file.name]

@@ -1,0 +1,12 @@
+filters: file.hasTag("book")
+summaries:
+  doubled: 'values.sum() * 2'
+views:
+  - type: table
+    name: T
+    order: [file.name, price, qty, finished, author]
+    summaries:
+      price: Sum
+      qty: doubled
+      finished: Checked
+      author: Unique

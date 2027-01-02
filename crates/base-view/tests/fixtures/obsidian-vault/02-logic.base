@@ -1,0 +1,11 @@
+filters:
+  or:
+    - file.hasTag("fav")
+    - and:
+        - 'status == "to-read"'
+        - not:
+            - file.hasTag("book")
+views:
+  - type: table
+    name: T
+    order: [file.name, status]

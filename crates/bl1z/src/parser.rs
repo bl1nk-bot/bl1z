@@ -11,6 +11,35 @@ fn token_span(tokens: &[Token], idx: usize) -> Span {
         .expect("BUG: token index out of bounds")
 }
 
+/// รูปแบบของ Obsidian Bases: `list.map(value * 2)`, `.filter(value > 1)`, `.reduce(acc + value, 0)`
+/// อาร์กิวเมนต์ที่อ้าง `value` โดยไม่ได้เขียนเป็น lambda ถูกห่อเป็น lambda ให้
+fn bind_implicit_value(method: &str, args: &mut [SpannedExpr], tokens: &[Token]) {
+    let params: &[&str] = match (method, args.len()) {
+        ("map" | "filter", 2) => &["value"],
+        ("reduce", 3) => &["acc", "value"],
+        _ => return,
+    };
+    let mentions_value = tokens
+        .iter()
+        .any(|token| token.kind == TokenKind::Identifier && token.lexeme == "value");
+    // ตัวแปรเดี่ยวอาจเป็น lambda ที่ประกาศไว้แล้ว ไม่แตะ
+    if !mentions_value || matches!(args[1].expr, Expr::Lambda { .. } | Expr::Variable(_)) {
+        return;
+    }
+    let span = args[1].meta.span;
+    let body = std::mem::replace(
+        &mut args[1],
+        SpannedExpr::new(Expr::Literal(crate::value::Value::Null), span),
+    );
+    args[1] = SpannedExpr::new(
+        Expr::Lambda {
+            params: params.iter().map(|name| (*name).to_owned()).collect(),
+            body: Box::new(body),
+        },
+        span,
+    );
+}
+
 pub struct Parser<'a> {
     tokens: &'a [Token],
     pos: usize,
@@ -296,7 +325,13 @@ impl<'a> Parser<'a> {
                     // method call `a.f(x)` = `f(a, x)` (รูปแบบเดียวกับสูตรของ Obsidian Bases)
                     if self.peek() == TokenKind::LParen {
                         let mut args = vec![expr];
+                        let from = self.pos;
                         args.extend(self.parse_call_args()?);
+                        bind_implicit_value(
+                            &field_tok.lexeme,
+                            &mut args,
+                            &self.tokens[from..self.pos],
+                        );
                         // span ครอบจนถึง `)` ที่ parse_call_args เพิ่งกินไป
                         let call_span = Span {
                             start: span.start,

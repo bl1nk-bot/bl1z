@@ -1,0 +1,15 @@
+filters: 'file.inFolder("Books")'
+views:
+  - type: kanban
+    name: K
+    groupBy:
+      property: note.status
+      direction: ASC
+    groupOrder: [to-read, reading, done]
+    order: [file.name, price]
+  - type: table
+    name: G
+    groupBy:
+      property: author
+      direction: DESC
+    order: [file.name, author]

@@ -104,6 +104,7 @@ pub fn registry() -> FunctionRegistry {
     let mut registry = FunctionRegistry::new();
     builtins::register_all(&mut registry);
     crate::functions::register(&mut registry);
+    crate::methods::register(&mut registry);
     registry
 }
 
@@ -202,6 +203,7 @@ impl CompiledExpr {
         max_time: Duration,
     ) -> Result<Value, ExprError> {
         let lookup = |property: &str| {
+            let property = cell_name(property);
             known.get(property).cloned().unwrap_or_else(|| {
                 cell_value(property, row.cells.get(property).map(String::as_str))
             })
@@ -225,6 +227,18 @@ impl CompiledExpr {
             &self.registry,
             &eval_config_within(max_time),
         )?)
+    }
+}
+
+/// (ชื่อตาม Obsidian, ชื่อช่องที่ loader เก็บ) ใต้ `file.`
+const FILE_ALIASES: [(&str, &str); 2] = [("links", "outlinks"), ("backlinks", "inlinks")];
+
+/// ชื่อช่องจริงของ property (`file.links` เก็บอยู่ในช่อง `file.outlinks`)
+pub(crate) fn cell_name(property: &str) -> &str {
+    match property {
+        "file.links" => "file.outlinks",
+        "file.backlinks" => "file.inlinks",
+        other => other,
     }
 }
 
@@ -261,7 +275,7 @@ pub(crate) fn cell_value(property: &str, raw: Option<&str>) -> Value {
 }
 
 fn file_map(row: &Row) -> Value {
-    let map: HashMap<String, Value> = row
+    let mut map: HashMap<String, Value> = row
         .cells
         .iter()
         .filter_map(|(key, raw)| {
@@ -269,6 +283,19 @@ fn file_map(row: &Row) -> Value {
             Some((field.to_owned(), cell_value(key, Some(raw))))
         })
         .collect();
+    // ชื่อตาม Obsidian ชี้ข้อมูลเดียวกับที่ loader เก็บ
+    for (name, source) in FILE_ALIASES {
+        if let Some(value) = map.get(source).cloned() {
+            map.insert(name.to_owned(), value);
+        }
+    }
+    let properties = row
+        .cells
+        .iter()
+        .filter(|(key, _)| !key.starts_with("file.") && !key.starts_with("formula."))
+        .map(|(key, raw)| (key.clone(), cell_value(key, Some(raw))))
+        .collect();
+    map.insert("properties".to_owned(), Value::Map(properties));
     Value::Map(map)
 }
 

@@ -144,6 +144,11 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Reply {
+        if super::files::is_table(Path::new(path)) {
+            self.open_table(Path::new(path), window, cx);
+            window.activate_window();
+            return Ok(String::new());
+        }
         self.new_tab = newtab;
         self.open_document(Path::new(path), window, cx);
         self.new_tab = false;

@@ -28,7 +28,7 @@ pub struct Entry {
 }
 
 /// ชนิดที่แอปเปิดได้ (ไฟล์อื่นอยู่ในโฟลเดอร์ต่อไปแต่ไม่แสดง)
-fn is_table(path: &Path) -> bool {
+pub(super) fn is_table(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "base" | "csv" | "tsv"))

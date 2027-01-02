@@ -1,0 +1,16 @@
+filters:
+  and:
+    - file.hasTag("book")
+formulas:
+  total: "price * qty"
+  label: 'if(price > 20, "high", "low")'
+properties:
+  note.price:
+    displayName: "Price"
+views:
+  - type: table
+    name: T
+    order: [file.name, price, qty, formula.total, formula.label]
+    sort:
+      - property: formula.total
+        direction: DESC

@@ -12,6 +12,7 @@ pub mod filter;
 pub mod formula;
 mod functions;
 pub mod layout;
+mod methods;
 pub mod obsidian;
 pub mod project;
 pub mod property_display;

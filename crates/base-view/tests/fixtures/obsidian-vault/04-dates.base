@@ -1,0 +1,11 @@
+filters: file.hasTag("book")
+formulas:
+  left: 'if(due, (date(due) - today()).days, "")'
+  fmt: 'date(due).format("YYYY/MM/DD")'
+  created: 'file.ctime.format("YYYY")'
+  later: 'date(due) + "7d"'
+  year: 'date(due).year'
+views:
+  - type: table
+    name: T
+    order: [file.name, formula.left, formula.fmt, formula.created, formula.later, formula.year]

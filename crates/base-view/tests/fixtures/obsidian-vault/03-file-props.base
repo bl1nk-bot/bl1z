@@ -1,0 +1,9 @@
+filters: 'file.inFolder("Books")'
+views:
+  - type: table
+    name: T
+    limit: 2
+    order: [file.name, file.basename, file.folder, file.ext, file.size, file.tags, file.links, file.backlinks]
+    sort:
+      - property: file.name
+        direction: ASC
