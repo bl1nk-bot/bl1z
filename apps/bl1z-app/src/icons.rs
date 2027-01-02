@@ -52,6 +52,21 @@ pub enum AppIcon {
     Image,
     Attach,
     Video,
+    /// แถบไฟล์ แถบเครื่องมือ และปุ่มที่ใช้ไอคอนแทนข้อความ
+    Folder,
+    ChevronRight,
+    ChevronDown,
+    CollapseAll,
+    TableFile,
+    CsvFile,
+    Preview,
+    Edit,
+    Close,
+    ArrowUp,
+    ArrowDown,
+    Replace,
+    ReplaceAll,
+    History,
 }
 
 /// ไอคอนหลักของแอป — **outline เท่านั้น ห้าม filled**
@@ -120,6 +135,20 @@ impl AppIcon {
         AppIcon::Image,
         AppIcon::Attach,
         AppIcon::Video,
+        AppIcon::Folder,
+        AppIcon::ChevronRight,
+        AppIcon::ChevronDown,
+        AppIcon::CollapseAll,
+        AppIcon::TableFile,
+        AppIcon::CsvFile,
+        AppIcon::Preview,
+        AppIcon::Edit,
+        AppIcon::Close,
+        AppIcon::ArrowUp,
+        AppIcon::ArrowDown,
+        AppIcon::Replace,
+        AppIcon::ReplaceAll,
+        AppIcon::History,
     ];
 
     /// ชื่อไฟล์ Fluent (ขนาด 20)
@@ -149,6 +178,20 @@ impl AppIcon {
             AppIcon::Image => "image",
             AppIcon::Attach => "attach",
             AppIcon::Video => "video",
+            AppIcon::Folder => "folder",
+            AppIcon::ChevronRight => "chevron_right",
+            AppIcon::ChevronDown => "chevron_down",
+            AppIcon::CollapseAll => "arrow_collapse_all",
+            AppIcon::TableFile => "document_table",
+            AppIcon::CsvFile => "document_csv",
+            AppIcon::Preview => "eye",
+            AppIcon::Edit => "edit",
+            AppIcon::Close => "dismiss",
+            AppIcon::ArrowUp => "arrow_up",
+            AppIcon::ArrowDown => "arrow_down",
+            AppIcon::Replace => "arrow_swap",
+            AppIcon::ReplaceAll => "arrow_repeat_all",
+            AppIcon::History => "history",
         }
     }
 

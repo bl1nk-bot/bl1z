@@ -81,6 +81,18 @@ dashboard:
   tags: "แท็กที่ใช้บ่อย"
   nothing: "ยังไม่มีรายการ"
   no_vault: "เปิดโฟลเดอร์เพื่อดูภาพรวม"
+ui:
+  theme: "ธีม: {name}"
+  prev: "คำก่อนหน้า"
+  next: "คำถัดไป"
+  replace: "แทนที่"
+  replace_all: "แทนที่ทั้งหมด"
+  close: "ปิด"
+  new_note: "โน้ตใหม่"
+  collapse: "พับทุกโฟลเดอร์"
+  choose_icon: "เลือกไอคอน"
+  icon_default: "ใช้ไอคอนเดิม"
+  search_icons: "ค้นหาไอคอน…"
 theme:
   restart: รีสตาร์ทเพื่อโหลดธีมใหม่
 notice:

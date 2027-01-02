@@ -356,7 +356,7 @@ fn manifest_version(entry: &PluginEntry) -> String {
     bl1z::load_json_plugin(&entry.path).map_or_else(|_| "?".to_owned(), |p| p.version.to_string())
 }
 
-/// ปลั๊กอินที่ติดตั้งเป็นชนิด community ทั้งหมด (core ปลั๊กอินยังไม่มีสักตัว)
+/// ปลั๊กอินที่ผู้ใช้ติดตั้งเป็นชนิด community
 fn check_filter(a: &Args) -> super::commands::Result<bool> {
     match a.get("filter") {
         None | Some("community") => Ok(true),
@@ -368,7 +368,20 @@ fn check_filter(a: &Args) -> super::commands::Result<bool> {
 fn plugins(a: &Args, enabled_only: bool) -> CommandResult {
     let show = check_filter(a)?;
     let versions = a.flag("versions");
-    let rows = load_state()
+    // core ปลั๊กอินเปิดอยู่เสมอ
+    let core = (a.get("filter") != Some("community")).then(|| {
+        plugin::icons::packs(&config::config_dir().join("icon-packs"))
+            .into_iter()
+            .map(|pack| {
+                let mut row = vec![pack.id];
+                if versions {
+                    row.push("-".to_owned());
+                }
+                row
+            })
+            .collect::<Vec<_>>()
+    });
+    let mut rows: Vec<Vec<String>> = load_state()
         .map_err(failed)?
         .into_iter()
         .filter(|(_, e)| show && (!enabled_only || e.enabled))
@@ -385,6 +398,7 @@ fn plugins(a: &Args, enabled_only: bool) -> CommandResult {
     } else {
         &["id"]
     };
+    rows.extend(core.into_iter().flatten());
     table(a, headers, rows, "tsv")
 }
 
@@ -415,7 +429,9 @@ fn run_plugin(args: &[&str]) -> CommandResult {
 fn set_plugin(a: &Args, action: &str) -> CommandResult {
     let id = a.need("id")?;
     if !check_filter(a)? {
-        return Err(Error::Failed("there are no core plugins yet".into()));
+        return Err(Error::Failed(
+            "core plugins are built in and always on".into(),
+        ));
     }
     if restricted_path().exists() && matches!(action, "enable" | "install") {
         return Err(Error::Failed(

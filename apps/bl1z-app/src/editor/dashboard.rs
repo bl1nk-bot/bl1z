@@ -1,19 +1,20 @@
 //! แดชบอร์ด: ภาพรวมของ vault โครงตามตัวอย่างที่เจ้าของบันทึกไว้
 //! (การ์ดตัวเลขใบแรกถมสีเน้น, กราฟแท่ง, รายการด้านล่าง) สีมาจากธีมทั้งหมด
 
+use super::ui::chrome;
 use super::EditorView;
+use crate::icons::AppIcon;
 use crate::metrics;
 use crate::palette::Palette;
 use bl1z_core::overview::{self, Overview};
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, Context, Div, SharedString, Stateful, Window};
+use gpui::{div, px, AnyElement, Context, Div, SharedString, Stateful, Svg, Window};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 const CHART: f32 = 96.0;
 const NUMBER: f32 = 32.0;
 const TITLE: f32 = 24.0;
-const CARD_RADIUS: f32 = 12.0;
 
 /// None = ปิดอยู่; ข้างในว่าง = กำลังคำนวณ
 pub type Dashboard = Option<Option<Rc<Result<Overview, String>>>>;
@@ -24,9 +25,7 @@ fn card(colors: &Palette) -> Div {
         .flex_col()
         .gap(px(metrics::SPACE_SM))
         .p(px(metrics::SPACE_LG))
-        .rounded(px(CARD_RADIUS))
-        .border_1()
-        .border_color(colors.border)
+        .rounded(px(metrics::RADIUS_LG))
         .bg(colors.surface)
         .min_w_0()
 }
@@ -42,6 +41,16 @@ fn small(colors: &Palette, text: String) -> Div {
         .text_size(px(metrics::FONT_UI))
         .text_color(colors.muted)
         .child(SharedString::from(text))
+}
+
+fn titled(icon: AppIcon, text: String, color: gpui::Hsla) -> Div {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(metrics::SPACE_SM))
+        .child(chrome(icon).size(px(16.)).text_color(color))
+        .child(heading(text))
 }
 
 fn row() -> Div {
@@ -109,17 +118,31 @@ impl EditorView {
     }
 
     /// รายการในการ์ด: แถวกดได้ หรือข้อความว่าง
-    fn list_card(&self, colors: &Palette, title: &str, rows: Vec<Stateful<Div>>) -> Div {
+    fn list_card(
+        &self,
+        colors: &Palette,
+        icon: AppIcon,
+        title: &str,
+        rows: Vec<Stateful<Div>>,
+    ) -> Div {
         let empty = rows.is_empty();
         card(colors)
             .flex_1()
             .gap(px(2.))
-            .child(heading(self.i18n.t(title).to_owned()).pb(px(metrics::SPACE_XS)))
+            .child(
+                titled(icon, self.i18n.t(title).to_owned(), colors.muted).pb(px(metrics::SPACE_XS)),
+            )
             .children(rows)
             .children(empty.then(|| small(colors, self.i18n.t("dashboard.nothing").to_owned())))
     }
 
-    fn entry(colors: &Palette, id: String, label: String, detail: String) -> Stateful<Div> {
+    fn entry(
+        colors: &Palette,
+        id: String,
+        icon: Svg,
+        label: String,
+        detail: String,
+    ) -> Stateful<Div> {
         let hover = colors.selection;
         div()
             .id(SharedString::from(id))
@@ -133,6 +156,12 @@ impl EditorView {
             .rounded(px(metrics::RADIUS_SM))
             .hover(move |r| r.bg(hover))
             .text_size(px(metrics::FONT_UI))
+            .items_center()
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .child(icon.size(px(16.)).text_color(colors.muted)),
+            )
             .child(
                 div()
                     .flex_1()
@@ -153,7 +182,7 @@ impl EditorView {
     fn stats(&self, colors: &Palette, data: &Overview) -> Div {
         let t = |key: &str| self.i18n.t(key).to_owned();
         let count = |key: &str, n: usize| self.i18n.format(key, &[("count", &n.to_string())]);
-        let stat = |title: String, value: usize, note: String, filled: bool| {
+        let stat = |icon: AppIcon, title: String, value: usize, note: String, filled: bool| {
             card(colors)
                 .flex_1()
                 // ใบแรกถมสีเน้นให้สายตาเริ่มที่นี่
@@ -162,7 +191,15 @@ impl EditorView {
                         .border_color(colors.accent)
                         .text_color(colors.on_accent)
                 })
-                .child(heading(title))
+                .child(titled(
+                    icon,
+                    title,
+                    if filled {
+                        colors.on_accent
+                    } else {
+                        colors.muted
+                    },
+                ))
                 .child(
                     div()
                         .text_size(px(NUMBER))
@@ -179,24 +216,28 @@ impl EditorView {
         };
         row()
             .child(stat(
+                AppIcon::Document,
                 t("dashboard.notes"),
                 data.notes,
                 count("dashboard.edited_week", data.edited_this_week()),
                 true,
             ))
             .child(stat(
+                AppIcon::CheckboxChecked,
                 t("dashboard.open_tasks"),
                 data.open_tasks,
                 count("dashboard.done_count", data.done_tasks),
                 false,
             ))
             .child(stat(
+                AppIcon::TableFile,
                 t("dashboard.tables"),
                 data.tables.len(),
                 t("dashboard.tables_note"),
                 false,
             ))
             .child(stat(
+                AppIcon::LinkProperty,
                 t("dashboard.broken_links"),
                 data.unresolved,
                 if data.unreadable == 0 {
@@ -302,18 +343,24 @@ impl EditorView {
             path.parent()
                 .map_or_else(String::new, |p| p.to_string_lossy().into_owned())
         };
-        let recent =
-            data.recent
-                .iter()
-                .enumerate()
-                .map(|(i, path)| {
-                    let open: PathBuf = path.clone();
-                    Self::entry(colors, format!("recent-{i}"), name_of(path), folder(path))
-                        .on_click(cx.listener(move |this, _ev, window, cx| {
-                            this.jump_to(&open, None, window, cx);
-                        }))
-                })
-                .collect();
+        let recent = data
+            .recent
+            .iter()
+            .enumerate()
+            .map(|(i, path)| {
+                let open: PathBuf = path.clone();
+                Self::entry(
+                    colors,
+                    format!("recent-{i}"),
+                    self.path_icon(path, false),
+                    name_of(path),
+                    folder(path),
+                )
+                .on_click(cx.listener(move |this, _ev, window, cx| {
+                    this.jump_to(&open, None, window, cx);
+                }))
+            })
+            .collect();
         let tasks = data
             .tasks
             .iter()
@@ -323,7 +370,8 @@ impl EditorView {
                 Self::entry(
                     colors,
                     format!("task-{i}"),
-                    format!("☐ {}", task.text),
+                    chrome(AppIcon::CheckboxUnchecked),
+                    task.text.clone(),
                     name_of(&task.path),
                 )
                 .on_click(cx.listener(move |this, _ev, window, cx| {
@@ -342,11 +390,16 @@ impl EditorView {
                     .unwrap_or_default()
                     .to_string_lossy()
                     .to_uppercase();
-                Self::entry(colors, format!("table-{i}"), name_of(path), kind).on_click(
-                    cx.listener(move |this, _ev, window, cx| {
-                        this.open_table(&open, window, cx);
-                    }),
+                Self::entry(
+                    colors,
+                    format!("table-{i}"),
+                    self.path_icon(path, false),
+                    name_of(path),
+                    kind,
                 )
+                .on_click(cx.listener(move |this, _ev, window, cx| {
+                    this.open_table(&open, window, cx);
+                }))
             })
             .collect();
         let tags = data
@@ -355,24 +408,34 @@ impl EditorView {
             .enumerate()
             .map(|(i, (tag, n))| {
                 let query = format!("#{tag}");
-                Self::entry(colors, format!("tag-{i}"), query.clone(), n.to_string()).on_click(
-                    cx.listener(move |this, _ev, window, cx| {
-                        this.search_open = true;
-                        let query = query.clone();
-                        this.search_input
-                            .update(cx, |state, cx| state.set_value(query, window, cx));
-                        this.run_search(cx);
-                    }),
+                Self::entry(
+                    colors,
+                    format!("tag-{i}"),
+                    chrome(AppIcon::MultiSelectProperty),
+                    query.clone(),
+                    n.to_string(),
                 )
+                .on_click(cx.listener(move |this, _ev, window, cx| {
+                    this.search_open = true;
+                    let query = query.clone();
+                    this.search_input
+                        .update(cx, |state, cx| state.set_value(query, window, cx));
+                    this.run_search(cx);
+                }))
             })
             .collect();
         [
             row()
-                .child(self.list_card(colors, "dashboard.recent", recent))
-                .child(self.list_card(colors, "dashboard.tasks", tasks)),
+                .child(self.list_card(colors, AppIcon::History, "dashboard.recent", recent))
+                .child(self.list_card(colors, AppIcon::CheckboxChecked, "dashboard.tasks", tasks)),
             row()
-                .child(self.list_card(colors, "dashboard.tables", tables))
-                .child(self.list_card(colors, "dashboard.tags", tags)),
+                .child(self.list_card(colors, AppIcon::TableFile, "dashboard.tables", tables))
+                .child(self.list_card(
+                    colors,
+                    AppIcon::MultiSelectProperty,
+                    "dashboard.tags",
+                    tags,
+                )),
         ]
     }
 

@@ -480,6 +480,16 @@ impl DocumentStore {
         // ณ จุดนี้ move และการแทน backlink commit ไปแล้ว directory sync ล้มเหลวจึง
         // คืนเป็น "ยังไม่เกิด" ไม่ได้: caller อาจ retry แล้วเจอ `Missing` ทั้งที่ rename สำเร็จ
         // durability เป็น best-effort ตรงนี้ ระบบไฟล์ยังรายงาน move ที่ commit แล้วให้ caller
+        // ไอคอนที่เลือกไว้ตามไฟล์ไปด้วย
+        let (old, new) = (from.to_string_lossy(), to.to_string_lossy());
+        let moved = crate::state::icons(&self.root).and_then(|all| match all.get(old.as_ref()) {
+            Some(icon) => crate::state::set_icon(&self.root, &new, Some(icon))
+                .and_then(|()| crate::state::set_icon(&self.root, &old, None)),
+            None => Ok(()),
+        });
+        if let Err(error) = moved {
+            crate::log::write(&error);
+        }
         if let Err(error) = crate::history::rename(&self.root, from, to) {
             crate::log::write(&format!("history: {}: {error}", from.display()));
         }

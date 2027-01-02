@@ -16,8 +16,10 @@ pub fn icon_px(font_px: f32) -> f32 {
     (font_px * 1.25).round().clamp(14.0, 30.0)
 }
 
-pub const RADIUS_SM: f32 = 4.0;
-pub const RADIUS_MD: f32 = 8.0;
+pub const RADIUS_SM: f32 = 8.0;
+pub const RADIUS_MD: f32 = 10.0;
+/// การ์ดและแผงลอย
+pub const RADIUS_LG: f32 = 16.0;
 
 pub const SPACE_XS: f32 = 4.0;
 pub const SPACE_SM: f32 = 8.0;

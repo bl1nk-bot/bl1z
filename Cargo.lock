@@ -5914,6 +5914,7 @@ name = "plugin"
 version = "0.1.0"
 dependencies = [
  "bl1z",
+ "rust-embed",
  "serde",
  "serde_json",
 ]

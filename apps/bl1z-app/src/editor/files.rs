@@ -1,18 +1,23 @@
 //! แถบไฟล์ของ vault แบบต้นไม้: ลูกศรกางโฟลเดอร์ เส้นไกด์บอกชั้น แถบปุ่มด้านบน ชื่อ vault ด้านล่าง
 
+use super::ui::chrome;
 use super::EditorView;
+use crate::icons::AppIcon;
 use crate::metrics;
 use crate::palette::Palette;
+use gpui::component::tooltip::Tooltip;
 use gpui::prelude::*;
 use gpui::{
-    div, px, svg, uniform_list, AnyElement, Context, PathPromptOptions, SharedString, Window,
+    div, px, uniform_list, AnyElement, Context, MouseButton, PathPromptOptions, SharedString,
+    Window,
 };
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 const INDENT: f32 = 16.0;
-const ROW: f32 = 26.0;
-const GLYPH: f32 = 14.0;
+const ROW: f32 = 30.0;
+const GLYPH: f32 = 16.0;
+const CHEVRON: f32 = 12.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
@@ -94,6 +99,24 @@ impl EditorView {
             .root
             .as_deref()
             .map_or_else(Vec::new, |root| list(Path::new(root), &self.expanded));
+        let chosen = self
+            .settings
+            .workspace
+            .root
+            .as_deref()
+            .map(|root| bl1z_core::state::icons(Path::new(root)));
+        let chosen = match chosen {
+            Some(Ok(chosen)) => chosen,
+            Some(Err(error)) => {
+                bl1z_core::log::write(&error);
+                Default::default()
+            }
+            None => Default::default(),
+        };
+        if chosen != self.custom_icons {
+            self.custom_icons = chosen;
+            cx.notify();
+        }
         if files != self.files {
             self.files = files;
             cx.notify();
@@ -191,11 +214,6 @@ impl EditorView {
         let entry = self.files.get(index)?;
         let colors = Palette::from(cx);
         let active = self.shown_file() == Some(entry.path.as_path());
-        // ตารางแสดงชนิดเป็นป้ายท้ายแถว ชื่อไม่มีนามสกุล
-        let badge = (!entry.is_dir && is_table(&entry.path))
-            .then(|| entry.path.extension())
-            .flatten()
-            .map(|e| e.to_string_lossy().to_uppercase());
         let name = if entry.is_dir {
             entry.path.file_name()
         } else {
@@ -203,22 +221,27 @@ impl EditorView {
         };
         let chevron = entry.is_dir.then(|| {
             let icon = if self.expanded.contains(&entry.path) {
-                "icons/chevron-down.svg"
+                AppIcon::ChevronDown
             } else {
-                "icons/chevron-right.svg"
+                AppIcon::ChevronRight
             };
-            svg().path(icon).size(px(GLYPH)).text_color(colors.muted)
+            chrome(icon).size(px(CHEVRON)).text_color(colors.muted)
         });
+        let icon = self
+            .path_icon(&entry.path, entry.is_dir)
+            .size(px(GLYPH))
+            .text_color(if active { colors.accent } else { colors.muted });
         // หนึ่งช่องต่อชั้น เส้นซ้ายของช่องคือเส้นไกด์ของโฟลเดอร์แม่
         let guides = (0..entry.depth).map(|_| {
             div()
                 .flex_shrink_0()
-                .ml(px(GLYPH / 2.))
-                .w(px(INDENT - GLYPH / 2.))
+                .ml(px(CHEVRON / 2.))
+                .w(px(INDENT - CHEVRON / 2.))
                 .h_full()
                 .border_l_1()
                 .border_color(colors.border)
         });
+        let picked = entry.path.to_string_lossy().into_owned();
         Some(
             div()
                 .id(SharedString::from(format!("file-{index}")))
@@ -228,13 +251,16 @@ impl EditorView {
                 .flex()
                 .flex_row()
                 .items_center()
-                .rounded(px(metrics::RADIUS_SM))
+                .gap(px(metrics::SPACE_XS))
+                .px(px(metrics::SPACE_XS))
+                .rounded(px(metrics::RADIUS_MD))
                 .text_size(px(metrics::FONT_UI))
                 .text_color(colors.sidebar_text)
                 .when(active, |row| row.bg(colors.selection))
                 .hover(|row| row.bg(colors.surface))
                 .children(guides)
-                .child(div().flex_shrink_0().w(px(GLYPH + 4.)).children(chevron))
+                .child(div().flex_shrink_0().w(px(CHEVRON)).children(chevron))
+                .child(div().flex_shrink_0().child(icon))
                 .child(
                     div()
                         .flex_1()
@@ -246,50 +272,48 @@ impl EditorView {
                             name.unwrap_or_default().to_string_lossy().into_owned(),
                         )),
                 )
-                .children(badge.map(|badge| {
-                    div()
-                        .flex_shrink_0()
-                        .px(px(metrics::SPACE_XS))
-                        .text_color(colors.muted)
-                        .child(SharedString::from(badge))
-                }))
                 .on_click(cx.listener(move |this, _ev, window, cx| {
                     this.open_entry(index, window, cx);
                 }))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, _ev, window, cx| {
+                        this.open_icon_picker(picked.clone(), window, cx);
+                    }),
+                )
                 .into_any_element(),
         )
     }
 
     pub(super) fn file_tree(&self, cx: &mut Context<Self>) -> AnyElement {
         let colors = Palette::from(cx);
-        let tool = |id: &'static str, icon: &'static str| {
-            div()
-                .id(id)
-                .cursor_pointer()
-                .p(px(metrics::SPACE_XS))
-                .rounded(px(metrics::RADIUS_SM))
-                .hover(|b| b.bg(colors.surface))
-                .child(svg().path(icon).size(px(16.)).text_color(colors.muted))
-        };
         let toolbar = div()
             .flex()
             .flex_row()
             .justify_center()
-            .gap(px(metrics::SPACE_MD))
-            .py(px(metrics::SPACE_XS))
-            .border_b_1()
-            .border_color(colors.border)
+            .gap(px(metrics::SPACE_SM))
             .child(
-                tool("new-note", "icons/plus.svg")
-                    .on_click(cx.listener(|this, _ev, window, cx| this.new_note(window, cx))),
+                self.icon_button(
+                    "new-note",
+                    AppIcon::NewDocument,
+                    self.i18n.t("ui.new_note").to_owned(),
+                    false,
+                    &colors,
+                )
+                .on_click(cx.listener(|this, _ev, window, cx| this.new_note(window, cx))),
             )
             .child(
-                tool("collapse-all", "icons/chevrons-up-down.svg").on_click(cx.listener(
-                    |this, _ev, _window, cx| {
-                        this.expanded.clear();
-                        this.refresh_files(cx);
-                    },
-                )),
+                self.icon_button(
+                    "collapse-all",
+                    AppIcon::CollapseAll,
+                    self.i18n.t("ui.collapse").to_owned(),
+                    false,
+                    &colors,
+                )
+                .on_click(cx.listener(|this, _ev, _window, cx| {
+                    this.expanded.clear();
+                    this.refresh_files(cx);
+                })),
             );
 
         let rows = uniform_list(
@@ -309,6 +333,7 @@ impl EditorView {
                     .map_or_else(|| root.to_owned(), |n| n.to_string_lossy().into_owned())
             },
         );
+        let tip = self.i18n.t("files.open_folder").to_owned();
         let footer = div()
             .id("open-folder")
             .cursor_pointer()
@@ -316,20 +341,18 @@ impl EditorView {
             .flex_row()
             .items_center()
             .gap(px(metrics::SPACE_SM))
-            .p(px(metrics::SPACE_XS))
-            .rounded(px(metrics::RADIUS_SM))
-            .border_t_1()
-            .border_color(colors.border)
+            .p(px(metrics::SPACE_SM))
+            .rounded(px(metrics::RADIUS_MD))
+            .bg(colors.surface)
             .text_size(px(metrics::FONT_UI))
             .text_color(colors.sidebar_text)
-            .hover(|b| b.bg(colors.surface))
             .child(
-                svg()
-                    .path("icons/folder-open.svg")
+                chrome(AppIcon::OpenFolder)
                     .size(px(GLYPH))
                     .text_color(colors.muted),
             )
             .child(SharedString::from(vault_name))
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             .on_click(cx.listener(|this, _ev, window, cx| this.choose_folder(window, cx)));
 
         div()
@@ -338,7 +361,7 @@ impl EditorView {
             .flex()
             .flex_col()
             .gap(px(metrics::SPACE_XS))
-            .pt(px(metrics::SPACE_MD))
+            .pt(px(metrics::SPACE_SM))
             .child(toolbar)
             .child(rows)
             .child(footer)

@@ -37,6 +37,7 @@ mod files;
 mod recovery;
 mod remote;
 mod screenshot;
+mod ui;
 
 /// แผงที่เปิดจากปุ่ม sidebar (เปิดได้ทีละแผง)
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -98,6 +99,12 @@ pub struct EditorView {
     marker_file: MarkerFile,
     current_path: Option<String>,
     dashboard: dashboard::Dashboard,
+    /// ไอคอนที่ผู้ใช้เลือก และ path ที่กำลังเลือกไอคอนอยู่
+    custom_icons: std::collections::BTreeMap<String, String>,
+    icon_target: Option<String>,
+    icon_search: Entity<InputState>,
+    all_icons: Rc<Vec<String>>,
+    _icon_sub: Subscription,
     /// รายการในแถบไฟล์ และโฟลเดอร์ที่กางอยู่
     files: Vec<files::Entry>,
     expanded: std::collections::BTreeSet<PathBuf>,
@@ -133,6 +140,13 @@ impl EditorView {
         let find_replacement =
             cx.new(|cx| InputState::new(window, cx).placeholder(text("find.replace")));
 
+        let icon_search =
+            cx.new(|cx| InputState::new(window, cx).placeholder(text("ui.search_icons")));
+        let icon_sub = cx.subscribe(&icon_search, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
         let engine = CompletionEngine::new(autocomplete::default_symbols());
         let marker_file = MarkerFile::open(marker_store_path());
         // ไฟล์ markers เสียตอนเปิด: ลง log เท่านั้น ผู้ใช้เห็นเมื่อการบันทึกครั้งถัดไปไม่สำเร็จ
@@ -190,6 +204,11 @@ impl EditorView {
             marker_file,
             current_path: None,
             dashboard: None,
+            custom_icons: Default::default(),
+            icon_target: None,
+            icon_search,
+            all_icons: Default::default(),
+            _icon_sub: icon_sub,
             files: Vec::new(),
             expanded: Default::default(),
             recovery: None,
@@ -860,7 +879,11 @@ impl EditorView {
                     div()
                         .id(SharedString::from(format!("tab-close-{index}")))
                         .cursor_pointer()
-                        .child("×")
+                        .child(
+                            ui::chrome(icons::AppIcon::Close)
+                                .size(px(12.))
+                                .text_color(colors.muted),
+                        )
                         .on_click(cx.listener(move |this, _ev, window, cx| {
                             this.close_tab(index, window, cx);
                         })),
@@ -981,7 +1004,6 @@ impl Render for EditorView {
             background: bg,
             text: fg,
             sidebar,
-            sidebar_text: sidebar_fg,
             muted: muted_fg,
             accent,
             popover,
@@ -1340,6 +1362,7 @@ impl Render for EditorView {
             Editor::new(&self.editor).h_full().into_any_element()
         };
 
+        let colors = Palette::from(cx);
         let find_bar = div()
             .mx(px(metrics::SPACE_MD))
             .mb(px(metrics::SPACE_XS))
@@ -1355,30 +1378,60 @@ impl Render for EditorView {
             .gap(px(metrics::SPACE_XS))
             .child(div().flex_1().child(Input::new(&self.find_input)))
             .child(div().flex_1().child(Input::new(&self.find_replacement)))
-            .child(find_button(
-                "Prev",
-                cx.listener(|this, _ev, _window, cx| this.find_step(true, cx)),
-            ))
-            .child(find_button(
-                "Next",
-                cx.listener(|this, _ev, _window, cx| this.find_step(false, cx)),
-            ))
-            .child(find_button(
-                "Replace",
-                cx.listener(|this, _ev, window, cx| this.replace_one(window, cx)),
-            ))
-            .child(find_button(
-                "All",
-                cx.listener(|this, _ev, window, cx| this.replace_every(window, cx)),
-            ))
-            .child(find_button(
-                "Close",
-                cx.listener(|this, _ev, _window, cx| {
+            .child(
+                self.icon_button(
+                    "find-prev",
+                    icons::AppIcon::ArrowUp,
+                    self.i18n.t("ui.prev").to_owned(),
+                    false,
+                    &colors,
+                )
+                .on_click(cx.listener(|this, _ev, _window, cx| this.find_step(true, cx))),
+            )
+            .child(
+                self.icon_button(
+                    "find-next",
+                    icons::AppIcon::ArrowDown,
+                    self.i18n.t("ui.next").to_owned(),
+                    false,
+                    &colors,
+                )
+                .on_click(cx.listener(|this, _ev, _window, cx| this.find_step(false, cx))),
+            )
+            .child(
+                self.icon_button(
+                    "find-replace",
+                    icons::AppIcon::Replace,
+                    self.i18n.t("ui.replace").to_owned(),
+                    false,
+                    &colors,
+                )
+                .on_click(cx.listener(|this, _ev, window, cx| this.replace_one(window, cx))),
+            )
+            .child(
+                self.icon_button(
+                    "find-replace-all",
+                    icons::AppIcon::ReplaceAll,
+                    self.i18n.t("ui.replace_all").to_owned(),
+                    false,
+                    &colors,
+                )
+                .on_click(cx.listener(|this, _ev, window, cx| this.replace_every(window, cx))),
+            )
+            .child(
+                self.icon_button(
+                    "find-close",
+                    icons::AppIcon::Close,
+                    self.i18n.t("ui.close").to_owned(),
+                    false,
+                    &colors,
+                )
+                .on_click(cx.listener(|this, _ev, _window, cx| {
                     this.find_open = false;
                     this.editor.update(cx, |state, cx| state.close_search(cx));
                     cx.notify();
-                }),
-            ));
+                })),
+            );
 
         let mut editor_area = div()
             .flex_1()
@@ -1391,8 +1444,53 @@ impl Render for EditorView {
             editor_area = editor_area.child(popup);
         }
 
+        let shown = self.shown_file().map(Path::to_path_buf);
+        let title = shown.as_deref().and_then(Path::file_stem).map_or_else(
+            || {
+                let key = if self.dashboard.is_some() {
+                    "nav.dashboard"
+                } else {
+                    "editor.untitled"
+                };
+                self.i18n.t(key).to_owned()
+            },
+            |name| name.to_string_lossy().into_owned(),
+        );
+        // ไอคอนหน้าชื่อโน้ต กดเพื่อเลือกไอคอน
+        let title_icon = match &shown {
+            Some(path) => {
+                let target = path.to_string_lossy().into_owned();
+                let tip = self.i18n.t("ui.choose_icon").to_owned();
+                div()
+                    .id("title-icon")
+                    .cursor_pointer()
+                    .p(px(metrics::SPACE_XS))
+                    .rounded(px(metrics::RADIUS_MD))
+                    .hover(|b| b.bg(colors.surface))
+                    .child(self.path_icon(path, false).size(px(20.)).text_color(accent))
+                    .tooltip(move |window, cx| {
+                        gpui::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                    })
+                    .on_click(cx.listener(move |this, _ev, window, cx| {
+                        this.open_icon_picker(target.clone(), window, cx);
+                    }))
+                    .into_any_element()
+            }
+            None => ui::chrome(icons::AppIcon::Dashboard)
+                .size(px(20.))
+                .text_color(muted_fg)
+                .into_any_element(),
+        };
+        let theme_tip = self.i18n.format("ui.theme", &[("name", &current_theme)]);
+        let star_tip = self.i18n.t("starred.star").to_owned();
+        let (mode_icon, mode_key) = if self.preview_open {
+            (icons::AppIcon::Preview, "mode.preview")
+        } else {
+            (icons::AppIcon::Edit, "mode.edit")
+        };
+
         let header = div()
-            .h(px(48.))
+            .h(px(52.))
             .px(px(metrics::SPACE_MD))
             .bg(bg)
             .flex()
@@ -1404,136 +1502,72 @@ impl Render for EditorView {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(metrics::SPACE_SM))
-                    .child(
-                        icons::in_app(
-                            icons::AppIcon::Document,
-                            icons::IconState::Idle,
-                            self.settings.icons.style,
-                        )
-                        .size(px(16.))
-                        .text_color(muted_fg),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(crate::metrics::FONT_UI))
-                            .child(SharedString::from(
-                                self.shown_file().and_then(Path::file_stem).map_or_else(
-                                    || {
-                                        let key = if self.dashboard.is_some() {
-                                            "nav.dashboard"
-                                        } else {
-                                            "editor.untitled"
-                                        };
-                                        self.i18n.t(key).to_owned()
-                                    },
-                                    |name| name.to_string_lossy().into_owned(),
-                                ),
-                            )),
-                    ),
+                    .gap(px(metrics::SPACE_XS))
+                    .child(title_icon)
+                    .child(div().text_size(px(15.)).child(SharedString::from(title))),
             )
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(metrics::SPACE_SM))
+                    .gap(px(2.))
                     .child(
-                        div()
-                            .id("search-toggle")
-                            .px(px(metrics::SPACE_SM))
-                            .py(px(metrics::SPACE_XS))
-                            .rounded(px(metrics::RADIUS_SM))
-                            .child(
-                                icons::in_app(
-                                    icons::AppIcon::Search,
-                                    icons::IconState::Idle,
-                                    self.settings.icons.style,
-                                )
-                                .size(px(16.))
-                                .text_color(muted_fg),
-                            )
-                            .on_click(cx.listener(|this, _ev, _window, cx| {
-                                this.search_open = !this.search_open;
-                                cx.notify();
-                            })),
+                        self.icon_button(
+                            "search-toggle",
+                            icons::AppIcon::Search,
+                            self.i18n.t("nav.search").to_owned(),
+                            self.search_open,
+                            &colors,
+                        )
+                        .on_click(cx.listener(|this, _ev, _window, cx| {
+                            this.search_open = !this.search_open;
+                            cx.notify();
+                        })),
                     )
                     .child(
-                        div()
-                            .id("theme-toggle")
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(metrics::SPACE_XS))
-                            .px(px(metrics::SPACE_SM))
-                            .py(px(metrics::SPACE_XS))
-                            .rounded(px(metrics::RADIUS_SM))
-                            .child(
-                                icons::in_app(
-                                    icons::AppIcon::Theme,
-                                    icons::IconState::Idle,
-                                    self.settings.icons.style,
-                                )
-                                .size(px(16.))
-                                .text_color(muted_fg),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(crate::metrics::FONT_UI))
-                                    .text_color(muted_fg)
-                                    .child(current_theme),
-                            )
-                            .on_click(cx.listener(|this, _ev, _window, cx| {
-                                this.theme_open = !this.theme_open;
-                                cx.notify();
-                            })),
+                        self.icon_button(
+                            "theme-toggle",
+                            icons::AppIcon::Theme,
+                            theme_tip,
+                            self.theme_open,
+                            &colors,
+                        )
+                        .on_click(cx.listener(|this, _ev, _window, cx| {
+                            this.theme_open = !this.theme_open;
+                            cx.notify();
+                        })),
                     )
                     .child(
                         div()
                             .id("star-toggle")
+                            .cursor_pointer()
                             .flex()
-                            .flex_row()
                             .items_center()
-                            .gap(px(metrics::SPACE_XS))
-                            .px(px(metrics::SPACE_SM))
-                            .py(px(metrics::SPACE_XS))
-                            .rounded(px(metrics::RADIUS_SM))
+                            .justify_center()
+                            .size(px(32.))
+                            .rounded(px(metrics::RADIUS_MD))
+                            .hover(|b| b.bg(colors.surface))
                             .child(star.size(px(18.)).text_color(star_color))
-                            .child(
-                                div()
-                                    .text_size(px(crate::metrics::FONT_UI))
-                                    .text_color(muted_fg)
-                                    .child(SharedString::from(
-                                        self.i18n.t("starred.star").to_owned(),
-                                    )),
-                            )
+                            .tooltip(move |window, cx| {
+                                gpui::component::tooltip::Tooltip::new(star_tip.clone())
+                                    .build(window, cx)
+                            })
                             .on_click(cx.listener(|this, _ev, _window, cx| {
                                 this.toggle_star(cx);
                             })),
                     )
                     .child(
-                        div()
-                            .id("preview-toggle")
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(metrics::SPACE_XS))
-                            .px(px(metrics::SPACE_SM))
-                            .py(px(metrics::SPACE_XS))
-                            .rounded(px(metrics::RADIUS_SM))
-                            .child(
-                                div()
-                                    .text_size(px(crate::metrics::FONT_UI))
-                                    .text_color(if self.preview_open { accent } else { muted_fg })
-                                    .child(SharedString::from(self.i18n.t(if self.preview_open {
-                                        "mode.preview"
-                                    } else {
-                                        "mode.edit"
-                                    }))),
-                            )
-                            .on_click(cx.listener(|this, _ev, window, cx| {
-                                this.toggle_preview(window, cx);
-                            })),
+                        self.icon_button(
+                            "preview-toggle",
+                            mode_icon,
+                            self.i18n.t(mode_key).to_owned(),
+                            self.preview_open,
+                            &colors,
+                        )
+                        .on_click(cx.listener(|this, _ev, window, cx| {
+                            this.toggle_preview(window, cx);
+                        })),
                     ),
             );
 
@@ -1629,6 +1663,9 @@ impl Render for EditorView {
         }
         if self.find_open && !self.table_open {
             main_col = main_col.child(find_bar);
+        }
+        if let Some(panel) = self.icon_picker(cx) {
+            main_col = main_col.child(panel);
         }
         if let Some(panel) = self.recovery_panel(cx) {
             main_col = main_col.child(panel);
@@ -1752,49 +1789,70 @@ impl Render for EditorView {
                                     .child(SharedString::from(self.i18n.t("app.name").to_owned())),
                             ),
                     )
-                    .child(nav_item(
-                        "nav-search",
-                        icons::AppIcon::Search,
-                        self.i18n.t("nav.search"),
-                        self.search_open,
-                        self.settings.icons.style,
-                        (sidebar_fg, selection),
-                        cx.listener(|this, _ev, _window, cx| {
-                            this.search_open = !this.search_open;
-                            cx.notify();
-                        }),
-                    ))
-                    .child(nav_item(
-                        "nav-agent",
-                        icons::AppIcon::Agent,
-                        self.i18n.t("nav.agent"),
-                        self.side_panel == SidePanel::Agent,
-                        self.settings.icons.style,
-                        (sidebar_fg, selection),
-                        cx.listener(|this, _ev, _window, cx| {
-                            this.toggle_panel(SidePanel::Agent, cx)
-                        }),
-                    ))
-                    .child(nav_item(
-                        "nav-dashboard",
-                        icons::AppIcon::Dashboard,
-                        self.i18n.t("nav.dashboard"),
-                        self.dashboard.is_some(),
-                        self.settings.icons.style,
-                        (sidebar_fg, selection),
-                        cx.listener(|this, _ev, _window, cx| this.toggle_dashboard(cx)),
-                    ))
-                    .child(nav_item(
-                        "nav-starred",
-                        icons::AppIcon::Star,
-                        self.i18n.t("nav.starred"),
-                        self.side_panel == SidePanel::Starred,
-                        self.settings.icons.style,
-                        (sidebar_fg, selection),
-                        cx.listener(|this, _ev, _window, cx| {
-                            this.toggle_panel(SidePanel::Starred, cx)
-                        }),
-                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .justify_between()
+                            .p(px(metrics::SPACE_XS))
+                            .rounded(px(metrics::RADIUS_LG))
+                            .bg(colors.surface)
+                            .child(
+                                self.icon_button(
+                                    "nav-search",
+                                    icons::AppIcon::Search,
+                                    self.i18n.t("nav.search").to_owned(),
+                                    self.search_open,
+                                    &colors,
+                                )
+                                .on_click(cx.listener(
+                                    |this, _ev, _window, cx| {
+                                        this.search_open = !this.search_open;
+                                        cx.notify();
+                                    },
+                                )),
+                            )
+                            .child(
+                                self.icon_button(
+                                    "nav-dashboard",
+                                    icons::AppIcon::Dashboard,
+                                    self.i18n.t("nav.dashboard").to_owned(),
+                                    self.dashboard.is_some(),
+                                    &colors,
+                                )
+                                .on_click(
+                                    cx.listener(|this, _ev, _window, cx| this.toggle_dashboard(cx)),
+                                ),
+                            )
+                            .child(
+                                self.icon_button(
+                                    "nav-starred",
+                                    icons::AppIcon::Star,
+                                    self.i18n.t("nav.starred").to_owned(),
+                                    self.side_panel == SidePanel::Starred,
+                                    &colors,
+                                )
+                                .on_click(cx.listener(
+                                    |this, _ev, _window, cx| {
+                                        this.toggle_panel(SidePanel::Starred, cx)
+                                    },
+                                )),
+                            )
+                            .child(
+                                self.icon_button(
+                                    "nav-agent",
+                                    icons::AppIcon::Agent,
+                                    self.i18n.t("nav.agent").to_owned(),
+                                    self.side_panel == SidePanel::Agent,
+                                    &colors,
+                                )
+                                .on_click(cx.listener(
+                                    |this, _ev, _window, cx| {
+                                        this.toggle_panel(SidePanel::Agent, cx)
+                                    },
+                                )),
+                            ),
+                    )
                     .child(self.file_tree(cx))
                     .when(!mark_rows.is_empty(), |sidebar| {
                         sidebar
@@ -1862,64 +1920,6 @@ fn mark_row(
         .on_click(cx.listener(move |this, _ev, window, cx| {
             this.goto_line(line, window, cx);
         }))
-        .into_any_element()
-}
-
-/// ปุ่มใน sidebar: แสดงพื้นหลัง `selection` เมื่อแผงหรือหน้าของมันเปิดอยู่
-fn nav_item(
-    id: &'static str,
-    icon: icons::AppIcon,
-    label: &str,
-    active: bool,
-    policy: crate::settings::IconStyleSetting,
-    (fg, selection): (Hsla, Hsla),
-    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
-) -> impl IntoElement {
-    div()
-        .id(id)
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(metrics::SPACE_SM))
-        .px(px(metrics::SPACE_SM))
-        .py(px(metrics::SPACE_XS))
-        .rounded(px(metrics::RADIUS_SM))
-        .when(active, |item| item.bg(selection))
-        .child(
-            icons::in_app(
-                icon,
-                if active {
-                    icons::IconState::Active
-                } else {
-                    icons::IconState::Idle
-                },
-                policy,
-            )
-            .size(px(metrics::icon_px(crate::metrics::FONT_UI)))
-            .text_color(fg),
-        )
-        .child(
-            div()
-                .text_size(px(crate::metrics::FONT_UI))
-                .text_color(fg)
-                .child(SharedString::from(label.to_owned())),
-        )
-        .on_click(on_click)
-}
-
-/// ปุ่มเล็ก ๆ ของ find bar
-fn find_button(
-    label: &'static str,
-    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
-) -> AnyElement {
-    div()
-        .id(SharedString::from(format!("find-{label}")))
-        .px(px(metrics::SPACE_SM))
-        .py(px(2.))
-        .rounded(px(metrics::RADIUS_SM))
-        .text_size(px(12.))
-        .child(label)
-        .on_click(on_click)
         .into_any_element()
 }
 

@@ -15,11 +15,22 @@ use std::borrow::Cow;
 #[folder = "assets/fluent"]
 struct FluentAssets;
 
+/// path ของไอคอนจากปลั๊กอิน: `pack/<ชุด>:<ชื่อ>`
+pub const PACK_PREFIX: &str = "pack/";
+
+/// โฟลเดอร์ชุดไอคอนของผู้ใช้
+pub fn user_packs() -> std::path::PathBuf {
+    bl1z_core::config::config_dir().join("icon-packs")
+}
+
 /// asset source ที่ส่งให้ `Application::with_assets`
 pub struct AppAssets;
 
 impl AssetSource for AppAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if let Some(id) = path.strip_prefix(PACK_PREFIX) {
+            return Ok(plugin::icons::load(&user_packs(), id));
+        }
         if let Some(file) = FluentAssets::get(path) {
             return Ok(Some(file.data));
         }

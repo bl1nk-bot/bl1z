@@ -242,3 +242,62 @@ pub fn add_bookmark(root: &Path, entry: Value) -> Result<(), String> {
     all.push(entry);
     save(&bookmark_path(root), &Value::Array(all))
 }
+
+fn icon_path(root: &Path) -> PathBuf {
+    root.join(".bl1z/icons.json")
+}
+
+/// ไอคอนที่ผู้ใช้เลือกของแต่ละ path ใน vault
+///
+/// # Arguments
+///
+/// * `root` - โฟลเดอร์ vault
+///
+/// # Returns
+///
+/// path สัมพัทธ์ → ชื่อไอคอน
+///
+/// # Examples
+///
+/// ```
+/// let dir = tempfile::tempdir().unwrap();
+/// bl1z_core::state::set_icon(dir.path(), "a.md", Some("rocket")).unwrap();
+/// assert_eq!(bl1z_core::state::icons(dir.path()).unwrap()["a.md"], "rocket");
+/// bl1z_core::state::set_icon(dir.path(), "a.md", None).unwrap();
+/// assert!(bl1z_core::state::icons(dir.path()).unwrap().is_empty());
+/// ```
+pub fn icons(root: &Path) -> Result<std::collections::BTreeMap<String, String>, String> {
+    let path = icon_path(root);
+    match load(&path)? {
+        Value::Null => Ok(Default::default()),
+        value => serde_json::from_value(value)
+            .map_err(|error| format!("invalid {}: {error}", path.display())),
+    }
+}
+
+/// ตั้งหรือลบ (`None`) ไอคอนของ path
+///
+/// # Arguments
+///
+/// * `root` - โฟลเดอร์ vault
+/// * `item` - path สัมพัทธ์ของไฟล์หรือโฟลเดอร์
+/// * `icon` - ชื่อไอคอน
+///
+/// # Returns
+///
+/// `Ok(())` หรือข้อความ error (ไฟล์เดิมเสีย = ไม่เขียนทับ)
+///
+/// # Examples
+///
+/// ```
+/// let dir = tempfile::tempdir().unwrap();
+/// bl1z_core::state::set_icon(dir.path(), "folder", Some("home")).unwrap();
+/// ```
+pub fn set_icon(root: &Path, item: &str, icon: Option<&str>) -> Result<(), String> {
+    let mut all = icons(root)?;
+    match icon {
+        Some(name) => all.insert(item.to_owned(), name.to_owned()),
+        None => all.remove(item),
+    };
+    save(&icon_path(root), &json!(all))
+}

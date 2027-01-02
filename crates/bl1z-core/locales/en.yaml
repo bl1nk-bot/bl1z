@@ -81,6 +81,18 @@ dashboard:
   tags: "Top tags"
   nothing: "Nothing here yet."
   no_vault: "Open a folder to see its overview."
+ui:
+  theme: "Theme: {name}"
+  prev: "Previous match"
+  next: "Next match"
+  replace: "Replace"
+  replace_all: "Replace all"
+  close: "Close"
+  new_note: "New note"
+  collapse: "Collapse all folders"
+  choose_icon: "Choose icon"
+  icon_default: "Use the default icon"
+  search_icons: "Search icons…"
 theme:
   restart: Restart to load new themes
 notice:
