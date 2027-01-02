@@ -519,7 +519,7 @@ ARGS:
 EXAMPLES:
     bl1z plugin install https://example.com/plugin.yaml
     bl1z plugin install github:bl1nk-bot/bl1z
-    bl1z plugin install bl1nk42/bl1z plugin/math_extra
+    bl1z plugin install user/repo/subdir
 ";
 
 const LIST_HELP: &str = "\

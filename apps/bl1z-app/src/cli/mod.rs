@@ -30,13 +30,13 @@ ARGS:
 
 OPTIONS:
     -v, --var <NAME=VALUE>    Set a context variable (can be repeated)
-    -p, --plugin <PATH>       Load a JSON plugin manifest (can be repeated)
+    -p, --plugin <PATH>       Load a plugin.yaml manifest (can be repeated)
     -h, --help                Print help
 
 EXAMPLES:
     bl1z eval 'sum([1, 2, 3]) > 5'
     bl1z eval -v rate=0.2 '1000 * (1 - rate)'
-    bl1z eval -p examples/plugins/math_extra.json 'mod(10, 3)'
+    bl1z eval -p ./my-plugin/plugin.yaml 'my_function(10, 3)'
 ";
 
 const REPL_HELP: &str = "\
@@ -47,7 +47,7 @@ USAGE:
 
 OPTIONS:
     -v, --var <NAME=VALUE>    Set a context variable (can be repeated)
-    -p, --plugin <PATH>       Load a JSON plugin manifest (can be repeated)
+    -p, --plugin <PATH>       Load a plugin.yaml manifest (can be repeated)
     -h, --help                Print help
 
 EXAMPLES:
