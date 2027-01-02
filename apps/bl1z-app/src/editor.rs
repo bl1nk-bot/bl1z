@@ -41,6 +41,7 @@ mod recovery;
 mod remote;
 mod screenshot;
 mod settings_page;
+mod settings_window;
 mod ui;
 
 /// แผงที่เปิดจากปุ่ม sidebar (เปิดได้ทีละแผง)
@@ -68,15 +69,19 @@ pub struct EditorView {
     /// รายการในแผงดาว ตรวจไฟล์บนดิสก์ตอนเปิดแผงและตอนติด/ถอดดาว ไม่ใช่ทุกครั้งที่วาด
     starred: Vec<PathBuf>,
     /// หน้าตั้งค่าที่เปิดอยู่ (None = หน้าทำงานปกติ)
-    settings_page: Option<settings_page::Page>,
-    settings_search: Entity<InputState>,
+    settings_page: settings_page::Page,
+    /// ช่องค้นของหน้าต่างตั้งค่า (สร้างใหม่ทุกครั้งที่เปิดหน้าต่าง)
+    settings_search: Option<Entity<InputState>>,
+    settings_sub: Option<gpui::Subscription>,
+    settings_window: Option<gpui::AnyWindowHandle>,
+    main_window: gpui::AnyWindowHandle,
     file_menu: Option<file_menu::FileMenu>,
     rename_input: Entity<InputState>,
     /// focus ของหน้าต่างเมื่อไม่มีช่องกรอก ให้ Esc ทำงาน
     root_focus: FocusHandle,
     /// ข้อความแจ้งผลสำเร็จ (คนละสีกับ error)
     pending_info: Vec<String>,
-    _settings_subs: [Subscription; 2],
+    _rename_sub: Subscription,
     search_open: bool,
     search_input: Entity<InputState>,
     find_open: bool,
@@ -157,13 +162,6 @@ impl EditorView {
         let find_replacement =
             cx.new(|cx| InputState::new(window, cx).placeholder(text("find.replace")));
 
-        let settings_search =
-            cx.new(|cx| InputState::new(window, cx).placeholder(text("settings.search")));
-        let settings_sub = cx.subscribe(&settings_search, |_, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                cx.notify();
-            }
-        });
         let rename_input = cx.new(|cx| InputState::new(window, cx));
         let rename_sub = cx.subscribe_in(
             &rename_input,
@@ -205,6 +203,15 @@ impl EditorView {
             }
         });
 
+        // ปิดหน้าต่างเขียน = ปิดหน้าต่างตั้งค่าตาม ไม่ให้ค้างโดดเดี่ยว
+        let this = cx.weak_entity();
+        window.on_window_should_close(cx, move |_, cx| {
+            if let Ok(Some(settings)) = this.read_with(cx, |this, _| this.settings_window) {
+                let _ = settings.update(cx, |_, window, _| window.remove_window());
+            }
+            true
+        });
+
         Self {
             editor,
             engine,
@@ -213,13 +220,16 @@ impl EditorView {
             selected: 0,
             side_panel: SidePanel::None,
             starred: Vec::new(),
-            settings_page: None,
-            settings_search,
+            settings_page: settings_page::Page::Appearance,
+            settings_search: None,
+            settings_sub: None,
+            settings_window: None,
+            main_window: window.window_handle(),
             file_menu: None,
             rename_input,
             root_focus: cx.focus_handle(),
             pending_info: Vec::new(),
-            _settings_subs: [settings_sub, rename_sub],
+            _rename_sub: rename_sub,
             search_open: false,
             search_input,
             find_open: false,
@@ -543,6 +553,7 @@ impl EditorView {
         let dark = self.settings.is_dark();
         themes::apply_named(cx, &self.settings.theme, dark);
         crate::fonts::apply(cx, &self.settings);
+        cx.refresh_windows();
         cx.notify();
     }
 
@@ -834,7 +845,6 @@ impl EditorView {
     fn toggle_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let open = !self.search_open;
         self.close_panels(cx);
-        self.settings_page = None;
         self.search_open = open;
         if open {
             self.search_input
@@ -843,13 +853,9 @@ impl EditorView {
     }
 
     /// `Esc`: ปิดของที่เปิดทับอยู่ทีละชั้น คืน `false` เมื่อไม่มีอะไรให้ปิด
-    fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    fn escape(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.file_menu.take().is_some() {
             cx.notify();
-            return true;
-        }
-        if self.settings_page.is_some() {
-            self.settings_back(window, cx);
             return true;
         }
         self.close_panels(cx)
@@ -858,7 +864,6 @@ impl EditorView {
     fn toggle_panel(&mut self, panel: SidePanel, cx: &mut Context<Self>) {
         let open = self.side_panel != panel;
         self.close_panels(cx);
-        self.settings_page = None;
         self.side_panel = if open { SidePanel::None } else { panel };
         self.side_panel = if self.side_panel == panel {
             SidePanel::None
@@ -1114,7 +1119,6 @@ impl EditorView {
             .cloned()
             .unwrap_or_default();
         self.dashboard = None;
-        self.settings_page = None;
         self.show_tab(path);
         self.recovery = None;
         if let Some(root) = self.settings.workspace.root.as_deref() {
@@ -1654,9 +1658,7 @@ impl Render for EditorView {
                             false,
                             &colors,
                         )
-                        .on_click(
-                            cx.listener(|this, _ev, window, cx| this.open_settings(window, cx)),
-                        ),
+                        .on_click(cx.listener(|this, _ev, _window, cx| this.open_settings(cx))),
                     )
                     .children(on_note.then(|| {
                         div()
@@ -1696,16 +1698,11 @@ impl Render for EditorView {
             );
 
         let mut main_col = div().flex_1().min_w_0().h_full().flex().flex_col();
-        if let Some(page) = self.settings_view(cx) {
-            main_col = main_col.child(page);
-        } else {
-            main_col = main_col.child(header);
-        }
-        let working = self.settings_page.is_none();
-        if working && self.search_open {
+        main_col = main_col.child(header);
+        if self.search_open {
             main_col = main_col.child(search_panel);
         }
-        if working && self.side_panel != SidePanel::None {
+        if self.side_panel != SidePanel::None {
             let panel_rows: Vec<AnyElement> = match self.side_panel {
                 SidePanel::Agent => vec![
                     div()
@@ -1786,10 +1783,10 @@ impl Render for EditorView {
                     .children(panel_rows),
             );
         }
-        if working && self.find_open && !self.table_open {
+        if self.find_open && !self.table_open {
             main_col = main_col.child(find_bar);
         }
-        if working {
+        {
             if let Some(panel) = self.icon_picker(cx) {
                 main_col = main_col.child(panel);
             }

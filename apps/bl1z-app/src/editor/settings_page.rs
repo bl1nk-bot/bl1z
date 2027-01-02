@@ -15,8 +15,9 @@ use gpui::{AnyElement, Context, Div, SharedString, Stateful, Window, div, px};
 
 /// ความกว้างสูงสุดของคอลัมน์รายการ
 const COLUMN: f32 = 680.0;
-const ROW: f32 = 48.0;
-const GLYPH: f32 = 20.0;
+const SIDEBAR: f32 = 280.0;
+const ROW: f32 = 36.0;
+const GLYPH: f32 = 16.0;
 const LOG_LINES: usize = 200;
 const FONT_SIZES: [f32; 5] = [12.0, 14.0, 16.0, 18.0, 20.0];
 
@@ -71,10 +72,9 @@ impl Page {
 
     fn parent(self) -> Option<Page> {
         match self {
-            Page::Main => None,
             Page::Log => Some(Page::About),
             Page::UiFont | Page::EditorFont => Some(Page::Appearance),
-            _ => Some(Page::Main),
+            _ => None,
         }
     }
 }
@@ -127,27 +127,18 @@ impl Row {
 }
 
 impl EditorView {
-    pub(super) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_panels(cx);
-        self.settings_page = Some(Page::Main);
-        self.settings_search.update(cx, |state, cx| {
-            state.set_value("", window, cx);
-            state.focus(window, cx);
-        });
+    fn goto_settings(&mut self, page: Page, cx: &mut Context<Self>) {
+        self.settings_page = page;
         cx.notify();
     }
 
-    fn goto_settings(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
-        self.settings_page = Some(page);
-        self.root_focus.clone().focus(window, cx);
-        cx.notify();
-    }
-
-    /// ย้อนหนึ่งชั้น จากหน้าหลักคือปิดหน้าตั้งค่า
-    pub(super) fn settings_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.settings_page = self.settings_page.and_then(Page::parent);
-        self.root_focus.clone().focus(window, cx);
-        cx.notify();
+    /// ย้อนหนึ่งชั้น; `false` = อยู่ชั้นบนสุดแล้ว
+    pub(super) fn settings_back(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(parent) = self.settings_page.parent() else {
+            return false;
+        };
+        self.goto_settings(parent, cx);
+        true
     }
 
     fn save_settings(&mut self) {
@@ -231,7 +222,7 @@ impl EditorView {
             Row::new(t(label))
                 .icon(icon)
                 .trail(Trail::Chevron)
-                .on(move |this, window, cx| this.goto_settings(to, window, cx))
+                .on(move |this, _window, cx| this.goto_settings(to, cx))
         };
         let soon = |label: &str, icon: AppIcon| {
             Row::new(t(label))
@@ -242,12 +233,14 @@ impl EditorView {
             Page::Main => {
                 let recovery = Row::new(t("recovery.title")).icon(AppIcon::History);
                 let recovery = if self.current_path.is_some() {
-                    recovery.trail(Trail::Chevron).on(|this, _window, cx| {
-                        this.settings_page = None;
-                        if let Err(error) = this.open_recovery() {
-                            this.report_failure("notice.open_failed", &[("file", "")], &error);
-                        }
-                        cx.notify();
+                    recovery.trail(Trail::Chevron).on(|this, window, cx| {
+                        window.remove_window();
+                        this.in_main_window(cx, |this, _window, cx| {
+                            if let Err(error) = this.open_recovery() {
+                                this.report_failure("notice.open_failed", &[("file", "")], &error);
+                            }
+                            cx.notify();
+                        });
                     })
                 } else {
                     recovery.trail(Trail::Value(t("settings.open_note_first")))
@@ -284,7 +277,7 @@ impl EditorView {
                         .trail(Trail::Value(env!("CARGO_PKG_VERSION").to_owned())),
                     Row::new(t("settings.log"))
                         .trail(Trail::Chevron)
-                        .on(|this, window, cx| this.goto_settings(Page::Log, window, cx)),
+                        .on(|this, _window, cx| this.goto_settings(Page::Log, cx)),
                 ],
             )],
             Page::Appearance => {
@@ -316,7 +309,7 @@ impl EditorView {
                 let font = |label: &str, current: &str, page: Page| {
                     Row::new(t(label))
                         .trail(Trail::Value(current.to_owned()))
-                        .on(move |this, window, cx| this.goto_settings(page, window, cx))
+                        .on(move |this, _window, cx| this.goto_settings(page, cx))
                 };
                 let fonts = vec![
                     font("settings.ui_font", &self.settings.fonts.ui, Page::UiFont),
@@ -427,7 +420,11 @@ impl EditorView {
                             Row::new(t("files.open_folder"))
                                 .icon(AppIcon::OpenFolder)
                                 .trail(Trail::Chevron)
-                                .on(|this, window, cx| this.choose_folder(window, cx)),
+                                .on(|this, _window, cx| {
+                                    this.in_main_window(cx, |this, window, cx| {
+                                        this.choose_folder(window, cx);
+                                    });
+                                }),
                         ],
                     ),
                     (
@@ -574,31 +571,33 @@ impl EditorView {
             })
     }
 
-    pub(super) fn settings_view(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let page = self.settings_page?;
+    /// เนื้อหาหน้าต่างตั้งค่า: แถบหมวดด้านซ้าย หน้าที่เลือกด้านขวา
+    pub(super) fn settings_view(&self, cx: &mut Context<Self>) -> AnyElement {
+        let page = self.settings_page;
         let colors = Palette::from(cx);
-        let query = if page == Page::Main {
-            self.settings_search.read(cx).value().trim().to_lowercase()
-        } else {
-            String::new()
-        };
+        let query = self
+            .settings_search
+            .as_ref()
+            .map_or_else(String::new, |search| {
+                search.read(cx).value().trim().to_lowercase()
+            });
 
-        let mut groups = self.groups(page);
+        let mut categories = self.groups(Page::Main);
         if !query.is_empty() {
             // ค้นทั้งชื่อหมวดและชื่อรายการในหน้าย่อย แล้วแสดงหมวดที่ตรง
             let pages = [
-                ("settings.about", Page::About),
-                ("settings.appearance", Page::Appearance),
-                ("settings.interface", Page::Interface),
-                ("settings.editor", Page::Editor),
-                ("settings.files", Page::Files),
-                ("settings.hotkeys", Page::Hotkeys),
-                ("settings.core_plugins", Page::CorePlugins),
-                ("settings.plugins", Page::Plugins),
+                Page::About,
+                Page::Appearance,
+                Page::Interface,
+                Page::Editor,
+                Page::Files,
+                Page::Hotkeys,
+                Page::CorePlugins,
+                Page::Plugins,
             ];
             let inside: Vec<String> = pages
                 .into_iter()
-                .filter(|(_, page)| {
+                .filter(|page| {
                     self.groups(*page).iter().any(|(heading, rows)| {
                         heading
                             .iter()
@@ -606,14 +605,62 @@ impl EditorView {
                             .any(|text| text.to_lowercase().contains(&query))
                     })
                 })
-                .map(|(key, _)| self.i18n.t(key).to_owned())
+                .map(|page| self.i18n.t(page.title()).to_owned())
                 .collect();
-            for (_, rows) in &mut groups {
+            for (_, rows) in &mut categories {
                 rows.retain(|row| {
                     row.label.to_lowercase().contains(&query) || inside.contains(&row.label)
                 });
             }
-            groups.retain(|(_, rows)| !rows.is_empty());
+            categories.retain(|(_, rows)| !rows.is_empty());
+        }
+
+        // หมวดที่เปิดอยู่ (หน้าย่อยนับเป็นของหมวดแม่)
+        let current = self
+            .i18n
+            .t(page.parent().unwrap_or(page).title())
+            .to_owned();
+        let mut sidebar = div()
+            .id("settings-sidebar")
+            .w(px(SIDEBAR))
+            .flex_shrink_0()
+            .h_full()
+            .overflow_y_scroll()
+            .bg(colors.surface)
+            .p(px(metrics::SPACE_SM))
+            .flex()
+            .flex_col()
+            .gap(px(metrics::SPACE_MD));
+        if let Some(search) = &self.settings_search {
+            sidebar = sidebar.child(
+                Input::new(search).prefix(
+                    chrome(AppIcon::Search)
+                        .size(px(GLYPH))
+                        .text_color(colors.muted),
+                ),
+            );
+        }
+        if categories.is_empty() {
+            sidebar = sidebar.child(div().text_color(colors.muted).child(SharedString::from(
+                self.i18n.t("status.no_matches").to_owned(),
+            )));
+        }
+        for (group_index, (_, rows)) in categories.into_iter().enumerate() {
+            let mut list = div().flex().flex_col().flex_shrink_0();
+            for (index, mut row) in rows.into_iter().enumerate() {
+                let selected = row.label == current;
+                // ลูกศรไม่จำเป็นในแถบข้าง
+                if matches!(row.trail, Trail::Chevron) {
+                    row.trail = Trail::None;
+                }
+                let id = format!("category-{group_index}-{index}").into();
+                list = list.child(
+                    self.settings_row(id, row, false, &colors, cx)
+                        .rounded(px(metrics::RADIUS_MD))
+                        .when(selected, |el| el.bg(colors.selection)),
+                );
+            }
+            sidebar = sidebar.child(list);
         }
 
         let mut column = div()
@@ -622,26 +669,7 @@ impl EditorView {
             .flex()
             .flex_col()
             .gap(px(metrics::SPACE_MD))
-            .py(px(metrics::SPACE_XS))
             .pb(px(metrics::SPACE_MD));
-
-        if page == Page::Main {
-            column = column.child(
-                Input::new(&self.settings_search)
-                    .h(px(ROW))
-                    .rounded(px(ROW / 2.))
-                    .prefix(
-                        chrome(AppIcon::Search)
-                            .size(px(GLYPH))
-                            .text_color(colors.muted),
-                    ),
-            );
-            if groups.is_empty() {
-                column = column.child(div().text_color(colors.muted).child(SharedString::from(
-                    self.i18n.t("status.no_matches").to_owned(),
-                )));
-            }
-        }
         if page == Page::Log {
             let log = bl1z_core::log::recent(LOG_LINES);
             let lines: Vec<String> = if log.is_empty() {
@@ -661,8 +689,7 @@ impl EditorView {
                     .children(lines.into_iter().map(SharedString::from)),
             );
         }
-
-        for (group_index, (heading, rows)) in groups.into_iter().enumerate() {
+        for (group_index, (heading, rows)) in self.groups(page).into_iter().enumerate() {
             let count = rows.len();
             let mut card = div()
                 .flex()
@@ -691,15 +718,16 @@ impl EditorView {
             );
         }
 
-        let header = div()
+        let mut header = div()
             .h(px(52.))
             .flex_shrink_0()
             .px(px(metrics::SPACE_MD))
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(metrics::SPACE_SM))
-            .child(
+            .gap(px(metrics::SPACE_SM));
+        if page.parent().is_some() {
+            header = header.child(
                 self.icon_button(
                     "settings-back",
                     AppIcon::ArrowLeft,
@@ -707,35 +735,42 @@ impl EditorView {
                     false,
                     &colors,
                 )
-                .on_click(cx.listener(|this, _ev, window, cx| this.settings_back(window, cx))),
-            )
+                .on_click(cx.listener(|this, _ev, _window, cx| {
+                    this.settings_back(cx);
+                })),
+            );
+        }
+        header = header.child(
+            div()
+                .text_size(px(18.))
+                .child(SharedString::from(self.i18n.t(page.title()).to_owned())),
+        );
+
+        div()
+            .size_full()
+            .flex()
+            .flex_row()
+            .bg(colors.background)
+            .text_color(colors.text)
+            .child(sidebar)
             .child(
                 div()
-                    .text_size(px(18.))
-                    .child(SharedString::from(self.i18n.t(page.title()).to_owned())),
-            );
-
-        Some(
-            div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .flex_col()
-                .child(header)
-                .child(
-                    div()
-                        .id("settings-scroll")
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .px(px(metrics::SPACE_MD))
-                        .flex()
-                        .flex_row()
-                        .justify_center()
-                        .items_start()
-                        .child(column),
-                )
-                .into_any_element(),
-        )
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .child(header)
+                    .child(
+                        div()
+                            .id("settings-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .px(px(metrics::SPACE_MD))
+                            .child(column),
+                    ),
+            )
+            .into_any_element()
     }
 }

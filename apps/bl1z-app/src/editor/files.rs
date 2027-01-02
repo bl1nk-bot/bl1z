@@ -155,7 +155,6 @@ impl EditorView {
         if let Err(error) = self.settings.save() {
             self.report_failure("notice.settings_save_failed", &[], &error);
         }
-        self.settings_page = None;
         self.dashboard = None;
         self.view_index = 0;
         if self.table_open {

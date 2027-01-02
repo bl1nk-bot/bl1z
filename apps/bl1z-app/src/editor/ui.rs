@@ -112,7 +112,6 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         self.close_panels(cx);
-        self.settings_page = None;
         self.icon_target = Some(path);
         // อ่านใหม่ทุกครั้ง ชุดที่เพิ่งติดตั้งจะได้เห็นทันที
         self.all_icons = Rc::new(plugin::icons::ids());
