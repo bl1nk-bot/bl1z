@@ -1,8 +1,0 @@
-{
-  "id": "emoji",
-  "name": "Fluent Emoji",
-  "color": true,
-  "version": "1.2.6",
-  "license": "MIT",
-  "source": "@iconify-json/fluent-emoji-flat (microsoft/fluentui-emoji)"
-}

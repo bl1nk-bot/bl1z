@@ -4,7 +4,7 @@
 //! ไอคอนที่ผู้ใช้เลือกมาจากปลั๊กอินชุดไอคอน (`plugin::icons`)
 
 use super::EditorView;
-use crate::assets::{self, PACK_PREFIX};
+use crate::assets::PACK_PREFIX;
 use crate::icons::{self, AppIcon, IconState};
 use crate::metrics;
 use crate::palette::Palette;
@@ -83,7 +83,7 @@ impl EditorView {
     pub(super) fn path_icon(&self, path: &Path, is_dir: bool, size: f32, tint: Hsla) -> AnyElement {
         if let Some(id) = self.custom_icons.get(path.to_string_lossy().as_ref()) {
             // ชุดถูกถอดออกแล้ว = กลับไปใช้ไอคอนเดิม
-            if plugin::icons::load(&assets::user_packs(), id).is_some() {
+            if plugin::icons::load(id).is_some() {
                 return self.pack_icon(id, size, tint);
             }
         }
@@ -108,9 +108,8 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         self.icon_target = Some(path);
-        if self.all_icons.is_empty() {
-            self.all_icons = Rc::new(plugin::icons::ids(&assets::user_packs()));
-        }
+        // อ่านใหม่ทุกครั้ง ชุดที่เพิ่งติดตั้งจะได้เห็นทันที
+        self.all_icons = Rc::new(plugin::icons::ids());
         self.icon_search.update(cx, |state, cx| {
             state.set_value("", window, cx);
             state.focus(window, cx);

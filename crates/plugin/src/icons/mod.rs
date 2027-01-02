@@ -1,11 +1,11 @@
-//! ปลั๊กอินชุดไอคอน: ชุดหนึ่ง = โฟลเดอร์ที่มี `plugin.json` กับไฟล์ `<ชื่อ>.svg`
+//! ปลั๊กอินชนิด `icons`: โฟลเดอร์ที่มี `plugin.yaml` (`kind: icons`) กับไฟล์ `<ชื่อ>.svg`
 //!
 //! core ปลั๊กอิน (ตัวอย่างของรูปแบบนี้) ฝังมากับแอป: Fluent Color, Fluent Emoji และ Fluent filled
-//! ชุดที่ `plugin.json` มี `"color": true` วาดเป็นภาพสี ที่เหลือย้อมตามสีธีม
-//! ชุดของผู้ใช้วางที่ `<โฟลเดอร์ชุดไอคอน>/<id>/`  ไอคอนอ้างด้วย id `<ชุด>:<ชื่อ>`
+//! ชุดที่ manifest มี `color: true` วาดเป็นภาพสี ที่เหลือย้อมตามสีธีม
+//! ชุดของผู้ใช้ติดตั้ง เปิด ปิด ถอน ด้วยคำสั่งปลั๊กอินเดียวกับชนิดอื่น ไอคอนอ้างด้วย `<ชุด>:<ชื่อ>`
 
 use std::borrow::Cow;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// core ปลั๊กอิน (MIT, © Microsoft)
 #[derive(rust_embed::RustEmbed)]
@@ -69,75 +69,69 @@ fn safe(part: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
 }
 
-/// ชุดไอคอนทั้งหมด: core ก่อน ตามด้วยชุดของผู้ใช้
-///
-/// # Arguments
-///
-/// * `user_dir` - โฟลเดอร์ชุดไอคอนของผู้ใช้
-///
-/// # Returns
-///
-/// ชุดที่มี `plugin.json` อ่านได้ (ชุดที่เสียถูกข้าม)
-///
-/// # Examples
-///
-/// ```
-/// let packs = plugin::icons::packs("/no/such".as_ref());
-/// assert!(packs[0].core && packs[0].color);
-/// ```
-pub fn packs(user_dir: &Path) -> Vec<IconPack> {
-    let manifest = |id: String, core: bool, bytes: &[u8]| -> Option<IconPack> {
-        let value = serde_json::from_slice::<serde_json::Value>(bytes).ok()?;
-        Some(IconPack {
-            id,
-            name: value["name"].as_str()?.to_owned(),
-            core,
-            color: value["color"] == true,
-        })
+/// ชุดของผู้ใช้ที่เปิดใช้อยู่: (id, โฟลเดอร์)
+fn installed() -> Vec<(String, PathBuf)> {
+    let Ok(state) = crate::formula::load_state() else {
+        return Vec::new();
     };
+    state
+        .into_iter()
+        .filter(|(_, entry)| entry.enabled)
+        .filter_map(|(id, entry)| Some((id, Path::new(&entry.path).parent()?.to_path_buf())))
+        .collect()
+}
+
+fn pack_of(id: &str, core_pack: bool, manifest: &[u8]) -> Option<IconPack> {
+    let value: serde_yaml::Value = serde_yaml::from_slice(manifest).ok()?;
+    (value["kind"].as_str() == Some("icons")).then(|| IconPack {
+        id: id.to_owned(),
+        name: value["name"].as_str().unwrap_or(id).to_owned(),
+        core: core_pack,
+        color: value["color"].as_bool() == Some(true),
+    })
+}
+
+fn packs_from(user: &[(String, PathBuf)]) -> Vec<IconPack> {
     let mut all: Vec<IconPack> = CORE
         .iter()
-        .filter_map(|(id, (get, _))| manifest((*id).to_owned(), true, &get("plugin.json")?.data))
+        .filter_map(|(id, (get, _))| pack_of(id, true, &get("plugin.yaml")?.data))
         .collect();
-    let mut user: Vec<IconPack> = std::fs::read_dir(user_dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| {
-            let id = entry.file_name().into_string().ok()?;
-            let bytes = std::fs::read(entry.path().join("plugin.json")).ok()?;
-            (safe(&id) && core(&id).is_none()).then(|| manifest(id, false, &bytes))?
-        })
-        .collect();
-    user.sort_by(|a, b| a.id.cmp(&b.id));
-    all.append(&mut user);
+    all.extend(user.iter().filter_map(|(id, dir)| {
+        let manifest = std::fs::read(crate::formula::manifest_in(dir)).ok()?;
+        (safe(id) && core(id).is_none()).then(|| pack_of(id, false, &manifest))?
+    }));
     all
 }
 
-/// id ของไอคอนทั้งหมดจากทุกชุด
+/// ชุดไอคอนทั้งหมด: core ก่อน ตามด้วยชุดของผู้ใช้ที่เปิดใช้อยู่
 ///
 /// # Arguments
 ///
-/// * `user_dir` - โฟลเดอร์ชุดไอคอนของผู้ใช้
+/// ไม่มี
 ///
 /// # Returns
 ///
-/// `<ชุด>:<ชื่อ>` เรียงตามชุดแล้วตามชื่อ
+/// ชุดที่ manifest เป็น `kind: icons`
 ///
 /// # Examples
 ///
 /// ```
-/// let ids = plugin::icons::ids("/no/such".as_ref());
-/// assert!(ids.iter().any(|id| id == "fluent:rocket"));
-/// assert!(ids.iter().any(|id| id == "emoji:fire") && ids[0].starts_with("color:"));
+/// let packs = plugin::icons::packs();
+/// assert!(packs[0].core && packs[0].color);
 /// ```
-pub fn ids(user_dir: &Path) -> Vec<String> {
+pub fn packs() -> Vec<IconPack> {
+    packs_from(&installed())
+}
+
+fn ids_from(user: &[(String, PathBuf)]) -> Vec<String> {
     let mut out = Vec::new();
-    for pack in packs(user_dir) {
+    for pack in packs_from(user) {
         let mut names: Vec<String> = if let Some((_, list)) = core(&pack.id) {
             list().into_iter().map(Cow::into_owned).collect()
         } else {
-            std::fs::read_dir(user_dir.join(&pack.id))
+            user.iter()
+                .find(|(id, _)| *id == pack.id)
+                .and_then(|(_, dir)| std::fs::read_dir(dir).ok())
                 .into_iter()
                 .flatten()
                 .flatten()
@@ -156,55 +150,81 @@ pub fn ids(user_dir: &Path) -> Vec<String> {
     out
 }
 
-/// เนื้อ SVG ของไอคอน
+/// id ของไอคอนทั้งหมดจากทุกชุด
 ///
 /// # Arguments
 ///
-/// * `user_dir` - โฟลเดอร์ชุดไอคอนของผู้ใช้
-/// * `id` - `<ชุด>:<ชื่อ>`
+/// ไม่มี
 ///
 /// # Returns
 ///
-/// `None` เมื่อ id ไม่ถูกรูปแบบ ไม่มีไอคอนนั้น หรือไฟล์ใหญ่เกินไป
+/// `<ชุด>:<ชื่อ>` เรียงตามชุดแล้วตามชื่อ
 ///
 /// # Examples
 ///
 /// ```
-/// let dir = "/no/such".as_ref();
-/// assert!(plugin::icons::load(dir, "fluent:rocket").is_some());
-/// assert!(plugin::icons::load(dir, "fluent:../secret").is_none());
+/// let ids = plugin::icons::ids();
+/// assert!(ids.iter().any(|id| id == "emoji:fire") && ids[0].starts_with("color:"));
 /// ```
-pub fn load(user_dir: &Path, id: &str) -> Option<Cow<'static, [u8]>> {
-    let (pack, name) = id.split_once(':')?;
-    if !safe(pack) || !safe(name) {
-        return None;
-    }
-    let file = format!("{name}.svg");
-    if let Some((get, _)) = core(pack) {
-        return get(&file).map(|f| f.data);
-    }
-    let path = user_dir.join(pack).join(file);
-    if std::fs::metadata(&path).ok()?.len() > MAX_BYTES {
+pub fn ids() -> Vec<String> {
+    ids_from(&installed())
+}
+
+fn load_from(user: &[(String, PathBuf)], pack: &str, name: &str) -> Option<Cow<'static, [u8]>> {
+    let path = &user.iter().find(|(id, _)| id == pack)?.1.join(name);
+    if std::fs::metadata(path).ok()?.len() > MAX_BYTES {
         return None;
     }
     std::fs::read(path).ok().map(Cow::Owned)
 }
 
+/// เนื้อ SVG ของไอคอน
+///
+/// # Arguments
+///
+/// * `id` - `<ชุด>:<ชื่อ>`
+///
+/// # Returns
+///
+/// `None` เมื่อ id ไม่ถูกรูปแบบ ไม่มีไอคอนนั้น ชุดถูกปิด หรือไฟล์ใหญ่เกินไป
+///
+/// # Examples
+///
+/// ```
+/// assert!(plugin::icons::load("color:heart").is_some());
+/// assert!(plugin::icons::load("color:../secret").is_none());
+/// ```
+pub fn load(id: &str) -> Option<Cow<'static, [u8]>> {
+    let (pack, name) = id.split_once(':')?;
+    if !safe(pack) || !safe(name) {
+        return None;
+    }
+    let file = format!("{name}.svg");
+    match core(pack) {
+        Some((get, _)) => get(&file).map(|f| f.data),
+        None => load_from(&installed(), pack, &file),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    // ชุดของผู้ใช้: โฟลเดอร์ + plugin.json + svg ใช้ได้เหมือน core
+    // ชุดของผู้ใช้: โฟลเดอร์ + plugin.yaml + svg ใช้ได้เหมือน core; ชนิดอื่นไม่นับ
     #[test]
     fn a_user_pack_is_listed_and_loaded() {
         let dir = std::env::temp_dir().join(format!("icon-pack-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("mine")).unwrap();
-        std::fs::write(dir.join("mine/plugin.json"), r#"{"name":"Mine"}"#).unwrap();
-        std::fs::write(dir.join("mine/dot.svg"), "<svg/>").unwrap();
-        std::fs::write(dir.join("mine/Bad Name.svg"), "<svg/>").unwrap();
-        let packs = super::packs(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("plugin.yaml"), "kind: icons\nname: Mine\n").unwrap();
+        std::fs::write(dir.join("dot.svg"), "<svg/>").unwrap();
+        std::fs::write(dir.join("Bad Name.svg"), "<svg/>").unwrap();
+        let user = [("mine".to_owned(), dir.clone())];
+        let packs = super::packs_from(&user);
         assert_eq!((packs.len(), packs[3].name.as_str()), (4, "Mine"));
-        let ids = super::ids(&dir);
+        let ids = super::ids_from(&user);
         assert!(ids.contains(&"mine:dot".to_owned()) && !ids.iter().any(|i| i.contains("Bad")));
-        assert_eq!(super::load(&dir, "mine:dot").unwrap().as_ref(), b"<svg/>");
+        let svg = super::load_from(&user, "mine", "dot.svg").unwrap();
+        assert_eq!(svg.as_ref(), b"<svg/>");
+        std::fs::write(dir.join("plugin.yaml"), "name: Formula\n").unwrap();
+        assert_eq!(super::packs_from(&user).len(), 3);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

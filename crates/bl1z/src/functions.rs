@@ -252,7 +252,7 @@ impl FunctionRegistry {
 
     /// Registers a stateful function using the Function trait.
     ///
-    /// Runtime-defined functions (e.g. loaded from plugin.json) implement
+    /// Runtime-defined functions (e.g. loaded from plugin.yaml) implement
     /// `Function` and are stored as trait objects, dispatched during eval.
     ///
     /// # Examples

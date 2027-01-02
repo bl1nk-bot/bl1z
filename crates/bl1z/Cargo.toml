@@ -19,13 +19,14 @@ exclude = [
 
 [features]
 default = ["serialization"]
-serialization = ["dep:serde", "dep:serde_json", "jiff/serde"]
+serialization = ["dep:serde", "dep:serde_json", "dep:serde_yaml", "jiff/serde"]
 
 [dependencies]
 jiff = "1.1"
 rand = "0.10"
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
+serde_yaml = { version = "0.9", optional = true }
 
 [dev-dependencies]
 criterion = { version = "0.8", features = ["html_reports"] }

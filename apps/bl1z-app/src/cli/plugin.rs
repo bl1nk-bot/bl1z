@@ -2,6 +2,7 @@
 
 use bl1z::error::FormulaError;
 use bl1z::load_json_plugin;
+use plugin::formula::manifest_in;
 use plugin::formula::*;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -110,8 +111,8 @@ fn sub_install(args: &[String]) -> std::process::ExitCode {
 }
 
 /// Accepts a URL, `github:user/repo[/subdir]`, or bare `user/repo[/subdir]`.
-/// A bare `user/repo` expects `plugin.json` at the repo root; with a subdir
-/// it reads `<subdir>/plugin.json` (runner scripts resolve next to it).
+/// A bare `user/repo` expects `plugin.yaml` at the repo root; with a subdir
+/// it reads `<subdir>/plugin.yaml` (runner scripts resolve next to it).
 /// Security: only HTTPS URLs allowed (no file://, no http://); GitHub shorthands
 /// resolve to raw.githubusercontent.com over HTTPS.
 fn resolve_source(src: &str) -> Result<String, String> {
@@ -142,7 +143,7 @@ fn resolve_source(src: &str) -> Result<String, String> {
         String::new()
     };
     Ok(format!(
-        "https://raw.githubusercontent.com/{}/{}/HEAD{sub}/plugin.json",
+        "https://raw.githubusercontent.com/{}/{}/HEAD{sub}/plugin.yaml",
         parts[0], parts[1]
     ))
 }
@@ -316,7 +317,7 @@ fn sub_link(args: &[String]) -> std::process::ExitCode {
         }
     };
     let manifest = if abs.is_dir() {
-        abs.join("plugin.json")
+        manifest_in(&abs)
     } else {
         abs.clone()
     };
@@ -372,7 +373,7 @@ fn sub_reload(args: &[String]) -> std::process::ExitCode {
             if is_transient_store_dir(&dir.path()) {
                 continue;
             }
-            let manifest = dir.path().join("plugin.json");
+            let manifest = manifest_in(&dir.path());
             if manifest.is_file() {
                 match load_json_plugin(manifest.to_str().expect("path")) {
                     Ok(p) => {
@@ -492,10 +493,10 @@ COMMANDS:
     uninstall  Remove an installed plugin
     enable     Enable a plugin
     disable    Disable a plugin
-    link       Link a local plugin.json file or directory
+    link       Link a local plugin.yaml file or directory
     reload     Re-scan the plugin store and validate all manifests
     debug      Show details of an installed plugin
-    fmt        Pretty-print plugin.json manifests
+    fmt        Pretty-print plugin.yaml manifests
     fix        Fill missing defaults and re-validate manifests
     help       Print this message or the help of the given subcommand(s)
 
@@ -512,11 +513,11 @@ USAGE:
     bl1z plugin install <SOURCE>
 
 ARGS:
-    <SOURCE>    URL ของ plugin.json, หรือ GitHub: user/repo[/subdir]
-                (subdir = โฟลเดอร์ปลั๊กอินใน repo ที่มี plugin.json)
+    <SOURCE>    URL ของ plugin.yaml, หรือ GitHub: user/repo[/subdir]
+                (subdir = โฟลเดอร์ปลั๊กอินใน repo ที่มี plugin.yaml)
 
 EXAMPLES:
-    bl1z plugin install https://example.com/plugin.json
+    bl1z plugin install https://example.com/plugin.yaml
     bl1z plugin install github:bl1nk-bot/bl1z
     bl1z plugin install bl1nk42/bl1z plugin/math_extra
 ";
@@ -543,13 +544,13 @@ ARGS:
 ";
 
 const LINK_HELP: &str = "\
-Link a local plugin.json file or directory (no copy)
+Link a local plugin.yaml file or directory (no copy)
 
 USAGE:
     bl1z plugin link <PATH>
 
 ARGS:
-    <PATH>    Path to plugin.json or a directory containing plugin.json
+    <PATH>    Path to plugin.yaml or a directory containing plugin.yaml
 ";
 
 const RELOAD_HELP: &str = "\

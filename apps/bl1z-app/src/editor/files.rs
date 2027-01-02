@@ -113,7 +113,7 @@ impl EditorView {
             }
             None => Default::default(),
         };
-        let color_packs = plugin::icons::packs(&crate::assets::user_packs())
+        let color_packs = plugin::icons::packs()
             .into_iter()
             .filter(|pack| pack.color)
             .map(|pack| pack.id)

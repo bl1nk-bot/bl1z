@@ -370,8 +370,10 @@ fn plugins(a: &Args, enabled_only: bool) -> CommandResult {
     let versions = a.flag("versions");
     // core ปลั๊กอินเปิดอยู่เสมอ
     let core = (a.get("filter") != Some("community")).then(|| {
-        plugin::icons::packs(&config::config_dir().join("icon-packs"))
+        plugin::icons::packs()
             .into_iter()
+            // ชุดของผู้ใช้อยู่ใน state ของปลั๊กอินแล้ว ไม่นับซ้ำ
+            .filter(|pack| pack.core)
             .map(|pack| {
                 let mut row = vec![pack.id];
                 if versions {
@@ -409,7 +411,8 @@ fn plugin_info(a: &Args) -> CommandResult {
         .get(id)
         .ok_or_else(|| Error::Failed(format!("plugin not found: {id}")))?;
     Ok(format!(
-        "id       {id}\ntype     community\nversion  {}\nenabled  {}\npath     {}\n",
+        "id       {id}\ntype     community\nkind     {}\nversion  {}\nenabled  {}\npath     {}\n",
+        bl1z::load_json_plugin(&entry.path).map_or_else(|_| "?".to_owned(), |p| p.kind),
         manifest_version(entry),
         entry.enabled,
         entry.path

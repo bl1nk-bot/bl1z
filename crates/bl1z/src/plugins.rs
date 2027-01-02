@@ -174,7 +174,7 @@ impl Default for PluginManager {
 }
 
 // ---------------------------------------------------------------------------
-// Script plugins — the manifest (plugin.json) REGISTERS the plugin: metadata
+// Script plugins — the manifest (plugin.yaml) REGISTERS the plugin: metadata
 // plus the function names/params it exposes. The runner is something else:
 // a script (Node, Deno, Bun) executed by its own interpreter. bl1z
 // never runs plugin logic — it spawns the script per call, passes the args
@@ -188,7 +188,7 @@ impl Default for PluginManager {
 // the manifest JSON directly. Interface change = edit the proto and update
 // the affected consumer.
 //
-// plugin.json:
+// plugin.yaml:
 // {
 //   "id": "csv_tools",
 //   "name": "CSV Tools",
@@ -233,7 +233,10 @@ mod json {
         #[serde(default)]
         min_engine_version: Option<String>,
         #[serde(default)]
+        kind: Option<String>,
+        #[serde(default)]
         runner: String,
+        #[serde(default)]
         script: String,
         #[serde(default)]
         files: Vec<String>,
@@ -248,9 +251,11 @@ mod json {
         params: Vec<String>,
     }
 
-    /// A plugin loaded from a plugin.json manifest file.
+    /// A plugin loaded from a plugin.yaml manifest file.
     pub struct JsonPlugin {
         pub id: String,
+        /// ชนิดปลั๊กอิน: `formula` (ค่าเริ่มต้น) หรือชนิดอื่นที่โฮสเป็นคนใช้ เช่น `icons`
+        pub kind: String,
         pub name: String,
         pub version: String,
         pub description: String,
@@ -286,7 +291,7 @@ mod json {
         }
     }
 
-    /// Loads a plugin from a plugin.json manifest file.
+    /// Loads a plugin from a plugin.yaml manifest file.
     pub fn load_json_plugin(path: &str) -> Result<JsonPlugin, FormulaError> {
         let text = std::fs::read_to_string(path).map_err(|e| {
             FormulaError::new(
@@ -296,11 +301,12 @@ mod json {
                 None,
             )
         })?;
-        let file: PluginFile = serde_json::from_str(&text).map_err(|e| {
+        // YAML ครอบ JSON อยู่แล้ว manifest แบบ JSON เดิมจึงยังอ่านได้
+        let file: PluginFile = serde_yaml::from_str(&text).map_err(|e| {
             FormulaError::new(
                 ErrorKind::PluginError,
                 "E802",
-                &format!("plugin.json ไม่ถูกต้อง: {}", e),
+                &format!("manifest ของปลั๊กอินไม่ถูกต้อง: {}", e),
                 None,
             )
         })?;
@@ -367,6 +373,15 @@ mod json {
             }
             file.runner.clone()
         };
+        let kind = file.kind.unwrap_or_else(|| "formula".to_owned());
+        if kind != "formula" && !file.functions.is_empty() {
+            return Err(FormulaError::new(
+                ErrorKind::PluginError,
+                "E802",
+                "ปลั๊กอินที่ไม่ใช่ชนิด formula ประกาศ functions ไม่ได้",
+                None,
+            ));
+        }
         let mut seen_names = std::collections::HashSet::new();
         let functions = file
             .functions
@@ -416,6 +431,7 @@ mod json {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(JsonPlugin {
             id: file.id.unwrap_or_else(|| file.name.clone()),
+            kind,
             name: file.name,
             version: file.version,
             description: file.description,
@@ -802,7 +818,7 @@ mod tests {
     fn json_plugin_preserves_files_and_rejects_traversal() {
         let dir = std::env::temp_dir().join(format!("bl1z-plugin-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let manifest = dir.join("plugin.json");
+        let manifest = dir.join("plugin.yaml");
         std::fs::write(
             &manifest,
             r#"{"name":"assets","version":"1","script":"","files":["data/table.json"]}"#,

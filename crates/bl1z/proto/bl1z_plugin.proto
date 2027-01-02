@@ -50,7 +50,7 @@ message PluginStoreState {
 message PluginEntry {
   // Whether eval/repl auto-load this plugin.
   bool enabled = 1;
-  // Absolute path to its plugin.json (may point outside the store for
+  // Absolute path to its plugin.yaml (may point outside the store for
   // `link`ed plugins).
   string path = 2;
   // True only when this entry was copied into the managed store. Omitted for

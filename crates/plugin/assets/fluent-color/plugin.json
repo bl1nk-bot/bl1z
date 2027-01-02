@@ -1,8 +1,0 @@
-{
-  "id": "color",
-  "name": "Fluent Color",
-  "color": true,
-  "version": "1.1.341",
-  "license": "MIT",
-  "source": "@fluentui/svg-icons"
-}

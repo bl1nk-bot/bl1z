@@ -1,6 +1,6 @@
 //! Plugin store management for the bl1z CLI.
 //!
-//! Store layout: `<store>/<id>/plugin.json` + `<store>/state.json`
+//! Store layout: `<store>/<id>/plugin.yaml` + `<store>/state.json`
 //! mapping each plugin id to `{ enabled, path }` (path may point outside
 //! the store for `link`ed plugins). Default store: `~/.bl1z/plugins`,
 //! overridable with `BL1Z_PLUGINS_DIR`.
@@ -45,8 +45,28 @@ pub fn default_true() -> bool {
     true
 }
 
+/// ไฟล์ manifest ของปลั๊กอินในโฟลเดอร์
+///
+/// # Arguments
+///
+/// * `dir` - โฟลเดอร์ของปลั๊กอิน
+///
+/// # Returns
+///
+/// `<dir>/plugin.yaml`
+///
+/// # Examples
+///
+/// ```
+/// let path = plugin::formula::manifest_in("/x".as_ref());
+/// assert!(path.ends_with("plugin.yaml"));
+/// ```
+pub fn manifest_in(dir: &Path) -> PathBuf {
+    dir.join("plugin.yaml")
+}
+
 pub fn is_managed_install(entry: &PluginEntry, store: &Path, id: &str) -> bool {
-    entry.managed && Path::new(&entry.path) == store.join(id).join("plugin.json")
+    entry.managed && Path::new(&entry.path) == manifest_in(&store.join(id))
 }
 
 pub fn insert_scanned_plugin(
@@ -185,9 +205,9 @@ pub fn install_from(manifest_path: &Path, source: &str) -> Result<String, Formul
     fs::create_dir(&staging_dir).map_err(io_err("สร้าง staging plugin dir"))?;
 
     let staged = (|| {
-        // script อยู่โฟลเดอร์เดียวกับ plugin.json — ตัด '/plugin.json' ออก
+        // script อยู่โฟลเดอร์เดียวกับ plugin.yaml — ตัด '/plugin.yaml' ออก
         let base = source.trim_end_matches('/');
-        let dir = base.strip_suffix("/plugin.json").unwrap_or(base);
+        let dir = base.strip_suffix("/plugin.yaml").unwrap_or(base);
         let files = plugin
             .files
             .iter()
@@ -233,8 +253,8 @@ pub fn install_from(manifest_path: &Path, source: &str) -> Result<String, Formul
                 ));
             }
         }
-        fs::copy(manifest_path, staging_dir.join("plugin.json"))
-            .map_err(io_err("คัดลอก plugin.json"))?;
+        fs::copy(manifest_path, staging_dir.join("plugin.yaml"))
+            .map_err(io_err("คัดลอก plugin.yaml"))?;
         Ok(())
     })();
     if let Err(e) = staged {
@@ -263,7 +283,7 @@ pub fn install_from(manifest_path: &Path, source: &str) -> Result<String, Formul
         plugin.id.clone(),
         PluginEntry {
             enabled: true,
-            path: dest_dir.join("plugin.json").display().to_string(),
+            path: dest_dir.join("plugin.yaml").display().to_string(),
             managed: true,
         },
     );
@@ -286,11 +306,11 @@ pub fn install_from(manifest_path: &Path, source: &str) -> Result<String, Formul
 
 pub fn format_manifest(path: &Path, fix: bool) -> Result<(), FormulaError> {
     let original = fs::read_to_string(path).map_err(io_err("อ่าน manifest"))?;
-    let mut value: serde_json::Value = serde_json::from_str(&original).map_err(|e| {
+    let mut value: serde_json::Value = serde_yaml::from_str(&original).map_err(|e| {
         FormulaError::new(
             ErrorKind::PluginError,
             "E802",
-            &format!("JSON ไม่ถูกต้อง: {e}"),
+            &format!("manifest ไม่ถูกต้อง: {e}"),
             None,
         )
     })?;
@@ -306,7 +326,7 @@ pub fn format_manifest(path: &Path, fix: bool) -> Result<(), FormulaError> {
         m.entry(String::from("author"))
             .or_insert(serde_json::Value::String(String::new()));
     }
-    let pretty = serde_json::to_string_pretty(&value).map_err(|e| {
+    let pretty = serde_yaml::to_string(&value).map_err(|e| {
         FormulaError::new(
             ErrorKind::PluginError,
             "E802",
@@ -340,7 +360,7 @@ mod tests {
     #[test]
     fn linked_entries_are_never_managed_installs() {
         let store = Path::new("/tmp/bl1z-store");
-        let path = store.join("demo").join("plugin.json");
+        let path = store.join("demo").join("plugin.yaml");
         let managed = PluginEntry {
             enabled: true,
             path: path.display().to_string(),
@@ -357,7 +377,7 @@ mod tests {
     #[test]
     fn scanned_plugin_ids_are_sanitized_and_marked_managed() {
         let mut state = BTreeMap::new();
-        let manifest = Path::new("/tmp/bl1z-store/demo/plugin.json");
+        let manifest = Path::new("/tmp/bl1z-store/demo/plugin.yaml");
 
         insert_scanned_plugin(&mut state, "demo", manifest).unwrap();
 
@@ -369,7 +389,7 @@ mod tests {
     #[test]
     fn scanned_manifest_in_mismatched_directory_is_not_managed() {
         let mut state = BTreeMap::new();
-        let manifest = Path::new("/tmp/bl1z-store/other-dir/plugin.json");
+        let manifest = Path::new("/tmp/bl1z-store/other-dir/plugin.yaml");
 
         insert_scanned_plugin(&mut state, "demo", manifest).unwrap();
 
@@ -385,7 +405,7 @@ mod tests {
     #[test]
     fn invalid_scanned_plugin_id_is_not_inserted() {
         let mut state = BTreeMap::new();
-        let manifest = Path::new("/tmp/bl1z-store/demo/plugin.json");
+        let manifest = Path::new("/tmp/bl1z-store/demo/plugin.yaml");
 
         let err = insert_scanned_plugin(&mut state, "../outside", manifest).unwrap_err();
 
@@ -397,7 +417,7 @@ mod tests {
     fn cleanup_staging_removes_manifest() {
         let path = std::env::temp_dir().join(format!(".bl1z-staging-test-{}", std::process::id()));
         fs::create_dir_all(&path).unwrap();
-        fs::write(path.join("plugin.json"), "{}").unwrap();
+        fs::write(path.join("plugin.yaml"), "{}").unwrap();
         cleanup_staging(&path);
         assert!(!path.exists());
     }

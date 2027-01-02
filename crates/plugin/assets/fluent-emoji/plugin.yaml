@@ -1,0 +1,7 @@
+id: emoji
+kind: icons
+name: Fluent Emoji
+version: 1.2.6
+color: true
+license: MIT
+source: "@iconify-json/fluent-emoji-flat (microsoft/fluentui-emoji)"
