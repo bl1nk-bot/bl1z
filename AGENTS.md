@@ -45,6 +45,7 @@
 
 - ก่อน push ทุกครั้ง ให้รัน `scripts/verify.sh --no-render` ให้ผ่านทั้งตัว (fmt, check, test, clippy) เพราะบอตรีวิวและ CI ทำงานทันทีที่ push; ถ้า stable คอมไพล์ GPUI ไม่ผ่าน ให้ตั้ง `RUSTUP_TOOLCHAIN` เป็นเวอร์ชันใหม่กว่า (ลง rustfmt/clippy ให้ครบ)
 - งานเสร็จเมื่อเจ้าของบอกว่าเสร็จ ไม่ใช่เมื่อเอไอรายงาน; ด่านผ่านเป็นแค่เงื่อนไขขั้นต่ำก่อนส่ง
+- รีวิวโค้ด: เรียกใช้ `.claude/skills/request-code-review/SKILL.md`
 - งานค้นคว้าหรืออ่านโค้ดจำนวนมาก (รวมรีโพอื่น) ให้ส่ง subagent ทำ แล้วรับเฉพาะผลสรุปกลับมา ไม่อ่านไฟล์เองทีละไฟล์ในเซสชันหลัก
 - ติดตั้ง/ตรวจ system deps ของ GPUI: `scripts/setup-gpui-env.sh --check` หรือ `--install`;
   ทาง Docker: `docker compose -f docker/compose.dev.yml run --rm dev`
