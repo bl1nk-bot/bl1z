@@ -77,7 +77,9 @@ impl EditorView {
     /// ไฟล์ที่กำลังแสดง: ตารางเมื่อเปิดหน้าตาราง ไม่งั้นโน้ตที่แก้อยู่
     pub(super) fn shown_file(&self) -> Option<&Path> {
         let table = self.settings.workspace.table.as_deref();
-        if self.table_open {
+        if self.dashboard.is_some() {
+            None
+        } else if self.table_open {
             table.map(Path::new)
         } else {
             self.current_path.as_deref().map(Path::new)
@@ -108,20 +110,26 @@ impl EditorView {
             }
             self.refresh_files(cx);
         } else if is_table(&entry.path) {
-            self.settings.workspace.table = Some(entry.path.to_string_lossy().into_owned());
-            if let Err(error) = self.settings.save() {
-                self.report_failure("notice.settings_save_failed", &[], &error);
-            }
-            self.view_index = 0;
-            if self.table_open {
-                self.load_view(cx);
-            } else {
-                self.toggle_table(window, cx);
-            }
+            self.open_table(&entry.path, window, cx);
         } else {
             self.open_document(&entry.path, window, cx);
         }
         cx.notify();
+    }
+
+    /// เปิดไฟล์ตาราง (จากต้นไม้หรือแดชบอร์ด)
+    pub(super) fn open_table(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings.workspace.table = Some(path.to_string_lossy().into_owned());
+        if let Err(error) = self.settings.save() {
+            self.report_failure("notice.settings_save_failed", &[], &error);
+        }
+        self.dashboard = None;
+        self.view_index = 0;
+        if self.table_open {
+            self.load_view(cx);
+        } else {
+            self.toggle_table(window, cx);
+        }
     }
 
     /// สร้างโน้ต `Untitled` ที่รากของ vault แล้วเปิด

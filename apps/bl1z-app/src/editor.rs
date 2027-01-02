@@ -32,6 +32,7 @@ use gpui::{
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+mod dashboard;
 mod files;
 mod recovery;
 mod remote;
@@ -96,6 +97,7 @@ pub struct EditorView {
     /// markers.json — ไฟล์เสียจะถูกล็อกไม่ให้บันทึกทับ
     marker_file: MarkerFile,
     current_path: Option<String>,
+    dashboard: dashboard::Dashboard,
     /// รายการในแถบไฟล์ และโฟลเดอร์ที่กางอยู่
     files: Vec<files::Entry>,
     expanded: std::collections::BTreeSet<PathBuf>,
@@ -187,6 +189,7 @@ impl EditorView {
             markers: Markers::default(),
             marker_file,
             current_path: None,
+            dashboard: None,
             files: Vec::new(),
             expanded: Default::default(),
             recovery: None,
@@ -632,6 +635,7 @@ impl EditorView {
     }
 
     fn toggle_table(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.dashboard = None;
         self.table_open = !self.table_open;
         if !self.table_open {
             self.table_loads.cancel();
@@ -927,6 +931,7 @@ impl EditorView {
             .get(&key)
             .cloned()
             .unwrap_or_default();
+        self.dashboard = None;
         self.show_tab(path);
         self.recovery = None;
         if let Some(root) = self.settings.workspace.root.as_deref() {
@@ -1200,7 +1205,9 @@ impl Render for EditorView {
             .child(Input::new(&self.search_input))
             .children(search_rows);
 
-        let body: AnyElement = if self.table_open {
+        let body: AnyElement = if let Some(page) = self.dashboard_page(cx) {
+            page
+        } else if self.table_open {
             let editor_entity = cx.entity();
             let on_formula: crate::table::OnFormula = Rc::new(move |name, window, cx| {
                 editor_entity.update(cx, |this, cx| this.open_formula(Some(name), window, cx));
@@ -1412,7 +1419,14 @@ impl Render for EditorView {
                             .text_size(px(crate::metrics::FONT_UI))
                             .child(SharedString::from(
                                 self.shown_file().and_then(Path::file_stem).map_or_else(
-                                    || self.i18n.t("editor.untitled").to_owned(),
+                                    || {
+                                        let key = if self.dashboard.is_some() {
+                                            "nav.dashboard"
+                                        } else {
+                                            "editor.untitled"
+                                        };
+                                        self.i18n.t(key).to_owned()
+                                    },
                                     |name| name.to_string_lossy().into_owned(),
                                 ),
                             )),
@@ -1765,10 +1779,10 @@ impl Render for EditorView {
                         "nav-dashboard",
                         icons::AppIcon::Dashboard,
                         self.i18n.t("nav.dashboard"),
-                        self.table_open,
+                        self.dashboard.is_some(),
                         self.settings.icons.style,
                         (sidebar_fg, selection),
-                        cx.listener(|this, _ev, window, cx| this.toggle_table(window, cx)),
+                        cx.listener(|this, _ev, _window, cx| this.toggle_dashboard(cx)),
                     ))
                     .child(nav_item(
                         "nav-starred",

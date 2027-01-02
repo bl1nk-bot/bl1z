@@ -972,20 +972,10 @@ fn link_graph(a: &Args) -> Result<Vec<(PathBuf, String, Option<PathBuf>)>> {
     for source in &files {
         let document = a.store.read(source).map_err(failed)?;
         for link in document.links {
-            let name = link.target.split('#').next().unwrap_or_default();
-            if name.contains("://") || name.starts_with("mailto:") {
-                continue;
+            let found = bl1z_core::overview::link_target(&a.store, &files, source, &link.target);
+            if let Some(target) = found {
+                out.push((source.clone(), link.target, target));
             }
-            let target = if name.is_empty() {
-                Some(source.clone())
-            } else if let Some(found) = notes::resolve(&files, name).first() {
-                Some((*found).clone())
-            } else {
-                // ไฟล์แนบที่ไม่ใช่โน้ต (รูป ฯลฯ) อ้างด้วย path
-                let path = PathBuf::from(name);
-                a.store.has_file(&path).then_some(path)
-            };
-            out.push((source.clone(), link.target, target));
         }
     }
     Ok(out)

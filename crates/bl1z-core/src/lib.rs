@@ -15,6 +15,7 @@ pub mod log;
 pub mod markers;
 mod migration;
 pub mod notes;
+pub mod overview;
 pub mod search;
 pub mod state;
 pub mod symbols;

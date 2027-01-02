@@ -64,6 +64,23 @@ recovery:
   close: "ปิด"
 files:
   open_folder: "เปิดโฟลเดอร์"
+dashboard:
+  notes: "โน้ต"
+  open_tasks: "งานค้าง"
+  tables: "ตาราง"
+  tables_note: "ไฟล์ .base, .csv และ .tsv"
+  broken_links: "ลิงก์เสีย"
+  edited_week: "แก้ในสัปดาห์นี้ {count}"
+  done_count: "เสร็จแล้ว {count}"
+  unreadable: "อ่านไม่ได้ {count} โน้ต"
+  activity: "โน้ตตามวันที่แก้ล่าสุด 14 วัน"
+  progress: "ความคืบหน้างาน"
+  progress_note: "เสร็จ {done} จาก {total}"
+  recent: "แก้ล่าสุด"
+  tasks: "ต้องทำ"
+  tags: "แท็กที่ใช้บ่อย"
+  nothing: "ยังไม่มีรายการ"
+  no_vault: "เปิดโฟลเดอร์เพื่อดูภาพรวม"
 theme:
   restart: รีสตาร์ทเพื่อโหลดธีมใหม่
 notice:

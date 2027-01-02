@@ -16,6 +16,8 @@ pub struct Palette {
     pub muted: Hsla,
     /// `primary.background`
     pub accent: Hsla,
+    /// `primary.foreground`
+    pub on_accent: Hsla,
     /// `border`
     pub border: Hsla,
     /// `popover.background`
@@ -111,6 +113,7 @@ impl Palette {
             text: theme.foreground,
             muted: theme.muted_foreground,
             accent: theme.primary,
+            on_accent: theme.primary_foreground,
             border: theme.border,
             popover: theme.popover,
             popover_text: theme.popover_foreground,

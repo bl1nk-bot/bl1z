@@ -64,6 +64,23 @@ recovery:
   close: "Close"
 files:
   open_folder: "Open folder"
+dashboard:
+  notes: "Notes"
+  open_tasks: "Open tasks"
+  tables: "Tables"
+  tables_note: ".base, .csv and .tsv files"
+  broken_links: "Broken links"
+  edited_week: "{count} edited this week"
+  done_count: "{count} done"
+  unreadable: "{count} notes unreadable"
+  activity: "Notes by last edit, 14 days"
+  progress: "Task progress"
+  progress_note: "{done} of {total} done"
+  recent: "Recently edited"
+  tasks: "To do"
+  tags: "Top tags"
+  nothing: "Nothing here yet."
+  no_vault: "Open a folder to see its overview."
 theme:
   restart: Restart to load new themes
 notice:
