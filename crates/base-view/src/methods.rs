@@ -65,6 +65,33 @@ fn date_receiver(value: &Value) -> Result<Base, FormulaError> {
     }
 }
 
+/// รายการแท็ก (`#a`, `#b`) เทียบโดยไม่สน `#` ทั้งสองฝั่ง แบบ Obsidian
+fn without_hash(args: &[Value]) -> Vec<Value> {
+    fn tag(value: &Value) -> Option<&str> {
+        match value {
+            Value::String(text) => text.strip_prefix('#'),
+            _ => None,
+        }
+    }
+    let is_tag_list = matches!(
+        args.first(),
+        Some(Value::Array(items)) if !items.is_empty() && items.iter().all(|i| tag(i).is_some())
+    );
+    if !is_tag_list {
+        return args.to_vec();
+    }
+    let bare = |value: &Value| match tag(value) {
+        Some(text) => Value::String(text.to_owned()),
+        None => value.clone(),
+    };
+    args.iter()
+        .map(|value| match value {
+            Value::Array(items) => Value::Array(items.iter().map(bare).collect()),
+            other => bare(other),
+        })
+        .collect()
+}
+
 fn call(method: &str, args: &[Value]) -> Result<Value, FormulaError> {
     let Some((receiver, rest)) = args.split_first() else {
         return Err(failure(format!("{method} ต้องมีค่าให้ทำงานด้วย")));
@@ -121,13 +148,36 @@ fn extreme(args: &[Value], pick: fn(f64, f64) -> f64) -> Result<Value, FormulaEr
 
 pub(crate) fn register(registry: &mut FunctionRegistry) {
     methods!(registry: "format", "time", "relative", "toFixed", "title", "repeat", "slice",
-        "reverse", "containsAll", "containsAny", "startsWith", "endsWith", "isEmpty", "flat",
+        "reverse", "startsWith", "endsWith", "isEmpty", "flat",
         "unique", "isTruthy", "isType");
     for name in ["link", "image", "icon", "html"] {
         registry.register(BuiltinFunction {
             name: name.to_owned(),
             arity: VARIADIC,
             call: |args, _| first_text(args),
+        });
+    }
+    registry.register(BuiltinFunction {
+        name: "contains".to_owned(),
+        arity: 2,
+        call: |args, registry| {
+            (bl1z::builtins::string::contains().call)(&without_hash(args), registry)
+        },
+    });
+    for (name, run) in [
+        (
+            "containsAll",
+            (|args, _| call("containsAll", &without_hash(args)))
+                as fn(&[Value], &FunctionRegistry) -> Result<Value, FormulaError>,
+        ),
+        ("containsAny", |args, _| {
+            call("containsAny", &without_hash(args))
+        }),
+    ] {
+        registry.register(BuiltinFunction {
+            name: name.to_owned(),
+            arity: VARIADIC,
+            call: run,
         });
     }
     // Bases ต่อรายการที่ไม่ใช่ข้อความได้ (`[1,2].join(",")`)

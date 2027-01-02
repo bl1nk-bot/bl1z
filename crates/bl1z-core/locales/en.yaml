@@ -97,6 +97,8 @@ ui:
 theme:
   restart: Restart to load new themes
 notice:
+  unsaved_close: "Unsaved text cannot be saved. Close again to discard it."
+  search_failed: "Search failed. See Settings → About → Log."
   rename_failed: "Couldn't rename {file}. See Settings → About → Log."
   delete_failed: "Couldn't move {file} to the trash. See Settings → About → Log."
   trashed: "Moved {file} to .trash"
@@ -124,6 +126,7 @@ formula:
   close: "Close"
   save_failed: "Couldn't save the formula. See Settings → About → Log."
 table:
+  skipped: "Skipped notes with unreadable properties: {files}"
   add_formula: "+ Formula"
   empty: No table yet. Set workspace.table to a .base, .csv or .tsv file.
   not_configured: Set workspace.root and workspace.table in settings to show a table.

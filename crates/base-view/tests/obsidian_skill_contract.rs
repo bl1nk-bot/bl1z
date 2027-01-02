@@ -41,6 +41,37 @@ fn formulas_sort_and_tag_filter() {
 }
 
 #[test]
+fn tags_match_with_or_without_hash() {
+    let row = base_view::dataset::Row {
+        path: "a.md".into(),
+        cells: [("file.tags".into(), "#book, #fav".into())].into(),
+    };
+    for expression in [
+        r#"file.tags.contains("fav")"#,
+        r##"file.tags.contains("#fav")"##,
+        r#"file.tags.containsAny("x", "book")"#,
+    ] {
+        assert!(
+            base_view::expr::eval_bool(expression, &row).unwrap(),
+            "{expression}"
+        );
+    }
+}
+
+#[test]
+fn one_broken_note_does_not_break_the_table() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("good.md"), "ok").unwrap();
+    std::fs::write(dir.path().join("bad.md"), "---\nx: [\n---\n").unwrap();
+    let base = BaseFile::parse("views:\n  - type: table\n    name: t\n").unwrap();
+    let budget = TableBudget::new(TABLE_EVAL_LIMIT);
+    let (table, report) =
+        base_view::query::run(dir.path(), &base, &base.views[0], &budget).unwrap();
+    assert_column(&table, "file.name", &["good.md"]);
+    assert_eq!(report.skipped, ["bad.md"]);
+}
+
+#[test]
 fn nested_and_or_not_filters() {
     let (table, _) = query("02-logic.base", 0);
     assert_column(&table, "file.name", &["Beta.md", "Gamma.md"]);

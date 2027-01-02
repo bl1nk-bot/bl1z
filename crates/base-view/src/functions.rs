@@ -97,7 +97,21 @@ fn today_at(
         .map_err(|e| error(ErrorKind::FunctionError, e.to_string()))
 }
 
-/// ลงทะเบียน `today`, `duration`, `list`, `number`, `hasTag`, `hasLink`, `inFolder` เข้า registry ให้ expression ของ Bases เรียกได้
+/// เวลานาฬิกาของเครื่อง เก็บแบบเดียวกับ `today()` (ค่าวันที่ทุกตัวของ Bases คือเวลานาฬิกา)
+fn wall_now(
+    now: jiff::Timestamp,
+    tz: &jiff::tz::TimeZone,
+) -> Result<jiff::Timestamp, FormulaError> {
+    now.to_zoned_datetime(tz.clone())
+        .datetime()
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .map(|zoned| zoned.timestamp())
+        .map_err(|error| {
+            FormulaError::new(ErrorKind::FunctionError, "E501", &error.to_string(), None)
+        })
+}
+
+/// ลงทะเบียน `now`, `today`, `duration`, `list`, `number`, `hasTag`, `hasLink`, `inFolder` เข้า registry ให้ expression ของ Bases เรียกได้
 /// (ใช้ภายใน crate ผ่าน [`crate::expr::registry`] เท่านั้น จึงไม่ใช่ API สาธารณะ)
 ///
 /// # Arguments
@@ -130,6 +144,13 @@ pub(crate) fn register(registry: &mut FunctionRegistry) {
         name: "toString".to_owned(),
         arity: 1,
         call: |args, _| Ok(Value::String(crate::formula::value_to_cell(&args[0]))),
+    });
+    registry.register(BuiltinFunction {
+        name: "now".to_string(),
+        arity: 0,
+        call: |_, _| {
+            wall_now(jiff::Timestamp::now(), &jiff::tz::TimeZone::system()).map(Value::DateTime)
+        },
     });
     registry.register(BuiltinFunction {
         name: "today".to_string(),

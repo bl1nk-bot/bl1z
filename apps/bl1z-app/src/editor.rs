@@ -34,6 +34,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+#[cfg(all(test, feature = "desktop-test"))]
+mod close_tests;
 mod dashboard;
 mod file_menu;
 mod files;
@@ -88,6 +90,12 @@ pub struct EditorView {
     find_input: Entity<InputState>,
     find_replacement: Entity<InputState>,
     search_results: Vec<SearchRow>,
+    /// รอบการค้นเบื้องหลัง
+    search_loads: TableLoads,
+    /// โน้ตที่ค้นไม่ได้เพราะส่วนหัวเสีย
+    search_skipped: Vec<String>,
+    /// เตือนแล้วว่าปิดจะเสียข้อความที่บันทึกไม่ได้ ปิดอีกครั้งคือยืนยัน
+    close_warned: bool,
     table_open: bool,
     /// วิวที่เตรียมแล้ว (table, cards, list, kanban, map) ของไฟล์ใน workspace.table
     view: Option<Rc<ViewModel>>,
@@ -188,6 +196,7 @@ impl EditorView {
         let sub = cx.subscribe(&editor, |this, _input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 this.dirty = true;
+                this.close_warned = false;
                 this.schedule_autosave(cx);
                 this.refresh(cx);
             }
@@ -203,14 +212,26 @@ impl EditorView {
             }
         });
 
-        // ปิดหน้าต่างเขียน = ปิดหน้าต่างตั้งค่าตาม ไม่ให้ค้างโดดเดี่ยว
+        // ปิดหน้าต่างเขียน = บันทึกก่อน แล้วปิดหน้าต่างตั้งค่าตาม ไม่ให้ค้างโดดเดี่ยว
         let this = cx.weak_entity();
         window.on_window_should_close(cx, move |_, cx| {
-            if let Ok(Some(settings)) = this.read_with(cx, |this, _| this.settings_window) {
+            let Some(this) = this.upgrade() else {
+                return true;
+            };
+            let (close, settings) = this.update(cx, |this, cx| {
+                (this.save_before_leaving(cx), this.settings_window)
+            });
+            if close && let Some(settings) = settings {
                 let _ = settings.update(cx, |_, window, _| window.remove_window());
             }
-            true
+            close
         });
+        // ออกจากแอปทางอื่น (คีย์ของระบบ, รีสตาร์ต) ก็ต้องบันทึกก่อน
+        cx.on_app_quit(|this, cx| {
+            this.save_before_leaving(cx);
+            async {}
+        })
+        .detach();
 
         Self {
             editor,
@@ -236,6 +257,9 @@ impl EditorView {
             find_input,
             find_replacement,
             search_results: Vec::new(),
+            search_loads: TableLoads::default(),
+            search_skipped: Vec::new(),
+            close_warned: false,
             table_open: false,
             view: None,
             cards_width: crate::views::DEFAULT_CARDS_WIDTH,
@@ -475,6 +499,24 @@ impl EditorView {
             }
         }
         cx.notify();
+    }
+
+    /// บันทึกงานค้างก่อนปิดหรือรีสตาร์ต
+    ///
+    /// `false` = ยังมีข้อความที่บันทึกไม่ได้ และยังไม่ได้เตือนผู้ใช้ (ครั้งถัดไปคืน `true`)
+    fn save_before_leaving(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.dirty {
+            self.flush(cx);
+        }
+        self.persist_markers();
+        if !self.dirty || self.close_warned {
+            return true;
+        }
+        self.close_warned = true;
+        self.pending_info
+            .push(self.i18n.t("notice.unsaved_close").to_owned());
+        cx.notify();
+        false
     }
 
     /// นัด autosave หลังหยุดพิมพ์ — รอบใหม่ทับรอบเก่า (แก้รัว ๆ ไม่เขียนถี่)
@@ -951,22 +993,54 @@ impl EditorView {
     /// ค้นเอกสารใน vault (settings.workspace.root) ด้วย fuzzy + literal
     fn run_search(&mut self, cx: &mut Context<Self>) {
         let query = self.search_input.read(cx).value().to_string();
-        self.search_results.clear();
-
-        if !query.trim().is_empty()
-            && let Some(root) = self.settings.workspace.root.clone()
-        {
-            let store = DocumentStore::new(root);
-            if let Ok(dataset) = store.list(&SourceSpec::Vault) {
-                for hit in bl1z_core::search(&dataset, &query, 20) {
-                    self.search_results.push(SearchRow {
-                        path: hit.document.path.clone(),
-                        filename: hit.document.filename.clone(),
-                        snippet: hit.snippet,
-                    });
+        let root = self.settings.workspace.root.clone();
+        let Some(root) = root.filter(|_| !query.trim().is_empty()) else {
+            self.search_loads.cancel();
+            self.search_results.clear();
+            self.search_skipped.clear();
+            cx.notify();
+            return;
+        };
+        // อ่านทั้ง vault บน thread เบื้องหลัง พิมพ์ต่อได้ไม่กระตุก; ผลของรอบเก่าถูกทิ้ง
+        let load = self.search_loads.start();
+        let task = cx.background_executor().spawn(async move {
+            let dataset = DocumentStore::new(root).list(&SourceSpec::Vault)?;
+            let rows: Vec<SearchRow> = bl1z_core::search(&dataset, &query, 20)
+                .into_iter()
+                .map(|hit| SearchRow {
+                    path: hit.document.path.clone(),
+                    filename: hit.document.filename.clone(),
+                    snippet: hit.snippet,
+                })
+                .collect();
+            let skipped: Vec<String> = dataset
+                .skipped
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect();
+            Ok::<_, bl1z_core::DocumentStoreError>((rows, skipped))
+        });
+        cx.spawn(async move |this, cx| {
+            let found = task.await;
+            // หน้าต่างถูกปิดไปแล้ว = ไม่มีที่ให้วาง ทิ้งผลได้
+            let _ = this.update(cx, |this, cx| {
+                if !this.search_loads.finish(load) {
+                    return;
                 }
-            }
-        }
+                match found {
+                    Ok((rows, skipped)) => {
+                        this.search_results = rows;
+                        this.search_skipped = skipped;
+                    }
+                    Err(error) => {
+                        this.search_results.clear();
+                        this.report_failure("notice.search_failed", &[], &error);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
         cx.notify();
     }
 
@@ -1324,6 +1398,7 @@ impl Render for EditorView {
             .children(search_rows)
             .when(
                 self.search_results.is_empty()
+                    && !self.search_loads.is_loading()
                     && !self.search_input.read(cx).value().trim().is_empty(),
                 |panel| {
                     panel.child(
@@ -1335,7 +1410,16 @@ impl Render for EditorView {
                             )),
                     )
                 },
-            );
+            )
+            .children((!self.search_skipped.is_empty()).then(|| {
+                div()
+                    .text_size(px(crate::metrics::FONT_UI))
+                    .text_color(muted_fg)
+                    .child(SharedString::from(self.i18n.format(
+                        "table.skipped",
+                        &[("files", &self.search_skipped.join(", "))],
+                    )))
+            }));
 
         let body: AnyElement = if let Some(page) = self.dashboard_page(cx) {
             page
@@ -1433,9 +1517,7 @@ impl Render for EditorView {
                 let parsed = bl1z_core::preview::lines(&source);
                 self.embeds.clear();
                 if let Ok(lines) = &parsed {
-                    for embed in embeds_in(lines) {
-                        self.load_embed(embed, cx);
-                    }
+                    self.load_embeds(embeds_in(lines), cx);
                 }
                 self.preview_doc = Some((source.clone(), parsed));
             }
@@ -2184,9 +2266,17 @@ fn carried_cards_width(view: Option<&ViewModel>, last: f32) -> f32 {
 
 /// โหลดวิวทั้งก้อนด้วยฟังก์ชันที่ไม่แตะสถานะหน้าจอ จึงรันบน thread เบื้องหลังได้
 fn load_view_data(request: ViewRequest) -> LoadedView {
+    load_view_shared(request, &mut None)
+}
+
+/// เหมือน [`load_view_data`] แต่โน้ตที่อ่านแล้วเก็บใน `vault` ให้การโหลดถัดไปใช้ต่อ
+fn load_view_shared(
+    request: ViewRequest,
+    vault: &mut Option<base_view::query::VaultRows>,
+) -> LoadedView {
     let mut view_names = Vec::new();
     let mut view_index = request.view_index;
-    let view = prepare_view(&request, &mut view_names, &mut view_index);
+    let view = prepare_view(&request, vault, &mut view_names, &mut view_index);
     LoadedView {
         view,
         view_names,
@@ -2200,6 +2290,7 @@ fn load_view_data(request: ViewRequest) -> LoadedView {
 /// ข้อความที่ผู้ใช้เห็นมาจากระบบแปล; รายละเอียดเทคนิคลง log ผ่าน [`logged`]
 fn prepare_view(
     request: &ViewRequest,
+    vault: &mut Option<base_view::query::VaultRows>,
     names: &mut Vec<String>,
     index: &mut usize,
 ) -> Result<(ViewModel, Option<String>), String> {
@@ -2290,23 +2381,34 @@ fn prepare_view(
     let mut notes = Vec::new();
     // สูตรและ summary ของรอบนี้ใช้งบเวลาก้อนเดียวกัน
     let budget = base_view::formula::TableBudget::new(base_view::formula::TABLE_EVAL_LIMIT);
-    let (table, report) = base_view::query::run(&root, &base, view, &budget).map_err(|error| {
-        use base_view::query::QueryError;
-        let key = match error {
-            QueryError::Vault(_) => "table.vault_failed",
-            QueryError::Dataset(_) => "table.dataset_failed",
-            QueryError::Formula(_) => "table.formula_failed",
-            // filter ใช้ไม่ได้ = ไม่แสดงข้อมูล (การแสดงทั้งชุดทำให้ผู้ใช้เข้าใจผิด)
-            QueryError::Filter(_) => "table.filter_failed",
-        };
-        fail(key, &error)
-    })?;
+    let rows = match vault {
+        Some(rows) => rows,
+        None => vault.insert(
+            base_view::query::read_vault(&root)
+                .map_err(|error| fail("table.vault_failed", &error))?,
+        ),
+    };
+    let (table, report) =
+        base_view::query::run_on(rows, &base, view, &budget).map_err(|error| {
+            use base_view::query::QueryError;
+            let key = match error {
+                QueryError::Vault(_) => "table.vault_failed",
+                QueryError::Dataset(_) => "table.dataset_failed",
+                QueryError::Formula(_) => "table.formula_failed",
+                // filter ใช้ไม่ได้ = ไม่แสดงข้อมูล (การแสดงทั้งชุดทำให้ผู้ใช้เข้าใจผิด)
+                QueryError::Filter(_) => "table.filter_failed",
+            };
+            fail(key, &error)
+        })?;
     if !report.cell_errors.is_empty() {
         for line in cell_error_lines(&report.cell_errors) {
             bl1z_core::log::write(&line);
         }
         let count = report.cell_errors.len().to_string();
         notes.push(i18n.format("table.cell_errors", &[("count", &count)]));
+    }
+    if !report.skipped.is_empty() {
+        notes.push(i18n.format("table.skipped", &[("files", &report.skipped.join(", "))]));
     }
     let typed = report.values;
 
@@ -2835,35 +2937,46 @@ impl EditorView {
     }
 
     /// วาดหนึ่งบรรทัดของ preview จาก IR
-    /// โหลดตารางที่ฝังในโน้ตบน thread เบื้องหลัง
-    fn load_embed(&mut self, embed: BaseEmbed, cx: &mut Context<Self>) {
+    /// โหลดตารางที่ฝังในโน้ตบน thread เบื้องหลัง อ่านโน้ตทั้ง vault ครั้งเดียวใช้ทุกตาราง
+    fn load_embeds(&mut self, embeds: Vec<BaseEmbed>, cx: &mut Context<Self>) {
+        if embeds.is_empty() {
+            return;
+        }
         let root = self.settings.workspace.root.clone().map(PathBuf::from);
         let i18n = self.i18n.clone();
-        let key = embed.clone();
         let task = cx.background_executor().spawn(async move {
-            let relative = match &embed {
-                BaseEmbed::Inline(_) => "inline.base".to_owned(),
-                BaseEmbed::File { target, .. } => root
-                    .as_deref()
-                    .filter(|root| !root.join(target).is_file())
-                    .and_then(|root| base_view::dataset::find_file(root, target))
-                    .map_or_else(|| target.clone(), |found| found.display().to_string()),
-            };
-            load_view_data(ViewRequest {
-                root,
-                relative: Some(relative),
-                view_index: 0,
-                i18n,
-                cards_width: crate::views::DEFAULT_CARDS_WIDTH,
-                embed: Some(embed),
-            })
+            let mut vault = None;
+            embeds
+                .into_iter()
+                .map(|embed| {
+                    let relative = match &embed {
+                        BaseEmbed::Inline(_) => "inline.base".to_owned(),
+                        BaseEmbed::File { target, .. } => root
+                            .as_deref()
+                            .filter(|root| !root.join(target).is_file())
+                            .and_then(|root| base_view::dataset::find_file(root, target))
+                            .map_or_else(|| target.clone(), |found| found.display().to_string()),
+                    };
+                    let request = ViewRequest {
+                        root: root.clone(),
+                        relative: Some(relative),
+                        view_index: 0,
+                        i18n: i18n.clone(),
+                        cards_width: crate::views::DEFAULT_CARDS_WIDTH,
+                        embed: Some(embed.clone()),
+                    };
+                    (embed, load_view_shared(request, &mut vault))
+                })
+                .collect::<Vec<_>>()
         });
         cx.spawn(async move |this, cx| {
             let loaded = task.await;
             // หน้าต่างถูกปิดไปแล้ว = ไม่มีที่ให้วาง ทิ้งผลได้
             let _ = this.update(cx, |this, cx| {
-                let view = loaded.view.map(|(model, note)| (Rc::new(model), note));
-                this.embeds.insert(key, view);
+                for (embed, loaded) in loaded {
+                    let view = loaded.view.map(|(model, note)| (Rc::new(model), note));
+                    this.embeds.insert(embed, view);
+                }
                 cx.notify();
             });
         })

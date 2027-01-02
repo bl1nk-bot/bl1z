@@ -97,6 +97,8 @@ ui:
 theme:
   restart: รีสตาร์ทเพื่อโหลดธีมใหม่
 notice:
+  unsaved_close: "บันทึกข้อความที่ค้างไม่ได้ ปิดอีกครั้งเพื่อทิ้ง"
+  search_failed: "ค้นหาไม่สำเร็จ ดูการตั้งค่า → เกี่ยวกับ → บันทึก"
   rename_failed: "เปลี่ยนชื่อ {file} ไม่ได้ ดูที่ การตั้งค่า → เกี่ยวกับ → บันทึกการทำงาน"
   delete_failed: "ย้าย {file} ลงถังขยะไม่ได้ ดูที่ การตั้งค่า → เกี่ยวกับ → บันทึกการทำงาน"
   trashed: "ย้าย {file} ไป .trash แล้ว"
@@ -124,6 +126,7 @@ formula:
   close: "ปิด"
   save_failed: "บันทึกสูตรไม่ได้ ดูรายละเอียดใน log"
 table:
+  skipped: "ข้ามโน้ตที่อ่านส่วนหัวไม่ได้: {files}"
   add_formula: "+ สูตร"
   empty: ยังไม่มีตาราง ตั้ง workspace.table เป็นไฟล์ .base, .csv หรือ .tsv
   not_configured: ตั้ง workspace.root และ workspace.table ในการตั้งค่าเพื่อแสดงตาราง

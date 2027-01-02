@@ -299,6 +299,9 @@ impl EditorView {
                     rows.insert(
                         0,
                         Row::new(t("theme.restart")).on(|this, _window, cx| {
+                            if !this.save_before_leaving(cx) {
+                                return;
+                            }
                             if let Err(problem) = themes::restart(cx) {
                                 this.report_failure("notice.restart_failed", &[], &problem);
                                 cx.notify();

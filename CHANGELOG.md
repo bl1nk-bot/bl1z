@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **breaking:** plugin manifests are `plugin.yaml` (no more `plugin.json`) with a `kind` field (`formula`, the default, `icons` or `theme`); icon packs and theme plugins (Zed theme JSON files) are installed, enabled and removed with the same plugin commands.
 - `ROADMAP.md` (milestone 0.1.0-alpha) and user documentation in `docs/th/`.
 - Unfinished things now answer `coming soon` (`paneType=split|window`, JavaScript `eval`, registry installs, the Agent panel, unknown view types); fixed `theme` failing on the default theme, `file=` not finding attachments, and unclear errors for core plugins.
+- Fixed: unsaved text is saved when the window closes or the app restarts; one note with broken properties no longer breaks search, rename or tables; `property:set` keeps comments and key order; Bases dates use local time; tag checks work without `#`; link updates are kept in history; app search runs in the background; embedded tables read the vault once.
 - Settings open in their own window, with categories on the left.
 - `fonts` command and interface/note font pickers in Settings (installed fonts on each OS).
 - All crates moved to Rust edition 2024.

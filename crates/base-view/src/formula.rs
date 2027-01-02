@@ -111,6 +111,8 @@ pub type TypedCells = BTreeMap<String, BTreeMap<String, Value>>;
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct FormulaReport {
     pub cell_errors: Vec<CellError>,
+    /// โน้ตที่ไม่อยู่ในตารางเพราะอ่านส่วนหัวไม่ได้
+    pub skipped: Vec<String>,
     /// ค่าที่มีชนิดของทุกช่องสูตร (list ยังเป็น list) ให้ summary ที่นิยามเองใช้
     pub values: TypedCells,
 }

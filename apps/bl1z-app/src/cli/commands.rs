@@ -361,6 +361,13 @@ impl Args {
     }
 }
 
+/// บอกทาง stderr ว่าโน้ตใดไม่อยู่ในผล เพราะส่วนหัวอ่านไม่ได้
+fn warn_skipped(files: impl Iterator<Item = impl std::fmt::Display>) {
+    for file in files {
+        eprintln!("skipped (unreadable properties): {file}");
+    }
+}
+
 pub fn line(value: impl std::fmt::Display) -> String {
     format!("{value}\n")
 }
@@ -1336,6 +1343,7 @@ fn base_query(a: &Args) -> Result {
     .ok_or_else(|| Error::Failed("view not found".into()))?;
     let budget = TableBudget::new(TABLE_EVAL_LIMIT);
     let (table, report) = base_view::query::run(&a.root, &base, view, &budget).map_err(failed)?;
+    warn_skipped(report.skipped.iter());
     if !report.cell_errors.is_empty() {
         eprintln!("warning: {} formula cells failed", report.cell_errors.len());
     }

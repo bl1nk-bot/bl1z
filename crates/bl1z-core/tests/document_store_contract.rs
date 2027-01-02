@@ -1025,7 +1025,7 @@ fn write_checked_refuses_to_overwrite_a_file_changed_on_disk() {
 }
 
 #[test]
-fn write_rebuilds_frontmatter_when_a_value_changes() {
+fn write_keeps_comments_when_a_value_changes() {
     let root = temp_vault("frontmatter-changed");
     let original = "---\n# โน้ตส่วนตัว\nzeta: 1\n---\nเนื้อหาเดิม\n";
     write_document(&root, "notes/changed.md", original);
@@ -1039,9 +1039,45 @@ fn write_rebuilds_frontmatter_when_a_value_changes() {
 
     let written = fs::read_to_string(root.join("notes/changed.md")).expect("read file");
     assert!(written.contains("zeta: 2"), "ค่าที่แก้ต้องถูกเขียน: {written}");
-    assert!(
-        !written.contains("# โน้ตส่วนตัว"),
-        "เปลี่ยนค่า = ประกอบ YAML ใหม่ (comment หาย): {written}"
-    );
+    assert!(written.contains("# โน้ตส่วนตัว"), "comment ต้องอยู่ต่อ: {written}");
     assert!(written.ends_with("เนื้อหาเดิม\n"));
+}
+
+#[test]
+fn broken_note_is_skipped_by_list_and_rename() {
+    let root = temp_vault("broken-note");
+    write_document(&root, "a.md", "see [[b]]");
+    write_document(&root, "b.md", "needle");
+    write_document(&root, "rule.md", "---\njust a line\n");
+    let store = DocumentStore::new(&root);
+    let dataset = store.list(&SourceSpec::Vault).unwrap();
+    assert_eq!(dataset.documents.len(), 2);
+    assert_eq!(dataset.skipped, [std::path::PathBuf::from("rule.md")]);
+    store.rename(Path::new("b.md"), Path::new("c.md")).unwrap();
+    assert_eq!(fs::read_to_string(root.join("a.md")).unwrap(), "see [[c]]");
+    // โน้ตที่ถูกแก้ลิงก์มีสำเนาเดิมให้กู้
+    assert_eq!(
+        bl1z_core::history::versions(&root, Path::new("a.md")).len(),
+        1
+    );
+}
+
+#[test]
+fn changing_a_property_keeps_comments_and_order() {
+    let root = temp_vault("patch-frontmatter");
+    write_document(
+        &root,
+        "a.md",
+        "---\n# keep me\nzeta: 1\nlist:\n  - x\nalpha: 2\n---\nbody\n",
+    );
+    let store = DocumentStore::new(&root);
+    let mut document = store.read(Path::new("a.md")).unwrap();
+    document.frontmatter.insert("zeta".into(), 9.into());
+    document.frontmatter.insert("new".into(), "v".into());
+    document.frontmatter.remove("list");
+    store.write(&document).unwrap();
+    assert_eq!(
+        fs::read_to_string(root.join("a.md")).unwrap(),
+        "---\n# keep me\nzeta: 9\nalpha: 2\nnew: v\n---\nbody\n"
+    );
 }

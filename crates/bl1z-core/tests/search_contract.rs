@@ -23,6 +23,7 @@ fn doc(path: &str, body: &str, title: Option<&str>) -> Document {
 
 fn dataset() -> Dataset {
     Dataset {
+        skipped: Vec::new(),
         documents: vec![
             doc(
                 "notes/recipe.md",
@@ -93,6 +94,7 @@ fn uppercase_queries_do_not_panic_and_still_match() {
 #[test]
 fn fuzzy_query_with_accented_letters_matches() {
     let data = Dataset {
+        skipped: Vec::new(),
         documents: vec![doc("notes/cafe.md", "", Some("café"))],
     };
     let hits = search(&data, "cfé", 10);
@@ -104,6 +106,7 @@ fn fuzzy_query_with_accented_letters_matches() {
 #[test]
 fn query_without_accents_matches_accented_title() {
     let data = Dataset {
+        skipped: Vec::new(),
         documents: vec![doc("notes/n1.md", "", Some("café"))],
     };
     assert_eq!(search(&data, "cafe", 10).len(), 1);

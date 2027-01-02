@@ -29,6 +29,8 @@ pub enum SourceSpec {
 #[derive(Debug, PartialEq)]
 pub struct Dataset {
     pub documents: Vec<Document>,
+    /// ไฟล์ที่ข้ามไปเพราะส่วนหัวอ่านไม่ได้
+    pub skipped: Vec<PathBuf>,
 }
 /// หลักฐานว่าไฟล์บนดิสก์เป็นเวอร์ชันเดียวกับที่เราเปิดมา
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -283,11 +285,19 @@ impl DocumentStore {
         let mut paths = Vec::new();
         collect_markdown_paths(&scan, &relative, &root, &mut paths)?;
         paths.sort();
-        paths
-            .into_iter()
-            .map(|p| self.read(&p))
-            .collect::<Result<Vec<_>, _>>()
-            .map(|documents| Dataset { documents })
+
+        let (mut documents, mut skipped) = (Vec::new(), Vec::new());
+        for path in paths {
+            match self.read(&path) {
+                Ok(document) => documents.push(document),
+                Err(error @ DocumentStoreError::Corrupt { .. }) => {
+                    crate::log::write(&error.to_string());
+                    skipped.push(path);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(Dataset { documents, skipped })
     }
 
     /// ลายนิ้วมือของไฟล์บนดิสก์ — ใช้ตรวจว่าไฟล์ถูกแก้จากข้างนอกก่อนเขียนทับ
@@ -392,7 +402,9 @@ impl DocumentStore {
             // ค่า property ไม่เปลี่ยน → คงบล็อกเดิมเป๊ะ (comment + ลำดับ key อยู่ครบ)
             Some((block, parsed)) if *parsed == document.frontmatter => block.clone(),
             _ if document.frontmatter.is_empty() => String::new(),
-            _ => format!("---\n{yaml}---\n"),
+            Some((block, parsed)) => patch_frontmatter(block, parsed, &document.frontmatter)
+                .unwrap_or_else(|| format!("---\n{yaml}---\n")),
+            None => format!("---\n{yaml}---\n"),
         };
         // บล็อกเดิมอาจไม่มี \n ปิดท้าย (ไฟล์ที่จบที่ delimiter) — ต้องกันไม่ให้ไปติดกับ body
         let mut contents = yaml_block;
@@ -435,31 +447,35 @@ impl DocumentStore {
         }
         // อ่าน backlink ทั้งหมดก่อนย้ายไฟล์ เป็น preflight โดยเจตนา:
         // backlink ที่เสียต้องไม่ทำให้ rename กลายเป็นเอกสารต้นทางหาย
-        let documents = self.list(&SourceSpec::Vault)?.documents;
+        // อ่านข้อความดิบ: โน้ตอื่นที่ส่วนหัวเสียต้องไม่ทำให้เปลี่ยนชื่อไม่ได้
         let mut replacements = Vec::new();
         let mut source_replacement = None;
-        for document in documents {
-            let is_source = document.path == from;
+        for relative in self.markdown_files()? {
+            let is_source = relative == from;
             let path = if is_source {
                 source.clone()
             } else {
-                self.checked_existing_path(&document.path)?
+                self.checked_existing_path(&relative)?
             };
             let raw = fs::read_to_string(&path).map_err(|source| DocumentStoreError::Io {
-                path: document.path.clone(),
+                path: relative.clone(),
                 source,
             })?;
-            let rewritten = rewrite_document_links(&raw, &document.path, from, to, &self.root)?;
+            let rewritten = rewrite_document_links(&raw, &relative, from, to, &self.root)?;
             if rewritten != raw {
                 if is_source {
                     source_replacement = Some((to.to_path_buf(), destination.clone(), rewritten));
                 } else {
-                    replacements.push((document.path, path, rewritten));
+                    replacements.push((relative, path, rewritten));
                 }
             }
         }
         if let Some(replacement) = source_replacement {
             replacements.push(replacement);
+        }
+        for (relative, _, rewritten) in &replacements {
+            let before_move = if relative == to { from } else { relative };
+            self.snapshot(before_move, rewritten.as_bytes(), std::time::Duration::ZERO);
         }
         atomic_move_no_replace(&source, &destination).map_err(|source_error| {
             if source_error.kind() == std::io::ErrorKind::AlreadyExists {
@@ -1252,6 +1268,55 @@ pub(crate) fn frontmatter_bounds(raw: &str) -> Option<(usize, usize, usize)> {
         cursor += line.len();
     }
     None
+}
+
+/// แก้บล็อก frontmatter เฉพาะ key ที่เปลี่ยน คง comment และลำดับที่ผู้ใช้เขียนไว้
+///
+/// คืน `None` เมื่อรูปแบบซับซ้อนเกินจะแก้ทีละบรรทัดได้ถูก (ผู้เรียกเขียนบล็อกใหม่ทั้งหมด)
+fn patch_frontmatter(
+    block: &str,
+    old: &BTreeMap<String, PropertyValue>,
+    new: &BTreeMap<String, PropertyValue>,
+) -> Option<String> {
+    let mut lines: Vec<String> = block.lines().map(str::to_owned).collect();
+    let end = lines.iter().rposition(|line| line == "---")?;
+    let mut closing = lines.split_off(end);
+    let entry = |key: &str, value: &PropertyValue| -> Option<Vec<String>> {
+        let mut one = serde_yaml::Mapping::new();
+        one.insert(serde_yaml::Value::String(key.to_owned()), value.clone());
+        let text = serde_yaml::to_string(&serde_yaml::Value::Mapping(one)).ok()?;
+        Some(text.lines().map(str::to_owned).collect())
+    };
+    // บรรทัดของ key: บรรทัดแรกและบรรทัดต่อที่เยื้องเข้าหรือเป็นรายการ `- `
+    let span = |lines: &[String], key: &str| -> Option<std::ops::Range<usize>> {
+        let start = lines.iter().position(|line| {
+            line.strip_prefix(key)
+                .is_some_and(|rest| rest.starts_with(':'))
+        })?;
+        let length = lines[start + 1..]
+            .iter()
+            .take_while(|line| line.starts_with([' ', '\t']) || line.starts_with("- "))
+            .count();
+        Some(start..start + 1 + length)
+    };
+    for key in old.keys().filter(|key| !new.contains_key(*key)) {
+        lines.drain(span(&lines, key)?);
+    }
+    for (key, value) in new {
+        match old.get(key) {
+            Some(before) if before == value => {}
+            Some(_) => {
+                let range = span(&lines, key)?;
+                lines.splice(range, entry(key, value)?);
+            }
+            None => lines.extend(entry(key, value)?),
+        }
+    }
+    lines.append(&mut closing);
+    let mut patched = lines.join("\n");
+    patched.push('\n');
+    let (parsed, _) = parse_markdown(Path::new("patched.md"), &patched).ok()?;
+    (parsed == *new).then_some(patched)
 }
 
 fn raw_frontmatter_block(raw: &str) -> Option<&str> {

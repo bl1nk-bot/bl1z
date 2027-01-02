@@ -3,7 +3,7 @@
 //! loader คืนตารางกลาง (columns + rows) ให้ projection/renderer ใช้ต่อ
 //! โดยไม่ผูกกับ GPUI และไม่รู้จัก `.base` schema
 
-use chrono::{DateTime, SecondsFormat, Utc};
+use chrono::{DateTime, Local};
 use serde_yaml::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -142,6 +142,16 @@ impl Format {
 /// `order` คือคอลัมน์ที่ต้องการแสดงตามลำดับ (จาก `.base` view).
 /// `order` ว่าง = ใช้คอลัมน์ทั้งหมดตามลำดับที่พบจาก headers/frontmatter
 pub fn load(root: &Path, files: &[PathBuf], order: &[String]) -> Result<Table> {
+    load_into(root, files, order, None)
+}
+
+/// เหมือน [`load`] แต่ `skipped` มีค่า = ข้ามไฟล์ที่อ่านไม่ได้แล้วจดชื่อไว้ แทนการล้มทั้งตาราง
+pub(crate) fn load_into(
+    root: &Path,
+    files: &[PathBuf],
+    order: &[String],
+    mut skipped: Option<&mut Vec<String>>,
+) -> Result<Table> {
     let mut rows = Vec::new();
     // คอลัมน์จากไฟล์ถูกเก็บตามลำดับที่พบ เพื่อใช้เมื่อ order ว่าง
     let mut discovered: Vec<String> = Vec::new();
@@ -156,10 +166,18 @@ pub fn load(root: &Path, files: &[PathBuf], order: &[String]) -> Result<Table> {
             ));
         };
         let label = normalize(&relative);
-        let (columns, loaded_rows) = match format {
-            Format::Frontmatter => load_frontmatter(&path, &label)?,
-            Format::Csv => load_delimited(&path, &label, b',')?,
-            Format::Tsv => load_delimited(&path, &label, b'\t')?,
+        let loaded = match format {
+            Format::Frontmatter => load_frontmatter(&path, &label),
+            Format::Csv => load_delimited(&path, &label, b','),
+            Format::Tsv => load_delimited(&path, &label, b'\t'),
+        };
+        let (columns, loaded_rows) = match (loaded, skipped.as_deref_mut()) {
+            (Ok(loaded), _) => loaded,
+            (Err(_), Some(skipped)) => {
+                skipped.push(label);
+                continue;
+            }
+            (Err(error), None) => return Err(error),
         };
         for column in columns {
             if !discovered.contains(&column) {
@@ -264,7 +282,7 @@ fn resolve_single_within_parent(path: &Path) -> Result<PathBuf> {
     Ok(canonical)
 }
 
-fn resolve_order(order: &[String], discovered: &[String]) -> Vec<String> {
+pub(crate) fn resolve_order(order: &[String], discovered: &[String]) -> Vec<String> {
     if order.is_empty() {
         return discovered.to_vec();
     }
@@ -632,7 +650,10 @@ fn file_properties(path: &Path, label: &str, source: &str) -> BTreeMap<String, S
 }
 
 fn rfc3339_time(time: std::time::SystemTime) -> String {
-    DateTime::<Utc>::from(time).to_rfc3339_opts(SecondsFormat::Secs, true)
+    // เวลาของเครื่องแบบไม่ระบุ offset: สูตรของ Bases อ่านเป็นเวลานาฬิกาเดียวกับ `today()` และ `now()`
+    DateTime::<Local>::from(time)
+        .format("%Y-%m-%dT%H:%M:%S")
+        .to_string()
 }
 
 fn file_day(path: &Path) -> String {
