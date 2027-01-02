@@ -28,4 +28,4 @@ crate ตรรกะห้ามผูกกับ GPUI
 
 ## บิลด์ตัวติดตั้ง
 
-`.github/workflows/app-build.yml` บิลด์ทุกระบบเมื่อ push ขึ้น branch `claude-cloud/**` หรือ `dogfood/**` และสร้าง prerelease `alpha-<รุ่น>`
+ใช้ `scripts/package-linux.sh` และ `scripts/package-macos.sh` ยังไม่มีงาน CI ที่เรียกให้อัตโนมัติ (ดู [CI](../CI.md))
