@@ -12,6 +12,7 @@ use std::io::{BufRead, IsTerminal};
 
 mod commands;
 mod extras;
+mod line;
 mod live;
 pub mod plugin;
 mod tui;

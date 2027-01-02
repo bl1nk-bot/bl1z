@@ -248,6 +248,8 @@ impl EditorView {
                 }
             }
             ["command", id] => self.run_command(id, window, cx),
+            ["recovery"] => self.open_recovery(),
+            ["screenshot"] => super::screenshot::png_base64(window),
             ["search", query] => {
                 self.search_open = true;
                 self.search_input

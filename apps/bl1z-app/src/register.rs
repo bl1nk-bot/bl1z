@@ -23,7 +23,7 @@ pub fn is_registered() -> bool {
 fn unsupported() -> io::Error {
     io::Error::new(
         io::ErrorKind::Unsupported,
-        "registering the CLI is not supported on this system yet",
+        "coming soon: registering the CLI on this system",
     )
 }
 

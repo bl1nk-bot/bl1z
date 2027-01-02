@@ -243,17 +243,15 @@ fn history_bookmarks_formats_and_properties() {
 #[test]
 fn unsupported_commands_fail_loudly() {
     let dir = tempfile::tempdir().unwrap();
-    for name in [
-        "sync",
-        "publish:site",
-        "snippets",
-        "devtools",
-        "history:open",
-        "reload",
-    ] {
+    for name in ["sync", "publish:site", "snippets", "devtools", "reload"] {
         let out = bl1z(dir.path(), &[name]);
         assert_eq!(out.status.code(), Some(1), "{name}");
         assert!(out.stdout.is_empty(), "{name}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            name == "reload" || err.contains("coming soon"),
+            "{name}: {err}"
+        );
     }
 }
 

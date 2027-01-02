@@ -32,7 +32,9 @@ use gpui::{
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+mod recovery;
 mod remote;
+mod screenshot;
 
 /// แผงที่เปิดจากปุ่ม sidebar (เปิดได้ทีละแผง)
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -93,6 +95,8 @@ pub struct EditorView {
     /// markers.json — ไฟล์เสียจะถูกล็อกไม่ให้บันทึกทับ
     marker_file: MarkerFile,
     current_path: Option<String>,
+    /// หน้าการกู้คืนข้อมูลที่เปิดอยู่
+    recovery: Option<recovery::Recovery>,
     /// โน้ตที่เปิดเป็นแท็บ
     tabs: Vec<PathBuf>,
     /// การเปิดครั้งถัดไปสร้างแท็บใหม่แทนการแทนแท็บปัจจุบัน
@@ -179,6 +183,7 @@ impl EditorView {
             markers: Markers::default(),
             marker_file,
             current_path: None,
+            recovery: None,
             tabs: Vec::new(),
             new_tab: false,
             dirty: false,
@@ -917,6 +922,7 @@ impl EditorView {
             .cloned()
             .unwrap_or_default();
         self.show_tab(path);
+        self.recovery = None;
         if let Some(root) = self.settings.workspace.root.as_deref() {
             let recent = Path::new(root)
                 .canonicalize()
@@ -1600,6 +1606,9 @@ impl Render for EditorView {
         }
         if self.find_open && !self.table_open {
             main_col = main_col.child(find_bar);
+        }
+        if let Some(panel) = self.recovery_panel(cx) {
+            main_col = main_col.child(panel);
         }
         if let Some(tabs) = self.tab_strip(cx) {
             main_col = main_col.child(tabs);

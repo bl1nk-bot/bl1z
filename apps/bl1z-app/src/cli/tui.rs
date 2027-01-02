@@ -1,41 +1,17 @@
 //! TUI: พิมพ์คำสั่งได้โดยไม่ต้องมี `bl1z` นำหน้า; บรรทัดที่ไม่ใช่คำสั่งคือสูตร
 //!
-//! คีย์ลัด (Emacs), ประวัติ และ Ctrl+R มาจาก rustyline
+//! คีย์ลัดและโหมดคำแนะนำอยู่ที่ `line.rs`
 
 use super::commands;
-use rustyline::completion::Completer;
-use rustyline::error::ReadlineError;
-use rustyline::highlight::Highlighter;
-use rustyline::hint::HistoryHinter;
-use rustyline::history::DefaultHistory;
-use rustyline::validate::Validator;
-use rustyline::{CompletionType, Config, Context, Editor, Helper, Hinter};
+use super::line;
 use std::io::{BufRead, IsTerminal};
+use std::path::Path;
 use std::process::ExitCode;
 
+/// จำนวนประวัติที่เก็บ
+const HISTORY: usize = 1000;
+
 const EXTRA: &[&str] = &["functions", "help", "repl", "plugin", "exit", "quit"];
-
-#[derive(Helper, Hinter)]
-struct Commands {
-    #[rustyline(Hinter)]
-    hinter: HistoryHinter,
-}
-
-impl Highlighter for Commands {}
-impl Validator for Commands {}
-
-impl Completer for Commands {
-    type Candidate = String;
-
-    fn complete(
-        &self,
-        line: &str,
-        pos: usize,
-        _: &Context<'_>,
-    ) -> rustyline::Result<(usize, Vec<String>)> {
-        Ok(complete(&line[..pos]))
-    }
-}
 
 /// คำแรก = ชื่อคำสั่ง, คำถัดไป = พารามิเตอร์ของคำสั่งนั้น
 fn complete(head: &str) -> (usize, Vec<String>) {
@@ -170,7 +146,7 @@ pub fn run(vault: Option<String>) -> ExitCode {
     })
 }
 
-fn piped(mut vault: Option<String>) -> rustyline::Result<ExitCode> {
+fn piped(mut vault: Option<String>) -> std::io::Result<ExitCode> {
     let mut exit = ExitCode::SUCCESS;
     for line in std::io::stdin().lock().lines() {
         let line = line?;
@@ -181,42 +157,43 @@ fn piped(mut vault: Option<String>) -> rustyline::Result<ExitCode> {
     Ok(exit)
 }
 
-fn interactive(mut vault: Option<String>) -> rustyline::Result<ExitCode> {
-    let config = Config::builder()
-        .completion_type(CompletionType::List)
-        .auto_add_history(true)
-        .build();
-    let mut editor: Editor<Commands, DefaultHistory> = Editor::with_config(config)?;
-    editor.set_helper(Some(Commands {
-        hinter: HistoryHinter::new(),
-    }));
-    let history = bl1z_core::config::config_dir().join("cli_history");
-    if history.exists() {
-        if let Err(error) = editor.load_history(&history) {
-            eprintln!("warning: cannot load history: {error}");
-        }
+fn save_history(path: &Path, history: &[String]) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
     }
+    let skip = history.len().saturating_sub(HISTORY);
+    let text: String = history[skip..].iter().map(|h| format!("{h}\n")).collect();
+    bl1z_core::atomic_file::replace(path, text.as_bytes())
+}
+
+fn interactive(mut vault: Option<String>) -> std::io::Result<ExitCode> {
+    let path = bl1z_core::config::config_dir().join("cli_history");
+    let mut history: Vec<String> = match std::fs::read_to_string(&path) {
+        Ok(text) => text.lines().map(str::to_owned).collect(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(error) => {
+            eprintln!("warning: cannot load history: {error}");
+            Vec::new()
+        }
+    };
     println!(
         "bl1z {} — `help` for commands, Ctrl-D to quit",
         super::VERSION
     );
-    loop {
-        match editor.readline("bl1z> ") {
-            Ok(line) => match line.trim() {
-                "" => {}
-                "exit" | "quit" | ":q" => break,
-                input => {
-                    run_line(&mut vault, input);
-                }
-            },
-            Err(ReadlineError::Interrupted | ReadlineError::Eof) => break,
-            Err(error) => return Err(error),
+    while let Some(input) = line::read("bl1z> ", &history, complete)? {
+        let input = input.trim();
+        if input.is_empty() {
+            continue;
         }
+        if matches!(input, "exit" | "quit" | ":q") {
+            break;
+        }
+        if history.last().is_none_or(|last| last != input) {
+            history.push(input.to_owned());
+        }
+        run_line(&mut vault, input);
     }
-    if let Err(error) = std::fs::create_dir_all(bl1z_core::config::config_dir())
-        .map_err(ReadlineError::from)
-        .and_then(|()| editor.save_history(&history))
-    {
+    if let Err(error) = save_history(&path, &history) {
         eprintln!("warning: cannot save history: {error}");
     }
     Ok(ExitCode::SUCCESS)

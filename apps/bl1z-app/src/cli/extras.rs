@@ -28,7 +28,7 @@ commands! {
     "history:list", "total", "Files with local history", history_list;
     "history:read", "file= path= version=", "Print a local version", history_read;
     "history:restore", "file= path= version=", "Restore a local version", history_restore;
-    "history:open", "file= path=", "Open file recovery", |_| unavailable("the app has no file recovery view yet; use history, history:read, history:restore");
+    "history:open", "file= path=", "Open file recovery", history_open;
     "plugins", "filter= format= versions", "List installed plugins", |a| plugins(a, false);
     "plugins:enabled", "filter= format= versions", "List enabled plugins", |a| plugins(a, true);
     "plugins:restrict", "on off", "Toggle or show restricted mode", restrict;
@@ -43,37 +43,37 @@ commands! {
     "theme:set", "name=", "Set the active theme", theme_set;
     "theme:install", "name= enable", "Install a theme (https URL or local file)", theme_install;
     "theme:uninstall", "name=", "Uninstall a theme", theme_uninstall;
-    "snippets", "", "List CSS snippets", |_| no_css();
-    "snippets:enabled", "", "List enabled CSS snippets", |_| no_css();
-    "snippet:enable", "name=", "Enable a CSS snippet", |_| no_css();
-    "snippet:disable", "name=", "Disable a CSS snippet", |_| no_css();
+    "snippets", "", "List CSS snippets (coming soon)", |_| no_css();
+    "snippets:enabled", "", "List enabled CSS snippets (coming soon)", |_| no_css();
+    "snippet:enable", "name=", "Enable a CSS snippet (coming soon)", |_| no_css();
+    "snippet:disable", "name=", "Disable a CSS snippet (coming soon)", |_| no_css();
     "vaults", "total verbose", "List known vaults", vaults;
-    "publish:site", "", "Published site info", |_| no_publish();
-    "publish:list", "total", "List published files", |_| no_publish();
-    "publish:status", "total new changed deleted", "List publish changes", |_| no_publish();
-    "publish:add", "file= path= changed", "Publish files", |_| no_publish();
-    "publish:remove", "file= path=", "Unpublish a file", |_| no_publish();
-    "publish:open", "file= path=", "Open a published file", |_| no_publish();
-    "sync", "on off", "Pause or resume sync", |_| no_sync();
-    "sync:status", "", "Sync status", |_| no_sync();
-    "sync:history", "file= path= total", "Sync versions of a file", |_| no_sync();
-    "sync:read", "file= path= version=", "Read a sync version", |_| no_sync();
-    "sync:restore", "file= path= version=", "Restore a sync version", |_| no_sync();
-    "sync:open", "file= path=", "Open sync history", |_| no_sync();
-    "sync:deleted", "total", "Files deleted in sync", |_| no_sync();
+    "publish:site", "", "Published site info (Pro, coming soon)", |_| no_publish();
+    "publish:list", "total", "List published files (Pro, coming soon)", |_| no_publish();
+    "publish:status", "total new changed deleted", "List publish changes (Pro, coming soon)", |_| no_publish();
+    "publish:add", "file= path= changed", "Publish files (Pro, coming soon)", |_| no_publish();
+    "publish:remove", "file= path=", "Unpublish a file (Pro, coming soon)", |_| no_publish();
+    "publish:open", "file= path=", "Open a published file (Pro, coming soon)", |_| no_publish();
+    "sync", "on off", "Pause or resume sync (Pro, coming soon)", |_| no_sync();
+    "sync:status", "", "Sync status (Pro, coming soon)", |_| no_sync();
+    "sync:history", "file= path= total", "Sync versions of a file (Pro, coming soon)", |_| no_sync();
+    "sync:read", "file= path= version=", "Read a sync version (Pro, coming soon)", |_| no_sync();
+    "sync:restore", "file= path= version=", "Restore a sync version (Pro, coming soon)", |_| no_sync();
+    "sync:open", "file= path=", "Open sync history (Pro, coming soon)", |_| no_sync();
+    "sync:deleted", "total", "Files deleted in sync (Pro, coming soon)", |_| no_sync();
 }
 
 // คำสั่งในเอกสารที่ยังไม่มีของรองรับ: บอกตรง ๆ และจบด้วย error ไม่ทำเป็นสำเร็จ
 pub fn unavailable(reason: &str) -> CommandResult {
-    Err(Error::Failed(format!("not available: {reason}")))
+    Err(Error::Failed(format!("coming soon: {reason}")))
 }
 
 fn no_publish() -> CommandResult {
-    unavailable("there is no bl1z Publish service yet")
+    unavailable("Publish is a Pro feature")
 }
 
 fn no_sync() -> CommandResult {
-    unavailable("there is no bl1z Sync service yet")
+    unavailable("Sync is a Pro feature")
 }
 
 fn no_css() -> CommandResult {
@@ -273,6 +273,11 @@ fn version_list(a: &Args, path: &Path) -> CommandResult {
 
 fn history_versions(a: &Args) -> CommandResult {
     version_list(a, &a.target()?)
+}
+
+fn history_open(a: &Args) -> CommandResult {
+    super::live::recovery(a, &a.target()?)?;
+    Ok(String::new())
 }
 
 fn history_list(a: &Args) -> CommandResult {

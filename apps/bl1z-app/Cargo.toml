@@ -19,7 +19,7 @@ default = []
 # Enables the native GPUI window. OFF by default so default / workspace builds do
 # not require GPUI's system libraries (xkbcommon, xkbcommon-x11, x11, wayland,
 # GL). Build/run the GUI with `--features desktop`.
-desktop = ["dep:base-gpui-thumbnail", "dep:gpui", "dep:gpui-platform", "dep:image", "dep:serde"]
+desktop = ["dep:raw-window-handle", "dep:x11rb", "image/png", "dep:base-gpui-thumbnail", "dep:gpui", "dep:gpui-platform", "dep:image", "dep:serde"]
 # เทสต์ที่ต้องมีจอ/ตัวแปลงภาพ headless — แยกออกมาเพื่อให้ `cargo test` ปกติ
 # ไม่ต้องคอมไพล์ GPUI ทั้งก้อน (คอมไพล์เร็วขึ้นมากบนเครื่องที่ไม่มี lib จอ)
 desktop-test = [
@@ -49,11 +49,16 @@ serde_json = "1"
 serde_yaml = "0.9"
 jiff = "1.1"
 csv = "1"
-rustyline = { version = "19", features = ["derive"] }
+crossterm = "0.29"
+base64 = "0.22"
+raw-window-handle = { version = "0.6", optional = true }
 arboard = { version = "3", default-features = false }
 
 # renderer ของ headless screenshot — optional เพราะ dev-dependency ตั้ง optional ไม่ได้
 gpui-wgpu = { package = "gpui_renderer_wgpu", version = "=0.3.0", optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "0.13", optional = true }
 
 [dev-dependencies]
 tempfile = "3"

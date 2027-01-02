@@ -25,15 +25,15 @@ commands! {
     "workspace:save", "name=", "Save the layout", |a| app(&["workspace-save", a.get("name").unwrap_or("default")]);
     "workspace:load", "name=", "Load a saved layout", |a| app(&["workspace-load", a.need("name")?]);
     "workspace:delete", "name=", "Delete a saved layout", workspace_delete;
-    "devtools", "", "Toggle developer tools", |_| no_web_engine();
-    "dev:debug", "on off", "Attach a debugger", |_| no_web_engine();
-    "dev:cdp", "method= params=", "Run a DevTools protocol method", |_| no_web_engine();
+    "devtools", "", "Toggle developer tools (coming soon)", |_| no_web_engine();
+    "dev:debug", "on off", "Attach a debugger (coming soon)", |_| no_web_engine();
+    "dev:cdp", "method= params=", "Run a DevTools protocol method (coming soon)", |_| no_web_engine();
     "dev:errors", "clear", "Show captured errors", |a| app(&["errors", if a.flag("clear") { "clear" } else { "" }]);
-    "dev:screenshot", "path=", "Take a screenshot", |_| unavailable("the app cannot capture its window yet");
+    "dev:screenshot", "path=", "Take a screenshot (PNG)", screenshot;
     "dev:console", "limit= level= clear", "Show log messages", console;
-    "dev:css", "selector= prop=", "Inspect CSS", |_| no_web_engine();
-    "dev:dom", "selector= attr= css= total text inner all", "Query the DOM", |_| no_web_engine();
-    "dev:mobile", "on off", "Emulate a mobile device", |_| no_web_engine();
+    "dev:css", "selector= prop=", "Inspect CSS (coming soon)", |_| no_web_engine();
+    "dev:dom", "selector= attr= css= total text inner all", "Query the DOM (coming soon)", |_| no_web_engine();
+    "dev:mobile", "on off", "Emulate a mobile device (coming soon)", |_| no_web_engine();
 }
 
 fn no_web_engine() -> CommandResult {
@@ -109,9 +109,11 @@ fn app(argv: &[&str]) -> CommandResult {
             }
         }
     }
-    Err(Error::Failed(
-        "the bl1z app is not running and cannot be started here".into(),
-    ))
+    Err(Error::Failed(if cfg!(unix) {
+        "the bl1z app is not running and cannot be started here".into()
+    } else {
+        "coming soon: controlling the app on this system".into()
+    }))
 }
 
 /// แจ้งแอปที่เปิดอยู่ ไม่เปิดแอปใหม่
@@ -151,7 +153,9 @@ fn daily(a: &Args) -> CommandResult {
     super::commands::daily(a)?;
     match a.get("paneType") {
         None | Some("tab") => {}
-        Some("split" | "window") => return unavailable("the app has tabs but no split or window"),
+        Some("split" | "window") => {
+            return unavailable("split and window panes (the app has tabs)")
+        }
         Some(other) => return Err(Error::Usage(format!("unknown paneType `{other}`"))),
     }
     open(a, &path, a.get("paneType") == Some("tab"))?;
@@ -187,7 +191,7 @@ fn web(a: &Args) -> CommandResult {
 
 fn tab_open(a: &Args) -> CommandResult {
     if a.get("group").is_some() || a.get("view").is_some() {
-        return unavailable("the app has one tab group and no view types");
+        return unavailable("tab groups and view types");
     }
     let file = a.need("file")?;
     open(a, Path::new(file), true)?;
@@ -222,11 +226,31 @@ fn workspace_delete(a: &Args) -> CommandResult {
 
 fn console(a: &Args) -> CommandResult {
     if a.get("level").is_some() {
-        return unavailable("log messages have no levels");
+        return unavailable("log levels");
     }
     let limit = a.get("limit").unwrap_or("50");
     limit
         .parse::<usize>()
         .map_err(|_| Error::Usage("limit= must be a number".into()))?;
     app(&["console", limit, if a.flag("clear") { "clear" } else { "" }])
+}
+
+/// เปิดไฟล์ในแอปแล้วแสดงหน้าการกู้คืน
+pub fn recovery(a: &Args, path: &Path) -> super::commands::Result<()> {
+    open(a, path, false)?;
+    app(&["recovery"]).map(drop)
+}
+
+fn screenshot(a: &Args) -> CommandResult {
+    use base64::Engine;
+    let encoded = app(&["screenshot"])?;
+    let Some(path) = a.get("path") else {
+        return Ok(line(encoded));
+    };
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .map_err(|e| Error::Failed(e.to_string()))?;
+    bl1z_core::atomic_file::replace(Path::new(path), &png)
+        .map_err(|e| Error::Failed(format!("cannot write {path}: {e}")))?;
+    Ok(line(path))
 }
