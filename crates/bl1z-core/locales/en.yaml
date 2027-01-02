@@ -34,7 +34,7 @@ nav:
   starred: Starred
   marks: Marks
 agent:
-  none: No agent connected.
+  none: Agent connections are coming soon.
 starred:
   empty: No starred notes yet. Press Star on a note to add it here.
   star: Star

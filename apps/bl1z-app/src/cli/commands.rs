@@ -42,7 +42,7 @@ pub(super) use commands;
 
 commands! {
     "version", "", "Print version", |_| Ok(line(format!("bl1z {}", super::VERSION)));
-    "eval", "code=", "Evaluate a formula", |a| super::eval_code(a.need("code")?).map(line).map_err(Error::Failed);
+    "eval", "code=", "Evaluate a formula", eval;
     "vault", "info=", "Show vault info", vault;
     "files", "folder= ext= total", "List files", |a| entries(a, false);
     "folders", "folder= total", "List folders", |a| entries(a, true);
@@ -103,6 +103,15 @@ pub struct Args {
     pub store: DocumentStore,
     values: BTreeMap<String, String>,
     flags: BTreeSet<String>,
+}
+
+fn eval(a: &Args) -> Result {
+    let code = a.need("code")?;
+    // เอกสารใช้ JavaScript (`app.…`) ซึ่งแอป native ยังรันไม่ได้
+    if code.trim_start().starts_with("app.") {
+        return extras::unavailable("JavaScript; eval runs formulas only");
+    }
+    super::eval_code(code).map(line).map_err(Error::Failed)
 }
 
 fn help(topic: Option<&str>) -> Result {
@@ -220,6 +229,14 @@ pub fn execute(vault: Option<&str>, args: &[String]) -> Result {
             }
         }
     }
+    // ตรวจก่อนคำสั่งเขียนไฟล์: แอปมีแต่แท็บ ค่าอื่นต้องไม่ถูกรับไว้เงียบ ๆ
+    match values.get("paneType").map(String::as_str) {
+        None | Some("tab") => {}
+        Some("split" | "window") => {
+            return extras::unavailable("split and window panes (the app has tabs)")
+        }
+        Some(other) => return Err(Error::Usage(format!("unknown paneType `{other}`"))),
+    }
     let root = vault_root(vault)?;
     let store = DocumentStore::new(root.clone());
     // เอกสาร: คำสั่งแรกเปิดแอปให้ (ทำได้เมื่อมีจอ)
@@ -288,7 +305,19 @@ impl Args {
             return live::active_file(&self.root);
         };
         let files = self.markdown()?;
-        one(notes::resolve(&files, name), name)
+        let found = notes::resolve(&files, name);
+        if found.is_empty() && Path::new(name).extension().is_some() {
+            // ไฟล์แนบ: ลิงก์แบบ wikilink ต้องระบุนามสกุล
+            let (mut all, mut dirs) = (Vec::new(), Vec::new());
+            walk(&self.root, Path::new(""), &mut all, &mut dirs)?;
+            let all: Vec<PathBuf> = all
+                .into_iter()
+                .map(PathBuf::from)
+                .filter(|p| p == Path::new(name) || p.file_name().is_some_and(|n| n == name))
+                .collect();
+            return one(all.iter().collect(), name);
+        }
+        one(found, name)
     }
 
     pub fn markdown(&self) -> Result<Vec<PathBuf>> {

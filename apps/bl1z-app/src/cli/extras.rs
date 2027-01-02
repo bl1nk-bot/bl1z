@@ -404,8 +404,19 @@ fn plugins(a: &Args, enabled_only: bool) -> CommandResult {
     table(a, headers, rows, "tsv")
 }
 
+fn is_core(id: &str) -> bool {
+    plugin::icons::packs()
+        .iter()
+        .any(|pack| pack.core && pack.id == id)
+}
+
 fn plugin_info(a: &Args) -> CommandResult {
     let id = a.need("id")?;
+    if is_core(id) {
+        return Ok(format!(
+            "id       {id}\ntype     core\nkind     icons\nenabled  true\n"
+        ));
+    }
     let state = load_state().map_err(failed)?;
     let entry = state
         .get(id)
@@ -431,7 +442,7 @@ fn run_plugin(args: &[&str]) -> CommandResult {
 
 fn set_plugin(a: &Args, action: &str) -> CommandResult {
     let id = a.need("id")?;
-    if !check_filter(a)? {
+    if !check_filter(a)? || is_core(id) {
         return Err(Error::Failed(
             "core plugins are built in and always on".into(),
         ));
@@ -440,6 +451,10 @@ fn set_plugin(a: &Args, action: &str) -> CommandResult {
         return Err(Error::Failed(
             "restricted mode is on (plugins:restrict off)".into(),
         ));
+    }
+    // ชื่อเปล่าคือ ID ในคลังปลั๊กอิน ซึ่งยังไม่มีคลัง
+    if action == "install" && !id.contains(['/', ':']) {
+        return unavailable("the plugin registry; pass user/repo or an https URL");
     }
     run_plugin(&[action, id])
 }
@@ -518,6 +533,15 @@ fn all_themes() -> Vec<Theme> {
             found.extend(themes);
         }
     }
+    // สองธีมนี้มากับชุด UI ไม่มีไฟล์ในแอป
+    found.extend([("Default Dark", "dark"), ("Default Light", "light")].map(
+        |(name, appearance)| Theme {
+            name: name.to_owned(),
+            appearance: appearance.to_owned(),
+            file: None,
+            plugin: None,
+        },
+    ));
     found.sort_by(|a, b| a.name.cmp(&b.name));
     found.dedup_by(|b, a| a.name == b.name);
     found
@@ -609,9 +633,7 @@ fn theme_install(a: &Args) -> CommandResult {
     } else if Path::new(source).is_file() {
         std::fs::read(source).map_err(failed)?
     } else {
-        return Err(Error::Failed(
-            "there is no theme registry yet: pass an https URL or a local .json file".into(),
-        ));
+        return unavailable("the theme registry; pass an https URL or a local .json file");
     };
     let themes = parse_themes(&bytes, None)
         .filter(|t| !t.is_empty())

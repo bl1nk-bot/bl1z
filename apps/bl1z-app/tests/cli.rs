@@ -325,3 +325,37 @@ fn a_theme_plugin_adds_themes() {
     ok(v, &["plugin:disable", "id=ocean"]);
     assert!(!ok(v, &["themes"]).contains("Ocean Deep"));
 }
+
+// สิ่งที่ยังไม่ได้ทำต้องตอบ coming soon ไม่ใช่รับไว้เงียบ ๆ หรือ error ชวนงง
+#[test]
+fn unfinished_features_say_coming_soon() {
+    let dir = tempfile::tempdir().unwrap();
+    let v = dir.path();
+    for args in [
+        &["daily:append", "content=x", "paneType=split"][..],
+        &["unique", "paneType=window"],
+        &["eval", "code=app.vault.getFiles().length"],
+        &["theme:install", "name=Nord"],
+        &["plugin:install", "id=some-plugin"],
+    ] {
+        let out = bl1z(v, args);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains("coming soon"), "{args:?}: {err}");
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+    }
+    assert_eq!(ok(v, &["files", "total"]).trim(), "0", "nothing written");
+}
+
+// ธีมเริ่มต้น ไฟล์แนบ และ core ปลั๊กอิน ใช้กับคำสั่งได้
+#[test]
+fn default_theme_attachments_and_core_plugins_resolve() {
+    let dir = tempfile::tempdir().unwrap();
+    let v = dir.path();
+    assert!(ok(v, &["theme"]).contains("Default Dark"));
+    assert!(ok(v, &["themes"]).contains("Default Light"));
+    std::fs::write(v.join("pic.png"), "x").unwrap();
+    assert!(ok(v, &["file", "file=pic.png"]).contains("pic.png"));
+    assert!(ok(v, &["plugin", "id=color"]).contains("type     core"));
+    let out = bl1z(v, &["plugin:disable", "id=color"]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("built in"));
+}

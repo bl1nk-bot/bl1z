@@ -24,7 +24,7 @@ pub enum ViewKind {
 /// error ของการเตรียมวิว
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum LayoutError {
-    #[error("ยังไม่รองรับวิวชนิด `{0}` (รองรับ table, cards, list, kanban, map)")]
+    #[error("coming soon: ยังไม่รองรับวิวชนิด `{0}` (รองรับ table, cards, list, kanban, map)")]
     Unsupported(String),
     #[error("วิว kanban `{0}` ต้องมี groupBy")]
     MissingGroupBy(String),

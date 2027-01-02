@@ -151,13 +151,6 @@ pub fn open(a: &Args, path: &Path, newtab: bool) -> super::commands::Result<()> 
 fn daily(a: &Args) -> CommandResult {
     let path = bl1z_core::notes::daily_path();
     super::commands::daily(a)?;
-    match a.get("paneType") {
-        None | Some("tab") => {}
-        Some("split" | "window") => {
-            return unavailable("split and window panes (the app has tabs)")
-        }
-        Some(other) => return Err(Error::Usage(format!("unknown paneType `{other}`"))),
-    }
     open(a, &path, a.get("paneType") == Some("tab"))?;
     Ok(line(path.display()))
 }
