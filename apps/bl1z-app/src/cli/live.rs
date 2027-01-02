@@ -4,7 +4,8 @@ use super::commands::{commands, line, Args, Command, Error, Result as CommandRes
 use super::extras::unavailable;
 use bl1z_core::ipc;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Child, Stdio};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 commands! {
@@ -52,14 +53,25 @@ fn running() -> bool {
     matches!(ipc::request(&["ping".to_owned()]), Ok(Some(Ok(_))))
 }
 
+/// แอปที่โปรเซสนี้เปิดไว้ — ยังเริ่มไม่เสร็จก็ต้องไม่เปิดซ้ำ
+static STARTED: Mutex<Option<Child>> = Mutex::new(None);
+
 fn spawn_app() -> std::io::Result<()> {
-    std::process::Command::new(std::env::current_exe()?)
-        .arg("--gui")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map(drop)
+    let mut started = STARTED.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(child) = started.as_mut() {
+        if child.try_wait()?.is_none() {
+            return Ok(());
+        }
+    }
+    *started = Some(
+        std::process::Command::new(std::env::current_exe()?)
+            .arg("--gui")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?,
+    );
+    Ok(())
 }
 
 /// เปิดแอปเมื่อยังไม่เปิดและเปิดได้ โดยไม่รอ

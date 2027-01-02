@@ -9,12 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `bl1z` CLI and terminal UI (crate `bl1z-cli`, `apps/cli`) working directly on a vault folder: files, daily notes, search, tasks, tags, links, outline, properties, templates and `.base` queries. Run `bl1z help`.
+- `bl1z` CLI and terminal UI following the CLI reference: files, daily notes, search, tasks, tags, links, properties, templates, `.base` queries, bookmarks, file history, themes, plugins and commands that drive the running app. Run `bl1z help`. Sync, Publish, CSS snippets and the Electron developer commands report `not available`.
+- Desktop: note tabs, saved workspaces, recent files, local file history, a command line interface toggle in the theme panel, and reloading a note changed outside the app.
 - Desktop: `Ctrl+Shift+D` opens today's daily note.
 
 ### Changed
 
-- **breaking:** the `bl1z` binary moved from the `bl1z` crate to `apps/cli`, so `cargo install bl1z` no longer installs a command; install with `cargo install --path apps/cli`. Running `bl1z` with no command now opens the terminal UI, which still evaluates formulas.
+- **breaking:** `bl1z` with no command opens the terminal UI when run from a terminal or a pipe (it still evaluates formulas); launched from the desktop it opens the window. `bl1z --gui` forces the window.
 - **breaking:** `bl1z plugins` moved to the `bl1z-plugins` binary (crate `plugin`); `bl1z eval` no longer loads installed plugins, pass them with `-p`.
 - **breaking:** the `bl1z` app and CLI are one binary now (package `mylist`): `bl1z eval|repl|functions|plugin <คำสั่ง>`; running `bl1z` with no command opens the app. The `bl1z` crate is a library only, and the `bl1z-plugins` binary is removed (use `bl1z plugin ...`).
 

@@ -29,6 +29,8 @@ mod palette;
 #[cfg(feature = "desktop")]
 mod preview;
 #[cfg(feature = "desktop")]
+mod register;
+#[cfg(feature = "desktop")]
 mod settings;
 #[cfg(feature = "desktop")]
 mod table;
@@ -41,7 +43,7 @@ mod views;
 fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "--gui") {
-        run_app();
+        run_app(true);
         return std::process::ExitCode::SUCCESS;
     }
     if !args.is_empty() {
@@ -51,7 +53,7 @@ fn main() -> std::process::ExitCode {
     if stdin_is_interactive() {
         return cli::terminal_ui(None);
     }
-    run_app();
+    run_app(false);
     std::process::ExitCode::SUCCESS
 }
 
@@ -71,13 +73,13 @@ fn stdin_is_interactive() -> bool {
 }
 
 #[cfg(not(feature = "desktop"))]
-fn run_app() {
+fn run_app(_from_cli: bool) {
     println!("bl1z (เปิด GUI ด้วย `--features desktop`)");
 }
 
 #[cfg(feature = "desktop")]
-fn run_app() {
-    gui::run();
+fn run_app(from_cli: bool) {
+    gui::run(from_cli);
 }
 
 #[cfg(feature = "desktop")]
@@ -88,7 +90,16 @@ mod gui {
     use gpui::prelude::*;
     use gpui::{px, size, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions};
 
-    pub fn run() {
+    pub fn run(from_cli: bool) {
+        // จอง socket ก่อนเปิดหน้าต่าง: CLI สองตัวพร้อมกันต้องได้หน้าต่างเดียว
+        let requests = match bl1z_core::ipc::listen() {
+            Ok(requests) => Some(requests),
+            Err(error) if from_cli && error.kind() == std::io::ErrorKind::AddrInUse => return,
+            Err(error) => {
+                bl1z_core::log::write(&format!("CLI cannot reach this window: {error}"));
+                None
+            }
+        };
         // ย้ายโฟลเดอร์ตั้งค่าเดิม (mylist) มาเป็น bl1z ครั้งเดียวก่อนอ่าน
         if let Err(error) = crate::settings::Settings::adopt_legacy_config_dir() {
             bl1z_core::log::write(&format!("ย้ายโฟลเดอร์ตั้งค่าเดิมไม่สำเร็จ: {error}"));
@@ -113,6 +124,7 @@ mod gui {
         gpui_platform::application()
             .with_assets(assets::AppAssets)
             .run(move |cx| {
+                let mut requests = requests;
                 // ธีมทั้งหมดมาจาก JSON ตาม settings.theme; ภาษาตาม settings.locale
                 gpui::component::init(cx);
                 // ฟอนต์: ฝังมากับไบนารีและลงทะเบียนตรงนี้ — ไม่พึ่ง fontconfig ของเครื่อง
@@ -138,6 +150,7 @@ mod gui {
                 // เปิดหน้าต่างหลักไม่ได้ต้องจบแอป (เดิม .expect ทำให้ crash ดัง ๆ)
                 let opening = cx.open_window(window_options, move |window, cx| {
                     let view = cx.new(|cx| EditorView::new(window, cx, settings.clone()));
+                    view.update(cx, |view, cx| view.serve_cli(requests.take(), window, cx));
                     cx.new(|cx| Root::new(view, window, cx))
                 });
                 cx.spawn(async move |cx| {

@@ -51,6 +51,12 @@ search:
 find:
   placeholder: ค้นหา…
   replace: แทนที่…
+cli:
+  enable: "เปิดใช้อินเทอร์เฟซบรรทัดคำสั่ง"
+  disable: "ปิดอินเทอร์เฟซบรรทัดคำสั่ง"
+  registered: "ลงทะเบียน {path} แล้ว เปิดเทอร์มินัลใหม่"
+  removed: "นำคำสั่ง bl1z ออกแล้ว"
+  failed: "เปลี่ยนคำสั่ง bl1z ไม่สำเร็จ ดูรายละเอียดใน log"
 theme:
   restart: รีสตาร์ทเพื่อโหลดธีมใหม่
 notice:

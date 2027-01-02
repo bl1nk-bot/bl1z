@@ -32,6 +32,8 @@ use gpui::{
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+mod remote;
+
 /// แผงที่เปิดจากปุ่ม sidebar (เปิดได้ทีละแผง)
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SidePanel {
@@ -91,6 +93,10 @@ pub struct EditorView {
     /// markers.json — ไฟล์เสียจะถูกล็อกไม่ให้บันทึกทับ
     marker_file: MarkerFile,
     current_path: Option<String>,
+    /// โน้ตที่เปิดเป็นแท็บ
+    tabs: Vec<PathBuf>,
+    /// การเปิดครั้งถัดไปสร้างแท็บใหม่แทนการแทนแท็บปัจจุบัน
+    new_tab: bool,
     /// มีการแก้ที่ยังไม่ถูกเขียนลงดิสก์
     dirty: bool,
     /// ลายนิ้วมือของไฟล์ตอนเปิด/หลังเขียนสำเร็จ — กันเขียนทับงานที่คนอื่นแก้
@@ -173,6 +179,8 @@ impl EditorView {
             markers: Markers::default(),
             marker_file,
             current_path: None,
+            tabs: Vec::new(),
+            new_tab: false,
             dirty: false,
             saved_fingerprint: None,
             autosave_tick: 0,
@@ -776,6 +784,105 @@ impl EditorView {
         self.open_document(&row.path, window, cx);
     }
 
+    /// แท็บของไฟล์ที่กำลังจะเปิด: มีแล้ว = ใช้อันเดิม, ไม่งั้นแทนแท็บปัจจุบันหรือเพิ่มใหม่
+    fn show_tab(&mut self, path: &Path) {
+        if self.tabs.iter().any(|t| t == path) {
+            return;
+        }
+        let current = self
+            .current_path
+            .as_deref()
+            .and_then(|c| self.tabs.iter().position(|t| t == Path::new(c)));
+        match current {
+            Some(index) if !self.new_tab => self.tabs[index] = path.to_path_buf(),
+            _ => self.tabs.push(path.to_path_buf()),
+        }
+    }
+
+    /// ปิดแท็บ; ปิดแท็บที่กำลังดูอยู่ = ไปแท็บข้างเคียง (แท็บสุดท้ายปิดไม่ได้)
+    fn close_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tabs.len() < 2 || index >= self.tabs.len() {
+            return;
+        }
+        let closed = self.tabs[index].clone();
+        if self.current_path.as_deref().map(Path::new) == Some(closed.as_path()) {
+            let next = self.tabs[if index == 0 { 1 } else { index - 1 }].clone();
+            self.open_document(&next, window, cx);
+        }
+        self.tabs.retain(|t| *t != closed);
+        cx.notify();
+    }
+
+    fn tab_strip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.tabs.len() < 2 {
+            return None;
+        }
+        let colors = Palette::from(cx);
+        let tabs = self.tabs.iter().enumerate().map(|(index, path)| {
+            let active = self.current_path.as_deref().map(Path::new) == Some(path.as_path());
+            let name = path.file_stem().unwrap_or_default().to_string_lossy();
+            let open = path.clone();
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(metrics::SPACE_XS))
+                .px(px(metrics::SPACE_SM))
+                .py(px(metrics::SPACE_XS))
+                .rounded(px(metrics::RADIUS_SM))
+                .text_size(px(crate::metrics::FONT_UI))
+                .text_color(if active { colors.accent } else { colors.muted })
+                .child(
+                    div()
+                        .id(SharedString::from(format!("tab-{index}")))
+                        .cursor_pointer()
+                        .child(SharedString::from(name.into_owned()))
+                        .on_click(cx.listener(move |this, _ev, window, cx| {
+                            this.open_document(&open, window, cx);
+                        })),
+                )
+                .child(
+                    div()
+                        .id(SharedString::from(format!("tab-close-{index}")))
+                        .cursor_pointer()
+                        .child("×")
+                        .on_click(cx.listener(move |this, _ev, window, cx| {
+                            this.close_tab(index, window, cx);
+                        })),
+                )
+        });
+        Some(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .flex_none()
+                .px(px(metrics::SPACE_MD))
+                .children(tabs)
+                .into_any_element(),
+        )
+    }
+
+    /// เปิด/ปิดการลงทะเบียนคำสั่ง `bl1z` ใน PATH
+    fn toggle_cli(&mut self, cx: &mut Context<Self>) {
+        let result = if crate::register::is_registered() {
+            crate::register::unregister().map(|()| None)
+        } else {
+            crate::register::register().map(Some)
+        };
+        match result {
+            Ok(Some(path)) => self.pending_notices.push(
+                self.i18n
+                    .format("cli.registered", &[("path", &path.display().to_string())]),
+            ),
+            Ok(None) => self
+                .pending_notices
+                .push(self.i18n.t("cli.removed").to_owned()),
+            Err(error) => self.report_failure("cli.failed", &[], &error),
+        }
+        cx.notify();
+    }
+
     /// เปิดเอกสารเข้า editor และโหลด markers ของมัน (อ่านไม่ได้ = แจ้ง error ไม่เปลี่ยนเอกสาร)
     fn open_document(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let Some(root) = self.settings.workspace.root.clone() else {
@@ -809,6 +916,16 @@ impl EditorView {
             .get(&key)
             .cloned()
             .unwrap_or_default();
+        self.show_tab(path);
+        if let Some(root) = self.settings.workspace.root.as_deref() {
+            let recent = Path::new(root)
+                .canonicalize()
+                .map_err(|e| e.to_string())
+                .and_then(|root| bl1z_core::state::add_recent(&root, &key));
+            if let Err(error) = recent {
+                bl1z_core::log::write(&error);
+            }
+        }
         self.current_path = Some(key);
         self.saved_fingerprint = store.fingerprint(path);
         self.dirty = false;
@@ -996,7 +1113,26 @@ impl Render for EditorView {
             .flex_wrap()
             .gap(px(4.))
             .children(theme_rows)
-            .children(restart_button);
+            .children(restart_button)
+            .child(
+                div()
+                    .id("cli-toggle")
+                    .px(px(metrics::SPACE_SM))
+                    .py(px(metrics::SPACE_XS))
+                    .rounded(px(metrics::RADIUS_SM))
+                    .text_size(px(crate::metrics::FONT_UI))
+                    .text_color(accent)
+                    .child(SharedString::from(
+                        self.i18n
+                            .t(if crate::register::is_registered() {
+                                "cli.disable"
+                            } else {
+                                "cli.enable"
+                            })
+                            .to_owned(),
+                    ))
+                    .on_click(cx.listener(|this, _ev, _window, cx| this.toggle_cli(cx))),
+            );
 
         // ผลค้นหา
         let mut mark_rows: Vec<AnyElement> = Vec::new();
@@ -1464,6 +1600,9 @@ impl Render for EditorView {
         }
         if self.find_open && !self.table_open {
             main_col = main_col.child(find_bar);
+        }
+        if let Some(tabs) = self.tab_strip(cx) {
+            main_col = main_col.child(tabs);
         }
         main_col = main_col.child(editor_area);
 

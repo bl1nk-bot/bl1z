@@ -167,10 +167,35 @@ pub fn needs_restart() -> bool {
 pub fn restart(cx: &mut App) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|err| format!("รีสตาร์ทไม่ได้: {err}"))?;
     std::process::Command::new(exe)
+        // ไม่มี `--gui` แล้ว stdin เป็นเทอร์มินัล จะกลายเป็น TUI
+        .arg("--gui")
         .spawn()
         .map_err(|err| format!("รีสตาร์ทไม่ได้: {err}"))?;
     cx.quit();
     Ok(())
+}
+
+/// รีสตาร์ทตามคำสั่ง CLI: ปล่อย socket ให้ตัวใหม่ และรอให้คำตอบถูกส่งก่อนปิด
+pub fn restart_soon(cx: &mut gpui::Context<crate::editor::EditorView>) -> Result<String, String> {
+    if let Err(error) = std::fs::remove_file(bl1z_core::ipc::socket_path()) {
+        log_socket(&error);
+    }
+    cx.spawn(async move |_, cx| {
+        cx.background_executor()
+            .timer(std::time::Duration::from_millis(300))
+            .await;
+        cx.update(|cx| {
+            if let Err(problem) = restart(cx) {
+                bl1z_core::log::write(&problem);
+            }
+        });
+    })
+    .detach();
+    Ok(String::new())
+}
+
+fn log_socket(error: &std::io::Error) {
+    bl1z_core::log::write(&format!("ipc: {error}"));
 }
 
 /// ชื่อธีมทั้งหมด (เรียงตัวอักษร) สำหรับ picker

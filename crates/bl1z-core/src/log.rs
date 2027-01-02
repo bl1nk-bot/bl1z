@@ -57,6 +57,57 @@ pub fn excerpt(text: &str, max_chars: usize) -> String {
     }
 }
 
+const KEEP: usize = 200;
+static KEPT: std::sync::Mutex<std::collections::VecDeque<String>> =
+    std::sync::Mutex::new(std::collections::VecDeque::new());
+
+/// บรรทัด log ล่าสุดที่โปรเซสนี้เขียน (เก็บ 200 บรรทัด)
+///
+/// # Arguments
+///
+/// * `limit` - จำนวนบรรทัดสูงสุด
+///
+/// # Returns
+///
+/// บรรทัดเรียงจากเก่าไปใหม่ จบด้วย `\n` ทุกบรรทัด
+///
+/// # Examples
+///
+/// ```
+/// bl1z_core::log::write("x");
+/// assert!(bl1z_core::log::recent(1).ends_with("x\n"));
+/// ```
+pub fn recent(limit: usize) -> String {
+    let Ok(kept) = KEPT.lock() else {
+        return String::new();
+    };
+    kept.iter()
+        .skip(kept.len().saturating_sub(limit))
+        .map(|l| format!("{l}\n"))
+        .collect()
+}
+
+/// ล้าง log ที่เก็บไว้
+///
+/// # Arguments
+///
+/// ไม่มี
+///
+/// # Returns
+///
+/// ไม่มี
+///
+/// # Examples
+///
+/// ```
+/// bl1z_core::log::clear();
+/// ```
+pub fn clear() {
+    if let Ok(mut kept) = KEPT.lock() {
+        kept.clear();
+    }
+}
+
 /// อักขระที่สั่งเปลี่ยนทิศข้อความ (bidi) ซึ่งทำให้เทอร์มินัลเรียงบรรทัดใหม่จนอ่านผิด
 fn is_bidi_control(c: char) -> bool {
     matches!(
@@ -81,6 +132,12 @@ fn is_bidi_control(c: char) -> bool {
 /// bl1z_core::log::write("ไฟล์ธีมอ่านไม่ได้: a.json");
 /// ```
 pub fn write(message: &str) {
+    if let Ok(mut kept) = KEPT.lock() {
+        if kept.len() == KEEP {
+            kept.pop_front();
+        }
+        kept.push_back(line(message));
+    }
     // stderr ปิดหรือเขียนไม่ได้: ไม่ทำอะไร การเขียน log ต้องไม่ทำให้แอปล้มแทนงานเดิม
     // (eprintln! จะ panic ในกรณีนี้)
     use std::io::Write;

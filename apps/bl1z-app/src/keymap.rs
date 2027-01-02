@@ -77,3 +77,36 @@ fn binding_for(keystroke: &str, action: &str, context: Option<&str>) -> Option<K
         _ => None,
     }
 }
+
+/// action ของ command id (ชุดเดียวกับที่ผูกคีย์ลัด) สำหรับ `bl1z command id=`
+pub fn action_for(id: &str) -> Option<Box<dyn gpui::Action>> {
+    Some(match id {
+        "accept_completion" => Box::new(AcceptCompletion),
+        "accept_or_indent" => Box::new(AcceptOrIndent),
+        "accept_or_newline" => Box::new(AcceptOrNewline),
+        "select_next" => Box::new(SelectNext),
+        "select_prev" => Box::new(SelectPrev),
+        "toggle_bookmark" => Box::new(ToggleBookmark),
+        "toggle_breakpoint" => Box::new(ToggleBreakpoint),
+        "next_bookmark" => Box::new(NextBookmark),
+        "prev_bookmark" => Box::new(PrevBookmark),
+        "toggle_star" => Box::new(ToggleStar),
+        "toggle_table" => Box::new(ToggleTable),
+        "toggle_find" => Box::new(ToggleFind),
+        "save_document" => Box::new(SaveDocument),
+        "toggle_preview" => Box::new(TogglePreview),
+        "open_daily" => Box::new(OpenDaily),
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    // ทุก command id ที่ CLI ประกาศต้องรันได้จริง
+    #[test]
+    fn every_listed_command_has_an_action() {
+        for (id, ..) in bl1z_core::app_commands::APP_COMMANDS {
+            assert!(super::action_for(id).is_some(), "{id}");
+        }
+    }
+}

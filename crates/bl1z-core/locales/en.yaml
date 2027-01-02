@@ -51,6 +51,12 @@ search:
 find:
   placeholder: Find…
   replace: Replace…
+cli:
+  enable: "Enable command line interface"
+  disable: "Disable command line interface"
+  registered: "Registered {path}. Restart your terminal."
+  removed: "Removed the bl1z command."
+  failed: "Couldn't change the bl1z command. See the log for details."
 theme:
   restart: Restart to load new themes
 notice:
