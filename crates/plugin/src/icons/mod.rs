@@ -5,7 +5,7 @@
 //! ชุดของผู้ใช้ติดตั้ง เปิด ปิด ถอน ด้วยคำสั่งปลั๊กอินเดียวกับชนิดอื่น ไอคอนอ้างด้วย `<ชุด>:<ชื่อ>`
 
 use std::borrow::Cow;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// core ปลั๊กอิน (MIT, © Microsoft)
 #[derive(rust_embed::RustEmbed)]
@@ -71,14 +71,7 @@ fn safe(part: &str) -> bool {
 
 /// ชุดของผู้ใช้ที่เปิดใช้อยู่: (id, โฟลเดอร์)
 fn installed() -> Vec<(String, PathBuf)> {
-    let Ok(state) = crate::formula::load_state() else {
-        return Vec::new();
-    };
-    state
-        .into_iter()
-        .filter(|(_, entry)| entry.enabled)
-        .filter_map(|(id, entry)| Some((id, Path::new(&entry.path).parent()?.to_path_buf())))
-        .collect()
+    crate::formula::enabled_of_kind("icons")
 }
 
 fn pack_of(id: &str, core_pack: bool, manifest: &[u8]) -> Option<IconPack> {

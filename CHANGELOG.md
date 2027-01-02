@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `bl1z` CLI and terminal UI following the CLI reference: files, daily notes, search, tasks, tags, links, properties, templates, `.base` queries, bookmarks, file history, themes, plugins and commands that drive the running app. Run `bl1z help`. Sync and Publish (planned Pro features), CSS snippets and the Electron developer commands report `coming soon`. The terminal UI has the documented shortcuts and suggestion mode; `history:open` shows a file recovery view and `dev:screenshot` captures the window (X11).
-- **breaking:** plugin manifests are `plugin.yaml` (no more `plugin.json`) with a `kind` field (`formula`, the default, or `icons`); icon packs are installed, enabled and removed with the same plugin commands.
+- **breaking:** plugin manifests are `plugin.yaml` (no more `plugin.json`) with a `kind` field (`formula`, the default, `icons` or `theme`); icon packs and theme plugins (Zed theme JSON files) are installed, enabled and removed with the same plugin commands.
 - Alpha builds (`0.1.0-alpha.1`) for Windows x64, macOS (arm64, x64), Linux x64 (`.deb`, `.tar.gz`), a Nix flake, a container image and a Helm chart that runs CLI commands against a vault volume.
 - Desktop: icon-only toolbars with tooltips, rounder iOS-like surfaces, and an icon picker for notes, folders and tables (right-click in the file tree or click the icon beside the title).
 - Icon packs are a plugin kind; the built-in core plugins are Fluent Color, Fluent Emoji and Fluent filled (all MIT). Extra packs go in `icon-packs/<id>/` in the config folder.

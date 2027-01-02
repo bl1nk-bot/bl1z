@@ -171,6 +171,37 @@ pub fn enabled_plugin_paths() -> Result<Vec<String>, FormulaError> {
         .collect())
 }
 
+/// ปลั๊กอินที่เปิดใช้อยู่และ manifest เป็นชนิด `kind`
+///
+/// # Arguments
+///
+/// * `kind` - ค่าของช่อง `kind`
+///
+/// # Returns
+///
+/// (id, โฟลเดอร์ของปลั๊กอิน); อ่านสถานะไม่ได้ = ว่าง
+///
+/// # Examples
+///
+/// ```
+/// assert!(plugin::formula::enabled_of_kind("no-such-kind").is_empty());
+/// ```
+pub fn enabled_of_kind(kind: &str) -> Vec<(String, PathBuf)> {
+    let Ok(state) = load_state() else {
+        return Vec::new();
+    };
+    state
+        .into_iter()
+        .filter(|(_, entry)| entry.enabled)
+        .filter_map(|(id, entry)| {
+            let text = fs::read(&entry.path).ok()?;
+            let value: serde_yaml::Value = serde_yaml::from_slice(&text).ok()?;
+            (value["kind"].as_str() == Some(kind))
+                .then(|| Some((id, Path::new(&entry.path).parent()?.to_path_buf())))?
+        })
+        .collect()
+}
+
 pub fn get<'a>(
     state: &'a BTreeMap<String, PluginEntry>,
     id: &str,

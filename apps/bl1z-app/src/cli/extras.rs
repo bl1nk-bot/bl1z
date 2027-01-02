@@ -456,6 +456,8 @@ struct Theme {
     name: String,
     appearance: String,
     file: Option<PathBuf>,
+    /// ปลั๊กอินที่ธีมนี้มาจาก
+    plugin: Option<String>,
 }
 
 fn user_themes_dir() -> PathBuf {
@@ -473,6 +475,7 @@ fn parse_themes(bytes: &[u8], file: Option<&Path>) -> Option<Vec<Theme>> {
                     name: t["name"].as_str()?.to_owned(),
                     appearance: t["appearance"].as_str().unwrap_or("dark").to_owned(),
                     file: file.map(Path::to_path_buf),
+                    plugin: None,
                 })
             })
             .collect(),
@@ -496,6 +499,18 @@ fn all_themes() -> Vec<Theme> {
                 Some(themes) => found.extend(themes),
                 None => eprintln!("warning: cannot read theme file {}", path.display()),
             }
+        }
+    }
+    for (id, path) in plugin::theme::files() {
+        match std::fs::read(&path)
+            .ok()
+            .and_then(|b| parse_themes(&b, Some(&path)))
+        {
+            Some(themes) => found.extend(themes.into_iter().map(|mut theme| {
+                theme.plugin = Some(id.clone());
+                theme
+            })),
+            None => eprintln!("warning: cannot read theme file {}", path.display()),
         }
     }
     for file in BundledThemes::iter() {
@@ -623,6 +638,12 @@ fn theme_install(a: &Args) -> CommandResult {
 
 fn theme_uninstall(a: &Args) -> CommandResult {
     let theme = find_theme(a.need("name")?)?;
+    // ลบไฟล์ในปลั๊กอินไม่ได้ ต้องถอนทั้งปลั๊กอิน
+    if let Some(id) = &theme.plugin {
+        return Err(Error::Failed(format!(
+            "this theme comes from a plugin: use plugin:uninstall id={id}"
+        )));
+    }
     let file = theme
         .file
         .ok_or_else(|| Error::Failed("bundled themes cannot be uninstalled".into()))?;

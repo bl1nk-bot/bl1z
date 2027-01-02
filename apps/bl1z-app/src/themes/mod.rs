@@ -97,13 +97,20 @@ struct Loaded {
 
 fn load() -> Loaded {
     // ไฟล์ธีมคือ .json เท่านั้น (เหมือนโฟลเดอร์ของผู้ใช้ใน `snapshot`)
-    let bundled = ThemeAssets::iter()
+    let mut bundled: Vec<(String, Vec<u8>)> = ThemeAssets::iter()
         .filter(|file| file.ends_with(".json"))
         .filter_map(|file| {
             let asset = ThemeAssets::get(file.as_ref())?;
             Some((file.to_string(), asset.data.into_owned()))
         })
         .collect();
+    // ธีมจากปลั๊กอิน (`kind: theme`) ที่เปิดอยู่
+    for (_, path) in plugin::theme::files() {
+        match std::fs::read(&path) {
+            Ok(bytes) => bundled.push((path.display().to_string(), bytes)),
+            Err(error) => bl1z_core::log::write(&format!("{}: {error}", path.display())),
+        }
+    }
     load_from(bundled, &themes_dir())
 }
 

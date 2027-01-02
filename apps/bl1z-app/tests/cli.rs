@@ -298,3 +298,30 @@ fn live_commands_talk_to_the_app() {
         "{seen}"
     );
 }
+
+// ปลั๊กอินธีม: plugin.yaml + ไฟล์ธีม Zed ติดตั้งด้วยคำสั่งปลั๊กอินชุดเดียวกัน
+#[test]
+fn a_theme_plugin_adds_themes() {
+    let dir = tempfile::tempdir().unwrap();
+    let v = dir.path();
+    let pack = v.join("pack");
+    std::fs::create_dir(&pack).unwrap();
+    std::fs::write(
+        pack.join("plugin.yaml"),
+        "id: ocean\nkind: theme\nname: Ocean\nversion: 1.0.0\n",
+    )
+    .unwrap();
+    std::fs::write(
+        pack.join("ocean.json"),
+        r#"{"name":"Ocean","themes":[{"name":"Ocean Deep","appearance":"dark","style":{}}]}"#,
+    )
+    .unwrap();
+    ok(v, &["plugin", "link", &pack.display().to_string()]);
+    assert!(ok(v, &["themes"]).contains("Ocean Deep"));
+    assert!(ok(v, &["plugin", "id=ocean"]).contains("kind     theme"));
+    let refused = bl1z(v, &["theme:uninstall", "name=Ocean Deep"]);
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(pack.join("ocean.json").is_file());
+    ok(v, &["plugin:disable", "id=ocean"]);
+    assert!(!ok(v, &["themes"]).contains("Ocean Deep"));
+}
