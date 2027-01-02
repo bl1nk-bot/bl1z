@@ -920,7 +920,7 @@ dependencies = [
 
 [[package]]
 name = "bl1z-app"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "arboard",
  "base-gpui-thumbnail",

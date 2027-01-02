@@ -45,6 +45,11 @@ if [ "$1" = "--headless-shot" ]; then
     exit 0
 fi
 
+# คำสั่ง CLI (เช่น `files`, `base:query`) ไม่ต้องมีจอ
+if [ "$#" -gt 0 ] && [ "$1" != "--gui" ]; then
+    exec bl1z "$@"
+fi
+
 # โหมดปกติ: ต้องมีจอ ถ้าไม่มีบอกให้ชัด
 if [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
     cat >&2 <<'MSG'

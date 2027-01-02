@@ -1,0 +1,177 @@
+name: App Build
+
+# บิลด์ตัวแอปทุกระบบเป็น artifact ให้โหลดไปลองได้ (ไม่สร้าง Release สาธารณะ)
+on:
+  push:
+    branches: ["claude-cloud/**", "dogfood/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VERSION: 0.1.0-alpha.1
+
+jobs:
+  windows:
+    name: Windows x64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - run: cargo build --release --locked -p bl1z-app --features desktop --bin bl1z
+      - name: Smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          target/release/bl1z.exe --version
+          mkdir -p vault && target/release/bl1z.exe vault=vault create name=a content=hi
+          target/release/bl1z.exe vault=vault read file=a | grep -q hi
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist && cp target/release/bl1z.exe dist/
+          cd dist && 7z a "bl1z-$VERSION-windows-x64.zip" bl1z.exe && rm bl1z.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bl1z-windows-x64
+          path: dist
+
+  macos:
+    name: macOS ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-14
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - run: cargo build --release --locked -p bl1z-app --features desktop --bin bl1z
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          target/release/bl1z --version
+          mkdir -p vault && target/release/bl1z vault=vault create name=a content=hi
+          target/release/bl1z vault=vault read file=a | grep -q hi
+      - run: scripts/package-macos.sh "$VERSION" ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bl1z-macos-${{ matrix.arch }}
+          path: dist
+
+  linux:
+    name: Linux x64 (Ubuntu, Debian)
+    # glibc เก่าสุดที่ runner มี เพื่อให้รันได้ทั้ง Ubuntu 22.04+ และ Debian 12+
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config clang cmake libfontconfig1-dev libfreetype6-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libx11-dev libx11-xcb-dev libxcb1-dev \
+            libxcb-randr0-dev libxcb-xfixes0-dev libxcb-shape0-dev libxcb-xkb-dev \
+            libxcb-render0-dev libxcb-shm0-dev libxcb-sync-dev libwayland-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libvulkan-dev libasound2-dev libssl-dev \
+            xvfb mesa-vulkan-drivers
+      - run: rustup show
+      - run: cargo build --release --locked -p bl1z-app --features desktop --bin bl1z
+      - run: scripts/package-linux.sh "$VERSION"
+      - name: แอปเปิดหน้าต่างได้จริง (Xvfb)
+        run: |
+          set -euo pipefail
+          mkdir -p vault && echo '# hi' > vault/a.md
+          export XDG_CONFIG_HOME="$PWD/cfg"
+          xvfb-run -a bash -c '
+            target/release/bl1z vault="$PWD/vault" open file=a
+            target/release/bl1z vault="$PWD/vault" tabs | grep -q a.md
+            target/release/bl1z vault="$PWD/vault" dev:screenshot path=dist/smoke.png
+            pkill -f "bl1z --gui"
+          '
+          test -s dist/smoke.png
+      - name: ติดตั้ง .deb บน Debian และ Ubuntu
+        run: |
+          set -euo pipefail
+          for image in debian:12 ubuntu:24.04; do
+            docker run --rm -v "$PWD/dist:/dist" "$image" bash -c \
+              'apt-get update >/dev/null && apt-get install -y /dist/*.deb >/dev/null && bl1z --version'
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bl1z-linux-x64
+          path: dist
+
+  nix:
+    name: Nix flake
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Nix
+        run: |
+          curl -sSfL https://nixos.org/nix/install | sh -s -- --daemon --yes
+          echo "/nix/var/nix/profiles/default/bin" >> "$GITHUB_PATH"
+      - run: nix --extra-experimental-features 'nix-command flakes' build --print-build-logs
+      - run: ./result/bin/bl1z --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flake-lock
+          path: flake.lock
+
+  helm:
+    name: Container image + Helm chart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Chart ใช้ได้
+        run: |
+          set -euo pipefail
+          helm lint deploy/helm/bl1z --set image.repository=bl1z --set vault.existingClaim=vault
+          helm template t deploy/helm/bl1z --set image.repository=bl1z --set vault.existingClaim=vault
+          helm template t deploy/helm/bl1z --set image.repository=bl1z --set vault.existingClaim=vault --set schedule='0 * * * *'
+          mkdir -p dist && helm package deploy/helm/bl1z -d dist
+      - name: Image รันคำสั่ง CLI ได้โดยไม่มีจอ
+        run: |
+          set -euo pipefail
+          docker/pack.sh "$VERSION"
+          mkdir -p vault && echo hi > vault/a.md
+          docker run --rm -v "$PWD/vault:/vault" "bl1z:$VERSION" files | grep -q a.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bl1z-helm-and-image
+          path: dist
+
+  release:
+    name: Alpha release
+    needs: [windows, macos, linux, nix, helm]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+      - name: สร้าง prerelease (ชื่อ tag ต้องไม่ขึ้นต้นด้วย app-v หรือ v จะไปชน pipeline เดิม)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="alpha-$VERSION"
+          files=$(find out -type f \( -name '*.zip' -o -name '*.tar.gz' -o -name '*.deb' -o -name '*.tgz' \))
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" $files --clobber
+          else
+            gh release create "$tag" $files --prerelease --target "$GITHUB_SHA" \
+              --title "bl1z $VERSION" \
+              --notes "Alpha สำหรับทดลองใช้ ควรใช้กับสำเนาของ vault"
+          fi

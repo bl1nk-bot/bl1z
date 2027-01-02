@@ -1,0 +1,6 @@
+apiVersion: v2
+name: bl1z
+description: รันคำสั่ง bl1z CLI กับ vault บน volume ของคลัสเตอร์ (แอปเดสก์ท็อปไม่ได้รันในคลัสเตอร์)
+type: application
+version: 0.1.0-alpha.1
+appVersion: "0.1.0-alpha.1"

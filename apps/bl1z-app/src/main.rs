@@ -50,11 +50,35 @@ fn main() -> std::process::ExitCode {
         return cli::run(&args);
     }
     // พิมพ์ `bl1z` ในเทอร์มินัลหรือส่งท่อเข้ามา = TUI; เปิดจากไอคอน (stdin ว่าง) = หน้าต่าง
-    if stdin_is_interactive() {
+    if !opened_from_explorer() && stdin_is_interactive() {
         return cli::terminal_ui(None);
     }
     run_app(false);
     std::process::ExitCode::SUCCESS
+}
+
+/// Windows: ดับเบิลคลิกจะได้ console ใหม่ที่มีเราคนเดียว ต้องเปิดหน้าต่าง ไม่ใช่ TUI
+#[cfg(windows)]
+fn opened_from_explorer() -> bool {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetConsoleProcessList(processes: *mut u32, count: u32) -> u32;
+        fn FreeConsole() -> i32;
+    }
+    let mut processes = [0u32; 2];
+    // SAFETY: ส่ง buffer พร้อมขนาดจริงของมัน; FreeConsole ไม่มีพารามิเตอร์
+    unsafe {
+        let alone = GetConsoleProcessList(processes.as_mut_ptr(), 2) == 1;
+        if alone {
+            FreeConsole();
+        }
+        alone
+    }
+}
+
+#[cfg(not(windows))]
+fn opened_from_explorer() -> bool {
+    false
 }
 
 fn stdin_is_interactive() -> bool {

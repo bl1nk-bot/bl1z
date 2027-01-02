@@ -1,0 +1,17 @@
+image:
+  # ยังไม่มี image สาธารณะ: สร้างด้วย docker/pack.sh แล้ว push เข้า registry ของคุณ
+  repository: ""
+  tag: "latest"
+  pullPolicy: IfNotPresent
+
+# คำสั่ง bl1z ที่จะรันกับ vault (ดู `bl1z help`)
+args: ["files"]
+
+# ว่าง = รันครั้งเดียวเป็น Job; ใส่ cron เช่น "0 * * * *" = CronJob
+schedule: ""
+
+vault:
+  # PVC ที่เก็บ vault (ต้องมีอยู่แล้ว)
+  existingClaim: ""
+
+resources: {}

@@ -1,0 +1,37 @@
+{{- define "bl1z.pod" -}}
+restartPolicy: Never
+containers:
+  - name: bl1z
+    image: "{{ required "image.repository is required" .Values.image.repository }}:{{ .Values.image.tag }}"
+    imagePullPolicy: {{ .Values.image.pullPolicy }}
+    args: {{- toYaml .Values.args | nindent 6 }}
+    resources: {{- toYaml .Values.resources | nindent 6 }}
+    volumeMounts:
+      - name: vault
+        mountPath: /vault
+volumes:
+  - name: vault
+    persistentVolumeClaim:
+      claimName: {{ required "vault.existingClaim is required" .Values.vault.existingClaim }}
+{{- end -}}
+{{- if .Values.schedule }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ .Release.Name }}-bl1z
+spec:
+  schedule: {{ .Values.schedule | quote }}
+  jobTemplate:
+    spec:
+      template:
+        spec: {{- include "bl1z.pod" . | nindent 10 }}
+{{- else }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-bl1z
+spec:
+  backoffLimit: 0
+  template:
+    spec: {{- include "bl1z.pod" . | nindent 6 }}
+{{- end }}
