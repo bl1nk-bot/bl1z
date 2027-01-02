@@ -1782,14 +1782,17 @@ impl Render for EditorView {
                         }),
                     ))
                     .child(self.file_tree(cx))
-                    .child(
-                        div()
-                            .pt(px(metrics::SPACE_MD))
-                            .text_size(px(crate::metrics::FONT_UI))
-                            .text_color(muted_fg)
-                            .child(SharedString::from(self.i18n.t("nav.marks").to_owned())),
-                    )
-                    .children(mark_rows),
+                    .when(!mark_rows.is_empty(), |sidebar| {
+                        sidebar
+                            .child(
+                                div()
+                                    .pt(px(metrics::SPACE_MD))
+                                    .text_size(px(crate::metrics::FONT_UI))
+                                    .text_color(muted_fg)
+                                    .child(SharedString::from(self.i18n.t("nav.marks").to_owned())),
+                            )
+                            .children(mark_rows)
+                    }),
             )
             .child(main_col)
     }

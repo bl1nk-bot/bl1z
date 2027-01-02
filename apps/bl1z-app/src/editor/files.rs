@@ -1,15 +1,18 @@
-//! แถบไฟล์ของ vault และปุ่มเปิดโฟลเดอร์
+//! แถบไฟล์ของ vault แบบต้นไม้: ลูกศรกางโฟลเดอร์ เส้นไกด์บอกชั้น แถบปุ่มด้านบน ชื่อ vault ด้านล่าง
 
 use super::EditorView;
-use crate::icons;
 use crate::metrics;
 use crate::palette::Palette;
 use gpui::prelude::*;
-use gpui::{div, px, uniform_list, AnyElement, Context, PathPromptOptions, SharedString, Window};
+use gpui::{
+    div, px, svg, uniform_list, AnyElement, Context, PathPromptOptions, SharedString, Window,
+};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-const INDENT: f32 = 14.0;
+const INDENT: f32 = 16.0;
+const ROW: f32 = 26.0;
+const GLYPH: f32 = 14.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
@@ -121,6 +124,29 @@ impl EditorView {
         cx.notify();
     }
 
+    /// สร้างโน้ต `Untitled` ที่รากของ vault แล้วเปิด
+    fn new_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(root) = self.settings.workspace.root.clone() else {
+            self.choose_folder(window, cx);
+            return;
+        };
+        let mut path = PathBuf::from("Untitled.md");
+        let mut n = 1;
+        while Path::new(&root).join(&path).exists() {
+            path = PathBuf::from(format!("Untitled {n}.md"));
+            n += 1;
+        }
+        let created = bl1z_core::DocumentStore::new(root).write_text(&path, "", false);
+        if let Err(error) = created {
+            let file = path.display().to_string();
+            self.report_failure("notice.save_failed", &[("file", &file)], &error);
+        } else {
+            self.refresh_files(cx);
+            self.open_document(&path, window, cx);
+        }
+        cx.notify();
+    }
+
     /// เลือกโฟลเดอร์ด้วยหน้าต่างของระบบแล้วเปิดเป็น vault
     fn choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let chosen = cx.prompt_for_paths(PathPromptOptions {
@@ -153,77 +179,150 @@ impl EditorView {
         .detach();
     }
 
+    fn tree_row(&self, index: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let entry = self.files.get(index)?;
+        let colors = Palette::from(cx);
+        let active = self.shown_file() == Some(entry.path.as_path());
+        // ตารางแสดงชนิดเป็นป้ายท้ายแถว ชื่อไม่มีนามสกุล
+        let badge = (!entry.is_dir && is_table(&entry.path))
+            .then(|| entry.path.extension())
+            .flatten()
+            .map(|e| e.to_string_lossy().to_uppercase());
+        let name = if entry.is_dir {
+            entry.path.file_name()
+        } else {
+            entry.path.file_stem()
+        };
+        let chevron = entry.is_dir.then(|| {
+            let icon = if self.expanded.contains(&entry.path) {
+                "icons/chevron-down.svg"
+            } else {
+                "icons/chevron-right.svg"
+            };
+            svg().path(icon).size(px(GLYPH)).text_color(colors.muted)
+        });
+        // หนึ่งช่องต่อชั้น เส้นซ้ายของช่องคือเส้นไกด์ของโฟลเดอร์แม่
+        let guides = (0..entry.depth).map(|_| {
+            div()
+                .flex_shrink_0()
+                .ml(px(GLYPH / 2.))
+                .w(px(INDENT - GLYPH / 2.))
+                .h_full()
+                .border_l_1()
+                .border_color(colors.border)
+        });
+        Some(
+            div()
+                .id(SharedString::from(format!("file-{index}")))
+                .cursor_pointer()
+                .w_full()
+                .h(px(ROW))
+                .flex()
+                .flex_row()
+                .items_center()
+                .rounded(px(metrics::RADIUS_SM))
+                .text_size(px(metrics::FONT_UI))
+                .text_color(colors.sidebar_text)
+                .when(active, |row| row.bg(colors.selection))
+                .hover(|row| row.bg(colors.surface))
+                .children(guides)
+                .child(div().flex_shrink_0().w(px(GLYPH + 4.)).children(chevron))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .child(SharedString::from(
+                            name.unwrap_or_default().to_string_lossy().into_owned(),
+                        )),
+                )
+                .children(badge.map(|badge| {
+                    div()
+                        .flex_shrink_0()
+                        .px(px(metrics::SPACE_XS))
+                        .text_color(colors.muted)
+                        .child(SharedString::from(badge))
+                }))
+                .on_click(cx.listener(move |this, _ev, window, cx| {
+                    this.open_entry(index, window, cx);
+                }))
+                .into_any_element(),
+        )
+    }
+
     pub(super) fn file_tree(&self, cx: &mut Context<Self>) -> AnyElement {
         let colors = Palette::from(cx);
-        let open_folder = div()
+        let tool = |id: &'static str, icon: &'static str| {
+            div()
+                .id(id)
+                .cursor_pointer()
+                .p(px(metrics::SPACE_XS))
+                .rounded(px(metrics::RADIUS_SM))
+                .hover(|b| b.bg(colors.surface))
+                .child(svg().path(icon).size(px(16.)).text_color(colors.muted))
+        };
+        let toolbar = div()
+            .flex()
+            .flex_row()
+            .justify_center()
+            .gap(px(metrics::SPACE_MD))
+            .py(px(metrics::SPACE_XS))
+            .border_b_1()
+            .border_color(colors.border)
+            .child(
+                tool("new-note", "icons/plus.svg")
+                    .on_click(cx.listener(|this, _ev, window, cx| this.new_note(window, cx))),
+            )
+            .child(
+                tool("collapse-all", "icons/chevrons-up-down.svg").on_click(cx.listener(
+                    |this, _ev, _window, cx| {
+                        this.expanded.clear();
+                        this.refresh_files(cx);
+                    },
+                )),
+            );
+
+        let rows = uniform_list(
+            "file-tree",
+            self.files.len(),
+            cx.processor(|this, range: std::ops::Range<usize>, _window, cx| {
+                range.filter_map(|index| this.tree_row(index, cx)).collect()
+            }),
+        )
+        .flex_1();
+
+        let vault_name = self.settings.workspace.root.as_deref().map_or_else(
+            || self.i18n.t("files.open_folder").to_owned(),
+            |root| {
+                Path::new(root)
+                    .file_name()
+                    .map_or_else(|| root.to_owned(), |n| n.to_string_lossy().into_owned())
+            },
+        );
+        let footer = div()
             .id("open-folder")
             .cursor_pointer()
             .flex()
             .flex_row()
             .items_center()
             .gap(px(metrics::SPACE_SM))
-            .px(px(metrics::SPACE_SM))
-            .py(px(metrics::SPACE_XS))
+            .p(px(metrics::SPACE_XS))
             .rounded(px(metrics::RADIUS_SM))
+            .border_t_1()
+            .border_color(colors.border)
             .text_size(px(metrics::FONT_UI))
             .text_color(colors.sidebar_text)
+            .hover(|b| b.bg(colors.surface))
             .child(
-                icons::in_app(
-                    icons::AppIcon::OpenFolder,
-                    icons::IconState::Idle,
-                    self.settings.icons.style,
-                )
-                .size(px(metrics::icon_px(metrics::FONT_UI)))
-                .text_color(colors.sidebar_text),
+                svg()
+                    .path("icons/folder-open.svg")
+                    .size(px(GLYPH))
+                    .text_color(colors.muted),
             )
-            .child(SharedString::from(
-                self.i18n.t("files.open_folder").to_owned(),
-            ))
+            .child(SharedString::from(vault_name))
             .on_click(cx.listener(|this, _ev, window, cx| this.choose_folder(window, cx)));
-
-        let rows = uniform_list(
-            "file-tree",
-            self.files.len(),
-            cx.processor(|this, range: std::ops::Range<usize>, _window, cx| {
-                let colors = Palette::from(cx);
-                range
-                    .filter_map(|index| {
-                        let entry = this.files.get(index)?;
-                        let active = this.shown_file() == Some(entry.path.as_path());
-                        let name = if entry.path.extension().is_some_and(|e| e == "md") {
-                            entry.path.file_stem()
-                        } else {
-                            entry.path.file_name()
-                        };
-                        let mark = match (entry.is_dir, this.expanded.contains(&entry.path)) {
-                            (true, true) => "▾ ",
-                            (true, false) => "▸ ",
-                            (false, _) => "   ",
-                        };
-                        let label = format!("{mark}{}", name.unwrap_or_default().to_string_lossy());
-                        Some(
-                            div()
-                                .id(SharedString::from(format!("file-{index}")))
-                                .cursor_pointer()
-                                .w_full()
-                                .pl(px(metrics::SPACE_SM + INDENT * entry.depth as f32))
-                                .py(px(metrics::SPACE_XS))
-                                .rounded(px(metrics::RADIUS_SM))
-                                .text_size(px(metrics::FONT_UI))
-                                .text_color(colors.sidebar_text)
-                                .whitespace_nowrap()
-                                .overflow_hidden()
-                                .when(active, |row| row.bg(colors.selection))
-                                .child(SharedString::from(label))
-                                .on_click(cx.listener(move |this, _ev, window, cx| {
-                                    this.open_entry(index, window, cx);
-                                })),
-                        )
-                    })
-                    .collect()
-            }),
-        )
-        .flex_1();
 
         div()
             .flex_1()
@@ -232,8 +331,9 @@ impl EditorView {
             .flex_col()
             .gap(px(metrics::SPACE_XS))
             .pt(px(metrics::SPACE_MD))
-            .child(open_folder)
+            .child(toolbar)
             .child(rows)
+            .child(footer)
             .into_any_element()
     }
 }
