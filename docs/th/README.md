@@ -13,6 +13,7 @@ bl1z คือแอปตารางและโน้ตที่มีสู
 6. [ปลั๊กอิน](plugins.md)
 7. [ธีม](themes.md)
 8. [สำหรับผู้พัฒนา](development.md)
-9. [ประวัติการเปลี่ยนแปลง](CHANGELOG.th.md)
+9. [Wiki: ภายในทำงานอย่างไร](wiki.md)
+10. [ประวัติการเปลี่ยนแปลง](CHANGELOG.th.md)
 
 สิ่งที่ยังไม่พร้อมอยู่ที่ [ROADMAP](../../ROADMAP.md) คำศัพท์อยู่ที่ [GLOSSARY](../../GLOSSARY.md)
