@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **breaking:** plugin manifests are `plugin.yaml` (no more `plugin.json`) with a `kind` field (`formula`, the default, `icons` or `theme`); icon packs and theme plugins (Zed theme JSON files) are installed, enabled and removed with the same plugin commands.
 - `ROADMAP.md` (milestone 0.1.0-alpha) and user documentation in `docs/th/`.
 - Unfinished things now answer `coming soon` (`paneType=split|window`, JavaScript `eval`, registry installs, the Agent panel, unknown view types); fixed `theme` failing on the default theme, `file=` not finding attachments, and unclear errors for core plugins.
+- `scripts/install.sh` / `uninstall.sh` (Linux, macOS) and `install.ps1` / `uninstall.ps1` (Windows) install from GitHub Releases with checksum verification; `install.sh --source` builds the CLI from the repository.
 - Packaging for `0.1.0-alpha.1`: Linux and macOS packaging scripts, a Nix flake, a container image and a Helm chart that runs CLI commands against a vault volume. No downloadable builds are published yet.
 - Desktop: icon-only toolbars with tooltips, rounder iOS-like surfaces, and an icon picker for notes, folders and tables (right-click in the file tree or click the icon beside the title).
 - Icon packs are a plugin kind; the built-in core plugins are Fluent Color, Fluent Emoji and Fluent filled (all MIT). Extra packs go in `icon-packs/<id>/` in the config folder.

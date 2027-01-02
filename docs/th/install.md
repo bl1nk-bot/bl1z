@@ -1,6 +1,22 @@
 # ติดตั้ง
 
-> ยังไม่มีตัวติดตั้งให้ดาวน์โหลด ตอนนี้ต้องบิลด์เอง ชื่อไฟล์ด้านล่างคือรูปแบบที่จะใช้
+## ติดตั้งด้วยสคริปต์
+
+สคริปต์โหลดไฟล์จาก GitHub Releases ตรวจ checksum แล้วติดตั้งให้ผู้ใช้ปัจจุบัน ไม่ต้องใช้ sudo
+
+```bash
+scripts/install.sh              # Linux, macOS
+scripts/uninstall.sh            # เก็บการตั้งค่าไว้ ใส่ --purge เพื่อลบ
+```
+
+```powershell
+.\scripts\install.ps1           # Windows
+.\scripts\uninstall.ps1         # ใส่ -Purge เพื่อลบการตั้งค่า
+```
+
+ระบุรุ่นด้วย `VERSION=<tag>` (`-Version <tag>` บน Windows)
+
+> ตอนนี้ยังไม่มี release ที่มีไฟล์เหล่านี้ ระหว่างนี้บนลินุกซ์และ macOS ใช้ `scripts/install.sh --source` (ต้องมี Rust ได้เฉพาะ CLI/TUI) ส่วนด้านล่างคือการติดตั้งจากไฟล์เอง
 
 ## Windows (x64)
 
