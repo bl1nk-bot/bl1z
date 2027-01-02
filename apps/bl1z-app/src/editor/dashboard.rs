@@ -8,7 +8,7 @@ use crate::metrics;
 use crate::palette::Palette;
 use bl1z_core::overview::{self, Overview};
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, Context, Div, SharedString, Stateful, Svg, Window};
+use gpui::{div, px, AnyElement, Context, Div, SharedString, Stateful, Window};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -139,7 +139,7 @@ impl EditorView {
     fn entry(
         colors: &Palette,
         id: String,
-        icon: Svg,
+        icon: AnyElement,
         label: String,
         detail: String,
     ) -> Stateful<Div> {
@@ -157,11 +157,7 @@ impl EditorView {
             .hover(move |r| r.bg(hover))
             .text_size(px(metrics::FONT_UI))
             .items_center()
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .child(icon.size(px(16.)).text_color(colors.muted)),
-            )
+            .child(div().flex_shrink_0().child(icon))
             .child(
                 div()
                     .flex_1()
@@ -352,7 +348,7 @@ impl EditorView {
                 Self::entry(
                     colors,
                     format!("recent-{i}"),
-                    self.path_icon(path, false),
+                    self.path_icon(path, false, 18., colors.muted),
                     name_of(path),
                     folder(path),
                 )
@@ -370,7 +366,10 @@ impl EditorView {
                 Self::entry(
                     colors,
                     format!("task-{i}"),
-                    chrome(AppIcon::CheckboxUnchecked),
+                    chrome(AppIcon::CheckboxUnchecked)
+                        .size(px(16.))
+                        .text_color(colors.muted)
+                        .into_any_element(),
                     task.text.clone(),
                     name_of(&task.path),
                 )
@@ -393,7 +392,7 @@ impl EditorView {
                 Self::entry(
                     colors,
                     format!("table-{i}"),
-                    self.path_icon(path, false),
+                    self.path_icon(path, false, 18., colors.muted),
                     name_of(path),
                     kind,
                 )
@@ -411,7 +410,10 @@ impl EditorView {
                 Self::entry(
                     colors,
                     format!("tag-{i}"),
-                    chrome(AppIcon::MultiSelectProperty),
+                    chrome(AppIcon::MultiSelectProperty)
+                        .size(px(16.))
+                        .text_color(colors.muted)
+                        .into_any_element(),
                     query.clone(),
                     n.to_string(),
                 )

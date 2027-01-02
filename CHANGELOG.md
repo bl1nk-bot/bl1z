@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `bl1z` CLI and terminal UI following the CLI reference: files, daily notes, search, tasks, tags, links, properties, templates, `.base` queries, bookmarks, file history, themes, plugins and commands that drive the running app. Run `bl1z help`. Sync and Publish (planned Pro features), CSS snippets and the Electron developer commands report `coming soon`. The terminal UI has the documented shortcuts and suggestion mode; `history:open` shows a file recovery view and `dev:screenshot` captures the window (X11).
 - Desktop: icon-only toolbars with tooltips, rounder iOS-like surfaces, and an icon picker for notes, folders and tables (right-click in the file tree or click the icon beside the title).
-- Icon packs are a plugin kind; the built-in core plugin is Fluent UI System Icons (filled, MIT). Extra packs go in `icon-packs/<id>/` in the config folder.
+- Icon packs are a plugin kind; the built-in core plugins are Fluent Color, Fluent Emoji and Fluent filled (all MIT). Extra packs go in `icon-packs/<id>/` in the config folder.
 - Desktop: a file and folder sidebar (notes and `.base`/`.csv`/`.tsv` tables), an Open folder button, and the open file's name in the header.
 - Desktop: note tabs, saved workspaces, recent files, local file history, a command line interface toggle in the theme panel, and reloading a note changed outside the app.
 - Desktop: `Ctrl+Shift+D` opens today's daily note.

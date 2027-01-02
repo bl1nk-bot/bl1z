@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 const INDENT: f32 = 16.0;
 const ROW: f32 = 30.0;
-const GLYPH: f32 = 16.0;
+const GLYPH: f32 = 18.0;
 const CHEVRON: f32 = 12.0;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -113,6 +113,15 @@ impl EditorView {
             }
             None => Default::default(),
         };
+        let color_packs = plugin::icons::packs(&crate::assets::user_packs())
+            .into_iter()
+            .filter(|pack| pack.color)
+            .map(|pack| pack.id)
+            .collect();
+        if color_packs != self.color_packs {
+            self.color_packs = color_packs;
+            cx.notify();
+        }
         if chosen != self.custom_icons {
             self.custom_icons = chosen;
             cx.notify();
@@ -227,10 +236,8 @@ impl EditorView {
             };
             chrome(icon).size(px(CHEVRON)).text_color(colors.muted)
         });
-        let icon = self
-            .path_icon(&entry.path, entry.is_dir)
-            .size(px(GLYPH))
-            .text_color(if active { colors.accent } else { colors.muted });
+        let tint = if active { colors.accent } else { colors.muted };
+        let icon = self.path_icon(&entry.path, entry.is_dir, GLYPH, tint);
         // หนึ่งช่องต่อชั้น เส้นซ้ายของช่องคือเส้นไกด์ของโฟลเดอร์แม่
         let guides = (0..entry.depth).map(|_| {
             div()

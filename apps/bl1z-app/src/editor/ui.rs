@@ -14,7 +14,8 @@ use gpui::component::input::Input;
 use gpui::component::tooltip::Tooltip;
 use gpui::prelude::*;
 use gpui::{
-    div, px, svg, uniform_list, AnyElement, Context, Div, SharedString, Stateful, Svg, Window,
+    div, img, px, svg, uniform_list, AnyElement, Context, Div, Hsla, SharedString, Stateful, Svg,
+    Window,
 };
 use std::path::Path;
 use std::rc::Rc;
@@ -22,8 +23,9 @@ use std::rc::Rc;
 /// ขนาดปุ่มแตะได้สบาย
 const BUTTON: f32 = 32.0;
 const GLYPH: f32 = 18.0;
-const COLUMNS: usize = 12;
-const GRID_HEIGHT: f32 = 240.0;
+const COLUMNS: usize = 10;
+const CELL: f32 = 56.0;
+const GRID_HEIGHT: f32 = 392.0;
 
 /// ไอคอนของหน้าจอ: outline ไม่ขึ้นกับสถานะหรือ settings
 pub fn chrome(icon: AppIcon) -> Svg {
@@ -60,12 +62,29 @@ impl EditorView {
             .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
     }
 
+    /// ภาพของไอคอนจากปลั๊กอิน: ชุดสีวาดตามสีของภาพ ชุดสีเดียวย้อมด้วย `tint`
+    fn pack_icon(&self, id: &str, size: f32, tint: Hsla) -> AnyElement {
+        let path = format!("{PACK_PREFIX}{id}");
+        let color = id
+            .split_once(':')
+            .is_some_and(|(pack, _)| self.color_packs.contains(pack));
+        if color {
+            img(path).size(px(size)).into_any_element()
+        } else {
+            svg()
+                .path(path)
+                .size(px(size))
+                .text_color(tint)
+                .into_any_element()
+        }
+    }
+
     /// ไอคอนของรายการใน vault: ที่ผู้ใช้เลือกจากชุดไอคอน ไม่งั้นตามชนิดไฟล์
-    pub(super) fn path_icon(&self, path: &Path, is_dir: bool) -> Svg {
+    pub(super) fn path_icon(&self, path: &Path, is_dir: bool, size: f32, tint: Hsla) -> AnyElement {
         if let Some(id) = self.custom_icons.get(path.to_string_lossy().as_ref()) {
             // ชุดถูกถอดออกแล้ว = กลับไปใช้ไอคอนเดิม
             if plugin::icons::load(&assets::user_packs(), id).is_some() {
-                return svg().path(format!("{PACK_PREFIX}{id}"));
+                return self.pack_icon(id, size, tint);
             }
         }
         chrome(if is_dir {
@@ -77,6 +96,9 @@ impl EditorView {
                 _ => AppIcon::Document,
             }
         })
+        .size(px(size))
+        .text_color(tint)
+        .into_any_element()
     }
 
     pub(super) fn open_icon_picker(
@@ -126,16 +148,11 @@ impl EditorView {
             .flex()
             .items_center()
             .justify_center()
-            .size(px(BUTTON + 4.))
-            .rounded(px(metrics::RADIUS_MD))
+            .size(px(CELL))
+            .rounded(px(metrics::RADIUS_LG))
             .when(chosen, |b| b.bg(hover))
             .hover(move |b| b.bg(hover))
-            .child(
-                svg()
-                    .path(format!("{PACK_PREFIX}{id}"))
-                    .size(px(20.))
-                    .text_color(if chosen { colors.accent } else { colors.text }),
-            )
+            .child(self.pack_icon(id, 32.0, if chosen { colors.accent } else { colors.text }))
             .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
             .on_click(cx.listener(move |this, _ev, _window, cx| {
                 this.choose_icon(Some(&picked), cx);
@@ -178,7 +195,12 @@ impl EditorView {
                             .take(COLUMNS)
                             .map(|id| this.icon_cell(id, current.as_deref(), &colors, cx))
                             .collect();
-                        div().flex().flex_row().children(cells)
+                        div()
+                            .w_full()
+                            .flex()
+                            .flex_row()
+                            .justify_center()
+                            .children(cells)
                     })
                     .collect()
             }),
@@ -195,7 +217,15 @@ impl EditorView {
                     .text_color(colors.muted)
                     .child(SharedString::from(target)),
             )
-            .child(div().flex_1().child(Input::new(&self.icon_search)))
+            .child(
+                div()
+                    .flex_1()
+                    .px(px(metrics::SPACE_SM))
+                    .py(px(metrics::SPACE_XS))
+                    .rounded_full()
+                    .bg(colors.surface)
+                    .child(Input::new(&self.icon_search).appearance(false)),
+            )
             .child(
                 self.icon_button(
                     "icon-remove",

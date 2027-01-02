@@ -102,6 +102,8 @@ pub struct EditorView {
     /// ไอคอนที่ผู้ใช้เลือก และ path ที่กำลังเลือกไอคอนอยู่
     custom_icons: std::collections::BTreeMap<String, String>,
     icon_target: Option<String>,
+    /// id ของชุดไอคอนที่เป็นภาพสี
+    color_packs: std::collections::BTreeSet<String>,
     icon_search: Entity<InputState>,
     all_icons: Rc<Vec<String>>,
     _icon_sub: Subscription,
@@ -206,6 +208,7 @@ impl EditorView {
             dashboard: None,
             custom_icons: Default::default(),
             icon_target: None,
+            color_packs: Default::default(),
             icon_search,
             all_icons: Default::default(),
             _icon_sub: icon_sub,
@@ -1467,7 +1470,7 @@ impl Render for EditorView {
                     .p(px(metrics::SPACE_XS))
                     .rounded(px(metrics::RADIUS_MD))
                     .hover(|b| b.bg(colors.surface))
-                    .child(self.path_icon(path, false).size(px(20.)).text_color(accent))
+                    .child(self.path_icon(path, false, 20., accent))
                     .tooltip(move |window, cx| {
                         gpui::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
                     })
