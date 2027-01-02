@@ -939,6 +939,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml",
+ "similar",
  "tempfile",
  "toml 0.8.23",
  "unicode-width",

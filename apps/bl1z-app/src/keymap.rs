@@ -15,23 +15,7 @@ pub fn bind(cx: &mut App, settings: &Settings) {
     let mut bindings = Vec::new();
 
     // ค่าเริ่มต้นของแอป (เพิ่มก่อน เพื่อให้ settings override ได้)
-    for (keystroke, action, context) in [
-        ("tab", "accept_or_indent", Some("Input")),
-        ("enter", "accept_or_newline", Some("Input")),
-        ("up", "select_prev", Some("Input")),
-        ("down", "select_next", Some("Input")),
-        ("f9", "toggle_breakpoint", Some("Input")),
-        ("ctrl-f2", "toggle_bookmark", Some("Input")),
-        ("f2", "next_bookmark", Some("Input")),
-        ("shift-f2", "prev_bookmark", Some("Input")),
-        ("ctrl-enter", "accept_completion", None),
-        ("ctrl-shift-s", "toggle_star", None),
-        ("ctrl-t", "toggle_table", Some("Editor")),
-        ("ctrl-shift-d", "open_daily", Some("Editor")),
-        ("ctrl-f", "toggle_find", Some("Editor")),
-        ("ctrl-s", "save_document", Some("Editor")),
-        ("ctrl-shift-v", "toggle_preview", Some("Editor")),
-    ] {
+    for &(action, keystroke, context) in bl1z_core::app_commands::APP_COMMANDS {
         if let Some(binding) = binding_for(keystroke, action, context) {
             bindings.push(binding);
         }

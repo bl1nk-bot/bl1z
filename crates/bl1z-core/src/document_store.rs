@@ -268,6 +268,7 @@ impl DocumentStore {
             fs::create_dir_all(parent).map_err(io)?;
             self.checked_parent_for_create(relative)?;
         }
+        self.snapshot(relative, text.as_bytes(), std::time::Duration::ZERO);
         crate::atomic_file::replace(&path, text.as_bytes()).map_err(io)
     }
 
@@ -314,10 +315,31 @@ impl DocumentStore {
                 });
             }
         }
-        self.write(document)
+        self.write_keeping(document, std::time::Duration::from_secs(300))
     }
 
     pub fn write(&self, document: &Document) -> Result<(), DocumentStoreError> {
+        self.write_keeping(document, std::time::Duration::ZERO)
+    }
+
+    /// เก็บเนื้อหาเดิมก่อนเขียนทับ; เก็บไม่ได้ = ลง log แล้วเขียนต่อ (งานใหม่ของผู้ใช้ต้องไม่หาย)
+    fn snapshot(&self, relative: &Path, new: &[u8], min_age: std::time::Duration) {
+        let Ok(old) = fs::read(self.root.join(relative)) else {
+            return;
+        };
+        if old == new {
+            return;
+        }
+        if let Err(error) = crate::history::record(&self.root, relative, &old, min_age) {
+            crate::log::write(&format!("history: {}: {error}", relative.display()));
+        }
+    }
+
+    fn write_keeping(
+        &self,
+        document: &Document,
+        min_age: std::time::Duration,
+    ) -> Result<(), DocumentStoreError> {
         self.validate_relative_path(&document.path)?;
         if document
             .path
@@ -378,6 +400,7 @@ impl DocumentStore {
             contents.push('\n');
         }
         contents.push_str(&document.body);
+        self.snapshot(&document.path, contents.as_bytes(), min_age);
         crate::atomic_file::replace(&path, contents.as_bytes()).map_err(|source| {
             DocumentStoreError::Io {
                 path: document.path.clone(),
@@ -457,6 +480,9 @@ impl DocumentStore {
         // ณ จุดนี้ move และการแทน backlink commit ไปแล้ว directory sync ล้มเหลวจึง
         // คืนเป็น "ยังไม่เกิด" ไม่ได้: caller อาจ retry แล้วเจอ `Missing` ทั้งที่ rename สำเร็จ
         // durability เป็น best-effort ตรงนี้ ระบบไฟล์ยังรายงาน move ที่ commit แล้วให้ caller
+        if let Err(error) = crate::history::rename(&self.root, from, to) {
+            crate::log::write(&format!("history: {}: {error}", from.display()));
+        }
         let _ = sync_directory(source.parent().unwrap_or(&self.root));
         if destination.parent() != source.parent() {
             let _ = sync_directory(destination.parent().unwrap_or(&self.root));

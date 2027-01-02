@@ -3,16 +3,20 @@
 //! crate นี้ไม่มี UI, windowing, renderer หรือ ownership ของ asset โดยตั้งใจ
 //! แต่ละโมดูลโดเมนจะถูกเพิ่มทีละเฟสพร้อม contract test
 
+pub mod app_commands;
 pub mod atomic_file;
 pub mod complete;
 pub mod config;
 mod document_store;
+pub mod history;
 pub mod i18n;
+pub mod ipc;
 pub mod log;
 pub mod markers;
 mod migration;
 pub mod notes;
 pub mod search;
+pub mod state;
 pub mod symbols;
 
 pub use complete::{CompletionEngine, Symbol, SymbolKind};

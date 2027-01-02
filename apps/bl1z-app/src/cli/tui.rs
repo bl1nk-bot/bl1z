@@ -2,7 +2,7 @@
 //!
 //! คีย์ลัด (Emacs), ประวัติ และ Ctrl+R มาจาก rustyline
 
-use super::commands::{self, COMMANDS};
+use super::commands;
 use rustyline::completion::Completer;
 use rustyline::error::ReadlineError;
 use rustyline::highlight::Highlighter;
@@ -13,15 +13,7 @@ use rustyline::{CompletionType, Config, Context, Editor, Helper, Hinter};
 use std::io::{BufRead, IsTerminal};
 use std::process::ExitCode;
 
-const EXTRA: &[&str] = &[
-    "eval",
-    "functions",
-    "help",
-    "version",
-    "vault:open",
-    "exit",
-    "quit",
-];
+const EXTRA: &[&str] = &["functions", "help", "repl", "plugin", "exit", "quit"];
 
 #[derive(Helper, Hinter)]
 struct Commands {
@@ -50,8 +42,7 @@ fn complete(head: &str) -> (usize, Vec<String>) {
     let start = head.rfind(' ').map_or(0, |i| i + 1);
     let word = &head[start..];
     let candidates: Vec<&str> = if start == 0 {
-        COMMANDS
-            .iter()
+        commands::all()
             .map(|c| c.name)
             .chain(EXTRA.iter().copied())
             .collect()
@@ -149,7 +140,7 @@ fn run_line(vault: &mut Option<String>, input: &str) -> bool {
         return formula(input);
     }
     // สูตรของ eval ต้องคงเครื่องหมายคำพูดไว้ จึงไม่แยกคำแบบ shell
-    if first == "eval" {
+    if first == "eval" && !input.contains("code=") {
         return formula(input[first.len()..].trim());
     }
     match split(input) {
@@ -248,5 +239,6 @@ mod tests {
     fn completes_commands_then_their_parameters() {
         assert!(complete("daily:").1.contains(&"daily:append".to_owned()));
         assert_eq!(complete("tasks do"), (6, vec!["done".to_owned()]));
+        assert!(complete("vault:").1.contains(&"vault:open".to_owned()));
     }
 }

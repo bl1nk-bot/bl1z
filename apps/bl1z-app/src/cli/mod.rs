@@ -11,6 +11,8 @@ use bl1z::{evaluate, parse, tokenize};
 use std::io::{BufRead, IsTerminal};
 
 mod commands;
+mod extras;
+mod live;
 pub mod plugin;
 mod tui;
 
@@ -83,14 +85,16 @@ fn dispatch(vault: Option<&str>, args: &[String]) -> std::process::ExitCode {
     let cmd = &args[0];
     match cmd.as_str() {
         "-h" | "--help" => dispatch(vault, &["help".to_owned()]),
-        "-V" | "--version" | "version" => {
+        "-V" | "--version" => {
             println!("bl1z {VERSION}");
             std::process::ExitCode::SUCCESS
         }
-        "eval" => cmd_eval(&args[1..]),
+        // `eval code=...` ตามเอกสาร; รูปแบบเดิม `eval <formula>` ยังใช้ได้
+        "eval" if !args.iter().any(|a| a.starts_with("code=")) => cmd_eval(&args[1..]),
         "repl" => cmd_repl(&args[1..]),
         "functions" => cmd_functions(&args[1..]),
-        "plugin" => plugin::run(&args[1..]),
+        // `plugin id=...` ตามเอกสาร; คำสั่งย่อยเดิมยังใช้ได้
+        "plugin" if !args.iter().any(|a| a.starts_with("id=")) => plugin::run(&args[1..]),
         _ => commands::run(vault, args),
     }
 }
@@ -308,6 +312,14 @@ fn cmd_functions(args: &[String]) -> std::process::ExitCode {
         eprintln!("error: unexpected argument `{a}`\n\n{FUNCTIONS_HELP}");
     }
     std::process::ExitCode::from(2)
+}
+
+/// ประมวลสูตรของ `eval code=`
+fn eval_code(code: &str) -> Result<String, String> {
+    build_registry(&[])
+        .and_then(|registry| evaluate_line(code, &registry, &Context::new()))
+        .map(|value| value.to_string())
+        .map_err(|error| error.to_string())
 }
 
 /// ระยะแก้ไขแบบ Levenshtein ใช้แค่แนะนำชื่อคำสั่งที่พิมพ์ผิด

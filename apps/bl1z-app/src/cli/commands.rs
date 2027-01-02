@@ -1,9 +1,11 @@
 //! คำสั่งที่ทำงานกับ vault: ตารางคำสั่งเดียวใช้ทั้งตรวจพารามิเตอร์ help และ autocomplete
 
+use super::{extras, live};
 use base_view::formula::{TableBudget, TABLE_EVAL_LIMIT};
 use base_view::{BaseFile, Table};
 use bl1z_core::notes::{self, TEMPLATE_DIR};
-use bl1z_core::{DocumentStore, MarkerFile, PropertyValue, SourceSpec};
+use bl1z_core::state;
+use bl1z_core::{DocumentStore, PropertyValue, SourceSpec};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -15,9 +17,9 @@ pub enum Error {
     Failed(String),
 }
 
-type Result<T = String> = std::result::Result<T, Error>;
+pub type Result<T = String> = std::result::Result<T, Error>;
 
-fn failed(error: impl std::fmt::Display) -> Error {
+pub fn failed(error: impl std::fmt::Display) -> Error {
     Error::Failed(error.to_string())
 }
 
@@ -26,7 +28,7 @@ pub struct Command {
     /// พารามิเตอร์ลงท้ายด้วย `=`, ที่เหลือคือแฟล็ก
     pub params: &'static str,
     pub summary: &'static str,
-    run: fn(&Args) -> Result,
+    pub run: fn(&Args) -> Result,
 }
 
 macro_rules! commands {
@@ -36,56 +38,69 @@ macro_rules! commands {
         }),*];
     };
 }
+pub(super) use commands;
 
 commands! {
-    "vault", "", "Show the vault in use", vault;
+    "version", "", "Print version", |_| Ok(line(format!("bl1z {}", super::VERSION)));
+    "eval", "code=", "Evaluate a formula", |a| super::eval_code(a.need("code")?).map(line).map_err(Error::Failed);
+    "vault", "info=", "Show vault info", vault;
     "files", "folder= ext= total", "List files", |a| entries(a, false);
     "folders", "folder= total", "List folders", |a| entries(a, true);
+    "folder", "path= info=", "Show folder info", folder;
     "file", "file= path=", "Show file info", file_info;
     "read", "file= path=", "Print a file", |a| a.store.read_text(&a.target()?).map_err(failed);
-    "create", "name= path= content= template= overwrite", "Create a note", create;
+    "create", "name= path= content= template= overwrite open newtab", "Create a note", create;
     "append", "file= path= content= heading= inline", "Append to a file", |a| add(a, a.target()?, false);
     "prepend", "file= path= content= heading= inline", "Insert after frontmatter", |a| add(a, a.target()?, true);
     "move", "file= path= to=", "Move a file and update links", move_file;
     "rename", "file= path= name=", "Rename a file and update links", rename;
-    "delete", "file= path=", "Move a file to .trash", delete;
-    "daily", "", "Create today's daily note if missing and print its path", daily;
+    "delete", "file= path= permanent", "Move a file to .trash (or delete permanently)", delete;
     "daily:path", "", "Print today's daily note path", |_| Ok(line(notes::daily_path().display()));
     "daily:read", "", "Print today's daily note", |a| a.store.read_text(&notes::daily_path()).map_err(failed);
-    "daily:append", "content= heading= inline", "Append to the daily note", |a| add_daily(a, false);
-    "daily:prepend", "content= heading= inline", "Prepend to the daily note", |a| add_daily(a, true);
+    "daily:append", "content= heading= paneType= inline open", "Append to the daily note", |a| add_daily(a, false);
+    "daily:prepend", "content= heading= paneType= inline open", "Prepend to the daily note", |a| add_daily(a, true);
+    "unique", "name= content= paneType= open", "Create a uniquely named note", unique;
+    "random:read", "folder=", "Print a random note", random_read;
     "search", "query= path= limit= format= total case", "Find matching files", search;
-    "search:context", "query= path= limit= case", "Find matching lines (path:line: text)", search_context;
-    "tasks", "file= path= status= done todo total daily", "List tasks (path:line: task)", tasks;
+    "search:context", "query= path= limit= format= case", "Find matching lines (path:line: text)", search_context;
+    "tasks", "file= path= status= format= done todo total verbose active daily", "List tasks", tasks;
     "task", "file= path= line= ref= status= toggle done todo daily", "Show or update one task", task;
-    "tags", "file= path= sort= counts total", "List tags", tags;
-    "tag", "name= total", "Files that use a tag", tag;
-    "outline", "file= path= total", "Show headings", outline;
+    "tags", "file= path= sort= format= counts total active", "List tags", tags;
+    "tag", "name= total verbose", "Show one tag", tag;
+    "outline", "file= path= format= total", "Show headings", outline;
     "links", "file= path= total", "Outgoing links", links;
-    "backlinks", "file= path= total", "Files that link here", backlinks;
-    "unresolved", "total", "Links with no target", unresolved;
+    "backlinks", "file= path= format= counts total", "Files that link here", backlinks;
+    "unresolved", "format= total counts verbose", "Links with no target", unresolved;
     "orphans", "total", "Files with no incoming link", |a| unlinked(a, true);
     "deadends", "total", "Files with no outgoing link", |a| unlinked(a, false);
-    "properties", "file= path= total", "List property names, or one file's properties", properties;
+    "aliases", "file= path= total verbose active", "List aliases", aliases;
+    "properties", "file= path= name= sort= format= total counts active", "List properties", properties;
     "property:read", "file= path= name=", "Read a property", property_read;
     "property:set", "file= path= name= value= type=", "Set a property", property_set;
     "property:remove", "file= path= name=", "Remove a property", property_remove;
     "templates", "total", "List templates", templates;
     "template:read", "name= title= resolve", "Print a template", template_read;
-    "bookmarks", "total", "Starred files of the app's vault", bookmarks;
     "wordcount", "file= path= words characters", "Count words and characters", wordcount;
     "bases", "total", "List .base files", bases;
     "base:views", "file= path=", "List views of a base", base_views;
+    "base:create", "file= path= view= name= content= open newtab", "Create a new item in a base", base_create;
     "base:query", "file= path= view= format=", "Run a view (json|csv|tsv|md|paths)", base_query;
 }
 
-pub fn find(name: &str) -> Option<&'static Command> {
-    COMMANDS.iter().find(|command| command.name == name)
+/// คำสั่งทั้งหมด
+pub fn all() -> impl Iterator<Item = &'static Command> {
+    [COMMANDS, extras::COMMANDS, live::COMMANDS]
+        .into_iter()
+        .flatten()
 }
 
-struct Args {
-    root: PathBuf,
-    store: DocumentStore,
+pub fn find(name: &str) -> Option<&'static Command> {
+    all().find(|command| command.name == name)
+}
+
+pub struct Args {
+    pub root: PathBuf,
+    pub store: DocumentStore,
     values: BTreeMap<String, String>,
     flags: BTreeSet<String>,
 }
@@ -101,18 +116,20 @@ fn help(topic: Option<&str>) -> Result {
     let mut out = String::from(
         "USAGE:\n    bl1z [vault=<dir>] <command> [param=value] [flag]\n    bl1z [vault=<dir>]    open the terminal UI\n\nCOMMANDS:\n",
     );
-    for command in COMMANDS {
-        let _ = writeln!(out, "    {:<16} {}", command.name, command.summary);
+    let mut sorted: Vec<_> = all().collect();
+    sorted.sort_by_key(|c| c.name);
+    for command in sorted {
+        let _ = writeln!(out, "    {:<18} {}", command.name, command.summary);
     }
     out.push_str(
-        "    eval             Evaluate a formula\n    repl             Formula calculator\n    functions        List formula functions\n    version          Print version\n    help [command]   Show help\n",
+        "    repl               Formula calculator\n    functions          List formula functions\n    plugin <sub>       Formula plugin tools\n    help [command]     Show help\n\nAdd --copy to copy the output to the clipboard.\n",
     );
     Ok(out)
 }
 
 fn unknown(name: &str) -> Error {
-    let mut names: Vec<&str> = COMMANDS.iter().map(|c| c.name).collect();
-    names.extend(["eval", "repl", "functions", "version", "help"]);
+    let mut names: Vec<&str> = all().map(|c| c.name).collect();
+    names.extend(["repl", "functions", "help"]);
     let close = super::suggest(name, &names)
         .map(|c| format!(" (did you mean `{c}`?)"))
         .unwrap_or_default();
@@ -145,15 +162,31 @@ pub fn run(vault: Option<&str>, args: &[String]) -> std::process::ExitCode {
 
 /// `vault=` > โฟลเดอร์ปัจจุบันที่เป็น vault (`.obsidian`) > vault ของแอป > โฟลเดอร์ปัจจุบัน
 pub fn vault_root(vault: Option<&str>) -> Result<PathBuf> {
+    let known = || state::vaults().map_err(Error::Failed);
+    let is_vault = |dir: &Path| dir.join(".obsidian").is_dir() || dir.join(".bl1z").is_dir();
     let root = match vault {
-        Some(path) => PathBuf::from(path),
-        None if Path::new(".obsidian").is_dir() => PathBuf::from("."),
+        Some(value) => {
+            let found = known()?
+                .into_iter()
+                .find(|p| p.file_name().is_some_and(|n| n == value) || state::vault_id(p) == value);
+            found.unwrap_or_else(|| PathBuf::from(value))
+        }
+        None if is_vault(Path::new(".")) => PathBuf::from("."),
         None => bl1z_core::config::workspace_root()
             .map_err(Error::Failed)?
             .unwrap_or_else(|| PathBuf::from(".")),
     };
-    root.canonicalize()
-        .map_err(|error| Error::Failed(format!("vault {}: {error}", root.display())))
+    let root = root
+        .canonicalize()
+        .map_err(|error| Error::Failed(format!("vault {}: {error}", root.display())))?;
+    if !root.is_dir() {
+        return Err(Error::Failed(format!(
+            "vault is not a folder: {}",
+            root.display()
+        )));
+    }
+    state::remember_vault(&root).map_err(Error::Failed)?;
+    Ok(root)
 }
 
 /// รันคำสั่ง (`args[0]` คือชื่อคำสั่ง) และคืนข้อความผลลัพธ์
@@ -166,7 +199,12 @@ pub fn execute(vault: Option<&str>, args: &[String]) -> Result {
     let mut values = BTreeMap::new();
     let mut flags = BTreeSet::new();
     let allowed = |wanted: &str| command.params.split(' ').any(|p| p == wanted);
+    let mut copy = false;
     for arg in &args[1..] {
+        if arg == "--copy" {
+            copy = true;
+            continue;
+        }
         match arg.split_once('=') {
             Some((key, value)) if allowed(&format!("{key}=")) => {
                 values.insert(key.to_owned(), value.to_owned());
@@ -184,25 +222,33 @@ pub fn execute(vault: Option<&str>, args: &[String]) -> Result {
     }
     let root = vault_root(vault)?;
     let store = DocumentStore::new(root.clone());
-    (command.run)(&Args {
+    // เอกสาร: คำสั่งแรกเปิดแอปให้ (ทำได้เมื่อมีจอ)
+    live::launch_in_background();
+    let output = (command.run)(&Args {
         root,
         store,
         values,
         flags,
-    })
+    })?;
+    if copy {
+        arboard::Clipboard::new()
+            .and_then(|mut clipboard| clipboard.set_text(output.clone()))
+            .map_err(|error| Error::Failed(format!("cannot copy to the clipboard: {error}")))?;
+    }
+    Ok(output)
 }
 
 impl Args {
-    fn get(&self, key: &str) -> Option<&str> {
+    pub fn get(&self, key: &str) -> Option<&str> {
         self.values.get(key).map(String::as_str)
     }
 
-    fn need(&self, key: &str) -> Result<&str> {
+    pub fn need(&self, key: &str) -> Result<&str> {
         self.get(key)
             .ok_or_else(|| Error::Usage(format!("missing required parameter `{key}=`")))
     }
 
-    fn flag(&self, name: &str) -> bool {
+    pub fn flag(&self, name: &str) -> bool {
         self.flags.contains(name)
     }
 
@@ -229,22 +275,23 @@ impl Args {
     }
 
     fn has_target(&self) -> bool {
-        self.get("file").is_some() || self.get("path").is_some()
+        self.get("file").is_some() || self.get("path").is_some() || self.flag("active")
     }
 
     /// ไฟล์จาก `path=` (ตรงตัว) หรือ `file=` (ชื่อแบบ wikilink ต้องไม่กำกวม)
-    fn target(&self) -> Result<PathBuf> {
+    pub fn target(&self) -> Result<PathBuf> {
         if let Some(path) = self.get("path") {
             return Ok(PathBuf::from(path));
         }
-        let name = self
-            .get("file")
-            .ok_or_else(|| Error::Usage("specify `file=<name>` or `path=<path>`".into()))?;
+        let Some(name) = self.get("file") else {
+            // ไม่ระบุ = ไฟล์ที่ใช้งานอยู่ในแอป
+            return live::active_file(&self.root);
+        };
         let files = self.markdown()?;
         one(notes::resolve(&files, name), name)
     }
 
-    fn markdown(&self) -> Result<Vec<PathBuf>> {
+    pub fn markdown(&self) -> Result<Vec<PathBuf>> {
         self.store.markdown_files().map_err(failed)
     }
 
@@ -268,7 +315,7 @@ impl Args {
     }
 
     /// หนึ่งรายการต่อบรรทัด หรือจำนวนรายการเมื่อมีแฟล็ก `total`
-    fn list(&self, items: impl IntoIterator<Item = impl std::fmt::Display>) -> String {
+    pub fn list(&self, items: impl IntoIterator<Item = impl std::fmt::Display>) -> String {
         let lines: Vec<String> = items.into_iter().map(line).collect();
         if self.flag("total") {
             line(lines.len())
@@ -278,11 +325,11 @@ impl Args {
     }
 }
 
-fn line(value: impl std::fmt::Display) -> String {
+pub fn line(value: impl std::fmt::Display) -> String {
     format!("{value}\n")
 }
 
-fn one(found: Vec<&PathBuf>, name: &str) -> Result<PathBuf> {
+pub fn one(found: Vec<&PathBuf>, name: &str) -> Result<PathBuf> {
     match found.as_slice() {
         [path] => Ok((*path).clone()),
         [] => Err(Error::Failed(format!("file not found: {name}"))),
@@ -296,8 +343,106 @@ fn one(found: Vec<&PathBuf>, name: &str) -> Result<PathBuf> {
     }
 }
 
+/// พิมพ์ตารางตาม `format=` (ค่าเริ่มต้น `default`)
+pub fn table(a: &Args, headers: &[&str], rows: Vec<Vec<String>>, default: &str) -> Result {
+    if a.flag("total") {
+        return Ok(line(rows.len()));
+    }
+    let format = a.get("format").unwrap_or(default);
+    match format {
+        "text" => Ok(rows.iter().map(|r| line(r.join("\t"))).collect()),
+        "json" => {
+            let rows: Vec<serde_json::Value> = rows
+                .into_iter()
+                .map(|row| {
+                    let object: serde_json::Map<_, _> = headers
+                        .iter()
+                        .zip(row)
+                        .map(|(h, v)| ((*h).to_owned(), v.into()))
+                        .collect();
+                    object.into()
+                })
+                .collect();
+            Ok(line(serde_json::Value::from(rows)))
+        }
+        "csv" | "tsv" => {
+            let mut writer = csv::WriterBuilder::new()
+                .delimiter(if format == "csv" { b',' } else { b'\t' })
+                .from_writer(Vec::new());
+            if format == "csv" {
+                writer.write_record(headers).map_err(failed)?;
+            }
+            for row in &rows {
+                writer.write_record(row).map_err(failed)?;
+            }
+            let bytes = writer.into_inner().map_err(failed)?;
+            String::from_utf8(bytes).map_err(failed)
+        }
+        other => Err(Error::Usage(format!("unknown format `{other}`"))),
+    }
+}
+
 fn vault(a: &Args) -> Result {
-    Ok(line(a.root.display()))
+    let (mut files, mut dirs) = (Vec::new(), Vec::new());
+    walk(&a.root, Path::new(""), &mut files, &mut dirs)?;
+    let size: u64 = files
+        .iter()
+        .filter_map(|f| std::fs::metadata(a.root.join(f)).ok())
+        .map(|m| m.len())
+        .sum();
+    let all = [
+        (
+            "name",
+            a.root
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+        ),
+        ("path", a.root.display().to_string()),
+        ("files", files.len().to_string()),
+        ("folders", dirs.len().to_string()),
+        ("size", size.to_string()),
+    ];
+    info(a, &all)
+}
+
+fn info(a: &Args, all: &[(&str, String)]) -> Result {
+    match a.get("info") {
+        Some(key) => all
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, v)| line(v))
+            .ok_or_else(|| Error::Usage(format!("unknown info `{key}`"))),
+        None => Ok(all
+            .iter()
+            .map(|(k, v)| line(format!("{k:<8} {v}")))
+            .collect()),
+    }
+}
+
+fn folder(a: &Args) -> Result {
+    let path = a.need("path")?;
+    let inside = a.root.join(path).canonicalize().map_err(failed)?;
+    if !inside.starts_with(&a.root) || !inside.is_dir() {
+        return Err(Error::Failed(format!("folder not found: {path}")));
+    }
+    let (mut files, mut dirs) = (Vec::new(), Vec::new());
+    walk(&inside, Path::new(""), &mut files, &mut dirs)?;
+    let size: u64 = files
+        .iter()
+        .filter_map(|f| std::fs::metadata(inside.join(f)).ok())
+        .map(|m| m.len())
+        .sum();
+    info(
+        a,
+        &[
+            ("path", path.to_owned()),
+            ("files", files.len().to_string()),
+            ("folders", dirs.len().to_string()),
+            ("size", size.to_string()),
+        ],
+    )
 }
 
 /// ไฟล์และโฟลเดอร์ทั้งหมด (ข้ามชื่อที่ขึ้นต้นด้วย `.` และไม่ตาม symlink)
@@ -395,7 +540,20 @@ fn create(a: &Args) -> Result {
     a.store
         .write_text(&path, &text, a.flag("overwrite"))
         .map_err(failed)?;
+    open_if_asked(a, &path)?;
     Ok(line(path.display()))
+}
+
+/// แฟล็ก `open`/`newtab` = เปิดไฟล์ในแอปหลังทำเสร็จ
+fn open_if_asked(a: &Args, path: &Path) -> Result<()> {
+    if a.flag("open") || a.flag("newtab") {
+        live::open(
+            a,
+            path,
+            a.flag("newtab") || a.get("paneType") == Some("tab"),
+        )?;
+    }
+    Ok(())
 }
 
 fn add(a: &Args, path: PathBuf, prepend: bool) -> Result {
@@ -409,7 +567,7 @@ fn add(a: &Args, path: PathBuf, prepend: bool) -> Result {
     Ok(line(path.display()))
 }
 
-fn daily(a: &Args) -> Result {
+pub fn daily(a: &Args) -> Result {
     let path = notes::daily_path();
     if !a.store.has_file(&path) {
         a.store.write_text(&path, "", false).map_err(failed)?;
@@ -421,7 +579,51 @@ fn add_daily(a: &Args, prepend: bool) -> Result {
     // ตรวจพารามิเตอร์ก่อนสร้างไฟล์ คำสั่งที่ผิดต้องไม่ทิ้งโน้ตเปล่า
     a.need("content")?;
     daily(a)?;
-    add(a, notes::daily_path(), prepend)
+    let out = add(a, notes::daily_path(), prepend)?;
+    open_if_asked(a, &notes::daily_path())?;
+    Ok(out)
+}
+
+fn unique(a: &Args) -> Result {
+    let stamp = jiff::ZonedDateTime::now()
+        .strftime("%Y%m%d%H%M")
+        .to_string();
+    let base = match a.get("name") {
+        Some(name) => format!("{stamp} {name}"),
+        None => stamp,
+    };
+    let mut path = markdown_name(&base);
+    let mut n = 1;
+    while a.root.join(&path).exists() {
+        path = markdown_name(&format!("{base} {n}"));
+        n += 1;
+    }
+    a.store
+        .write_text(&path, &a.content().unwrap_or_default(), false)
+        .map_err(failed)?;
+    open_if_asked(a, &path)?;
+    Ok(line(path.display()))
+}
+
+pub fn random_note(a: &Args) -> Result<PathBuf> {
+    let mut files = a.markdown()?;
+    if let Some(folder) = a.get("folder") {
+        files.retain(|p| p.starts_with(folder));
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .subsec_nanos() as usize;
+    if files.is_empty() {
+        return Err(Error::Failed("no notes to pick from".into()));
+    }
+    Ok(files.swap_remove(nanos % files.len()))
+}
+
+fn random_read(a: &Args) -> Result {
+    let path = random_note(a)?;
+    let text = a.store.read_text(&path).map_err(failed)?;
+    Ok(format!("{}\n\n{text}", path.display()))
 }
 
 fn relocate(a: &Args, from: &Path, to: PathBuf) -> Result {
@@ -457,7 +659,12 @@ fn rename(a: &Args) -> Result {
 }
 
 fn delete(a: &Args) -> Result {
-    let entry = a.store.trash(&a.target()?).map_err(failed)?;
+    let path = a.target()?;
+    let entry = a.store.trash(&path).map_err(failed)?;
+    if a.flag("permanent") {
+        std::fs::remove_dir_all(&entry).map_err(failed)?;
+        return Ok(line(format!("deleted {}", path.display())));
+    }
     Ok(line(format!("moved to {}", entry.display())))
 }
 
@@ -524,15 +731,27 @@ fn search(a: &Args) -> Result {
 fn search_context(a: &Args) -> Result {
     let max = limit(a)?;
     let mut files = BTreeSet::new();
-    let mut out = String::new();
+    let mut found = Vec::new();
     for (path, number, text) in matching_lines(a)? {
         files.insert(path.clone());
         if files.len() > max {
             break;
         }
-        let _ = writeln!(out, "{}:{number}: {text}", path.display());
+        found.push((path.display().to_string(), number, text));
     }
-    Ok(out)
+    match a.get("format") {
+        None | Some("text") => Ok(found
+            .iter()
+            .map(|(path, number, text)| line(format!("{path}:{number}: {text}")))
+            .collect()),
+        Some("json") => Ok(line(serde_json::Value::from(
+            found
+                .into_iter()
+                .map(|(path, number, text)| serde_json::json!({"path": path, "line": number, "text": text}))
+                .collect::<Vec<_>>(),
+        ))),
+        Some(other) => Err(Error::Usage(format!("unknown format `{other}`"))),
+    }
 }
 
 fn task_line(path: &Path, task: &notes::Task) -> String {
@@ -551,18 +770,48 @@ fn tasks(a: &Args) -> Result {
     } else {
         a.targets()?
     };
-    let mut out = Vec::new();
+    let mut found = Vec::new();
     for (path, text) in a.texts(files)? {
         for task in notes::tasks(&text) {
             let wanted = (!a.flag("done") || task.is_done())
                 && (!a.flag("todo") || task.status == ' ')
                 && a.get("status").is_none_or(|s| s.chars().eq([task.status]));
             if wanted {
-                out.push(task_line(&path, &task));
+                found.push((path.clone(), task));
             }
         }
     }
-    Ok(a.list(out))
+    if a.flag("total") {
+        return Ok(line(found.len()));
+    }
+    if let Some(format) = a.get("format").filter(|f| *f != "text") {
+        let rows = found
+            .iter()
+            .map(|(path, t)| {
+                vec![
+                    path.display().to_string(),
+                    t.line.to_string(),
+                    t.status.to_string(),
+                    t.text.clone(),
+                ]
+            })
+            .collect();
+        return table(a, &["path", "line", "status", "text"], rows, format);
+    }
+    let mut out = String::new();
+    let mut last = None;
+    for (path, task) in &found {
+        if a.flag("verbose") {
+            if last != Some(path) {
+                let _ = writeln!(out, "{}", path.display());
+                last = Some(path);
+            }
+            let _ = writeln!(out, "  {}: [{}] {}", task.line, task.status, task.text);
+        } else {
+            let _ = writeln!(out, "{}", task_line(path, task));
+        }
+    }
+    Ok(out)
 }
 
 fn task(a: &Args) -> Result {
@@ -628,47 +877,92 @@ fn tagged(a: &Args, files: Vec<PathBuf>) -> Result<Vec<(PathBuf, String)>> {
     Ok(out)
 }
 
-fn tags(a: &Args) -> Result {
-    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    for (_, tag) in tagged(a, a.targets()?)? {
-        *counts.entry(tag).or_default() += 1;
+fn counted(items: impl IntoIterator<Item = String>) -> BTreeMap<String, usize> {
+    let mut counts = BTreeMap::new();
+    for item in items {
+        *counts.entry(item).or_default() += 1;
     }
+    counts
+}
+
+/// ชื่อ (พร้อมจำนวนเมื่อมีแฟล็ก `counts`) ตาม `sort=` และ `format=`
+fn counted_output(a: &Args, header: &str, counts: BTreeMap<String, usize>) -> Result {
     let mut counts: Vec<_> = counts.into_iter().collect();
     match a.get("sort") {
         Some("count") => counts.sort_by_key(|(_, n)| std::cmp::Reverse(*n)),
         None | Some("name") => {}
         Some(other) => return Err(Error::Usage(format!("unknown sort `{other}`"))),
     }
-    Ok(a.list(counts.into_iter().map(|(tag, n)| {
-        if a.flag("counts") {
-            format!("{tag}\t{n}")
-        } else {
-            tag
-        }
-    })))
+    let with_count = a.flag("counts");
+    let rows = counts
+        .into_iter()
+        .map(|(name, n)| {
+            let mut row = vec![name];
+            if with_count {
+                row.push(n.to_string());
+            }
+            row
+        })
+        .collect();
+    let headers: &[&str] = if with_count {
+        &[header, "count"]
+    } else {
+        &[header]
+    };
+    table(a, headers, rows, "tsv")
+}
+
+fn tags(a: &Args) -> Result {
+    let tags = tagged(a, a.targets()?)?;
+    counted_output(a, "tag", counted(tags.into_iter().map(|(_, t)| t)))
 }
 
 fn tag(a: &Args) -> Result {
     let wanted = a.need("name")?.trim_start_matches('#');
-    let mut found: Vec<String> = tagged(a, a.markdown()?)?
-        .into_iter()
-        .filter(|(_, tag)| tag == wanted)
-        .map(|(path, _)| path.display().to_string())
-        .collect();
-    // total = จำนวนครั้งที่พบ, รายการ = ไฟล์ไม่ซ้ำ
-    if !a.flag("total") {
-        found.dedup();
+    let found = counted(
+        tagged(a, a.markdown()?)?
+            .into_iter()
+            .filter(|(_, tag)| tag == wanted)
+            .map(|(path, _)| path.display().to_string()),
+    );
+    if a.flag("total") {
+        return Ok(line(found.values().sum::<usize>()));
     }
-    Ok(a.list(found))
+    Ok(found
+        .into_iter()
+        .map(|(path, n)| {
+            if a.flag("verbose") {
+                line(format!("{path}\t{n}"))
+            } else {
+                line(path)
+            }
+        })
+        .collect())
 }
 
 fn outline(a: &Args) -> Result {
     let text = a.store.read_text(&a.target()?).map_err(failed)?;
-    Ok(a.list(
-        notes::headings(&text)
-            .into_iter()
-            .map(|h| format!("{}{}", "  ".repeat(h.level - 1), h.title)),
-    ))
+    let headings = notes::headings(&text);
+    if a.flag("total") {
+        return Ok(line(headings.len()));
+    }
+    match a.get("format") {
+        None | Some("tree") => Ok(headings
+            .iter()
+            .map(|h| line(format!("{}{}", "  ".repeat(h.level - 1), h.title)))
+            .collect()),
+        Some("md") => Ok(headings
+            .iter()
+            .map(|h| line(format!("{} {}", "#".repeat(h.level), h.title)))
+            .collect()),
+        Some("json") => Ok(line(serde_json::Value::from(
+            headings
+                .iter()
+                .map(|h| serde_json::json!({"level": h.level, "line": h.line, "title": h.title}))
+                .collect::<Vec<_>>(),
+        ))),
+        Some(other) => Err(Error::Usage(format!("unknown format `{other}`"))),
+    }
 }
 
 /// ลิงก์ขาออกของทุกโน้ต: (ต้นทาง, ข้อความเป้าหมาย, ไฟล์ปลายทางถ้าพบ)
@@ -704,21 +998,29 @@ fn links(a: &Args) -> Result {
 
 fn backlinks(a: &Args) -> Result {
     let wanted = a.target()?;
-    let found: BTreeSet<_> = link_graph(a)?
-        .into_iter()
-        .filter(|(source, _, target)| target.as_ref() == Some(&wanted) && source != &wanted)
-        .map(|(source, ..)| source.display().to_string())
-        .collect();
-    Ok(a.list(found))
+    let found = counted(
+        link_graph(a)?
+            .into_iter()
+            .filter(|(source, _, target)| target.as_ref() == Some(&wanted) && source != &wanted)
+            .map(|(source, ..)| source.display().to_string()),
+    );
+    counted_output(a, "path", found)
 }
 
 fn unresolved(a: &Args) -> Result {
-    let found: BTreeSet<_> = link_graph(a)?
+    let missing: Vec<_> = link_graph(a)?
         .into_iter()
         .filter(|(.., target)| target.is_none())
-        .map(|(_, name, _)| name)
         .collect();
-    Ok(a.list(found))
+    let counts = counted(missing.iter().map(|(_, name, _)| name.clone()));
+    if !a.flag("verbose") {
+        return counted_output(a, "link", counts);
+    }
+    let rows: BTreeSet<Vec<String>> = missing
+        .into_iter()
+        .map(|(source, name, _)| vec![name, source.display().to_string()])
+        .collect();
+    table(a, &["link", "source"], rows.into_iter().collect(), "tsv")
 }
 
 /// `incoming` = โน้ตที่ไม่มีใครลิงก์มา, ไม่งั้นโน้ตที่ไม่ลิงก์ไปไหน
@@ -739,21 +1041,98 @@ fn unlinked(a: &Args, incoming: bool) -> Result {
 }
 
 fn properties(a: &Args) -> Result {
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     if a.has_target() {
         let document = a.store.read(&a.target()?).map_err(failed)?;
         if a.flag("total") {
             return Ok(line(document.frontmatter.len()));
         }
-        if document.frontmatter.is_empty() {
-            return Ok(String::new());
-        }
-        return serde_yaml::to_string(&document.frontmatter).map_err(failed);
+        return match a.get("format") {
+            _ if document.frontmatter.is_empty() => Ok(String::new()),
+            None | Some("yaml") => serde_yaml::to_string(&document.frontmatter).map_err(failed),
+            Some("json") => Ok(line(
+                serde_json::to_string(&document.frontmatter).map_err(failed)?,
+            )),
+            Some("tsv") => document
+                .frontmatter
+                .iter()
+                .map(|(k, v)| Ok(line(format!("{k}\t{}", value_text(v)?))))
+                .collect(),
+            Some(other) => Err(Error::Usage(format!("unknown format `{other}`"))),
+        };
     }
-    let mut names = BTreeSet::new();
     for path in a.markdown()? {
-        names.extend(a.store.read(&path).map_err(failed)?.frontmatter.into_keys());
+        for key in a.store.read(&path).map_err(failed)?.frontmatter.into_keys() {
+            *counts.entry(key).or_default() += 1;
+        }
     }
-    Ok(a.list(names))
+    if let Some(name) = a.get("name") {
+        return Ok(line(counts.get(name).copied().unwrap_or(0)));
+    }
+    let format = match a.get("format") {
+        None | Some("yaml") => "text",
+        Some(other) => other,
+    };
+    let with_count = a.flag("counts");
+    let mut rows: Vec<_> = counts.into_iter().collect();
+    match a.get("sort") {
+        Some("count") => rows.sort_by_key(|(_, n)| std::cmp::Reverse(*n)),
+        None | Some("name") => {}
+        Some(other) => return Err(Error::Usage(format!("unknown sort `{other}`"))),
+    }
+    let headers: &[&str] = if with_count {
+        &["name", "count"]
+    } else {
+        &["name"]
+    };
+    let rows = rows
+        .into_iter()
+        .map(|(k, n)| {
+            let mut row = vec![k];
+            if with_count {
+                row.push(n.to_string());
+            }
+            row
+        })
+        .collect();
+    if a.flag("total") || format != "text" {
+        return table(a, headers, rows, format);
+    }
+    Ok(rows.iter().map(|r| line(r.join(": "))).collect())
+}
+
+fn aliases(a: &Args) -> Result {
+    let mut rows = Vec::new();
+    for path in a.targets()? {
+        let document = a.store.read(&path).map_err(failed)?;
+        let values = ["aliases", "alias"]
+            .iter()
+            .filter_map(|key| document.frontmatter.get(*key));
+        for value in values {
+            let items = match value {
+                PropertyValue::Sequence(items) => items.clone(),
+                other => vec![other.clone()],
+            };
+            for item in items.iter().filter_map(PropertyValue::as_str) {
+                rows.push(if a.flag("verbose") {
+                    format!("{item}\t{}", path.display())
+                } else {
+                    item.to_owned()
+                });
+            }
+        }
+    }
+    Ok(a.list(rows))
+}
+
+fn value_text(value: &PropertyValue) -> Result {
+    Ok(match value {
+        PropertyValue::String(text) => text.clone(),
+        other => serde_yaml::to_string(other)
+            .map_err(failed)?
+            .trim_end()
+            .to_owned(),
+    })
 }
 
 fn property_read(a: &Args) -> Result {
@@ -763,13 +1142,7 @@ fn property_read(a: &Args) -> Result {
         .frontmatter
         .get(name)
         .ok_or_else(|| Error::Failed(format!("property not found: {name}")))?;
-    Ok(line(match value {
-        PropertyValue::String(text) => text.clone(),
-        other => serde_yaml::to_string(other)
-            .map_err(failed)?
-            .trim_end()
-            .to_owned(),
-    }))
+    value_text(value).map(line)
 }
 
 fn typed_value(value: &str, kind: &str) -> Result<PropertyValue> {
@@ -852,29 +1225,6 @@ fn template_read(a: &Args) -> Result {
     })
 }
 
-// อ่านอย่างเดียว: แอปถือ markers ในหน่วยความจำและจะเขียนทับสิ่งที่ CLI เพิ่ม
-fn bookmarks(a: &Args) -> Result {
-    let app_vault = bl1z_core::config::workspace_root()
-        .map_err(Error::Failed)?
-        .and_then(|root| root.canonicalize().ok());
-    if app_vault.as_ref() != Some(&a.root) {
-        return Err(Error::Failed(
-            "bookmarks belong to the app's vault (settings.json workspace.root)".into(),
-        ));
-    }
-    let markers = MarkerFile::open(bl1z_core::config::config_dir().join("markers.json"));
-    if let Some(error) = markers.load_error() {
-        return Err(Error::Failed(error.to_owned()));
-    }
-    Ok(a.list(
-        markers
-            .store()
-            .starred_paths()
-            .into_iter()
-            .filter(|p| a.store.has_file(Path::new(p))),
-    ))
-}
-
 fn wordcount(a: &Args) -> Result {
     let text = a.store.read_text(&a.target()?).map_err(failed)?;
     // shortcut: นับคำด้วยช่องว่าง ภาษาไทยจะได้น้อยกว่าจริง ต้องมีตัวตัดคำเมื่อผู้ใช้ต้องการ
@@ -899,9 +1249,9 @@ fn load_base(a: &Args) -> Result<BaseFile> {
     let path = if let Some(path) = a.get("path") {
         PathBuf::from(path)
     } else {
-        let name = a
-            .get("file")
-            .ok_or_else(|| Error::Usage("specify `file=<name>` or `path=<path>`".into()))?;
+        let Some(name) = a.get("file") else {
+            return read_base(a, &live::active_file(&a.root)?);
+        };
         let all = base_paths(a)?;
         let stem = name.trim_end_matches(".base");
         let found = all
@@ -910,8 +1260,35 @@ fn load_base(a: &Args) -> Result<BaseFile> {
             .collect();
         one(found, name)?
     };
-    let source = a.store.read_text(&path).map_err(failed)?;
+    read_base(a, &path)
+}
+
+fn read_base(a: &Args, path: &Path) -> Result<BaseFile> {
+    let source = a.store.read_text(path).map_err(failed)?;
     BaseFile::parse(&source).map_err(|error| Error::Failed(format!("{}: {error}", path.display())))
+}
+
+fn base_create(a: &Args) -> Result {
+    // ตรวจว่า base และวิวมีจริงก่อนสร้างโน้ต
+    let base = load_base(a)?;
+    if let Some(name) = a.get("view") {
+        if !base.views.iter().any(|v| v.name == name) {
+            return Err(Error::Failed("view not found".into()));
+        }
+    }
+    // shortcut: สร้างที่รากของ vault ยังไม่อนุมานโฟลเดอร์/property จากตัวกรองของวิว
+    let mut name = a.get("name").unwrap_or("Untitled").to_owned();
+    let mut n = 1;
+    while a.get("name").is_none() && a.root.join(markdown_name(&name)).exists() {
+        name = format!("Untitled {n}");
+        n += 1;
+    }
+    let path = markdown_name(&name);
+    a.store
+        .write_text(&path, &a.content().unwrap_or_default(), false)
+        .map_err(failed)?;
+    open_if_asked(a, &path)?;
+    Ok(line(path.display()))
 }
 
 fn base_views(a: &Args) -> Result {

@@ -19,7 +19,7 @@ default = []
 # Enables the native GPUI window. OFF by default so default / workspace builds do
 # not require GPUI's system libraries (xkbcommon, xkbcommon-x11, x11, wayland,
 # GL). Build/run the GUI with `--features desktop`.
-desktop = ["dep:base-gpui-thumbnail", "dep:gpui", "dep:gpui-platform", "dep:image", "dep:rust-embed", "dep:serde"]
+desktop = ["dep:base-gpui-thumbnail", "dep:gpui", "dep:gpui-platform", "dep:image", "dep:serde"]
 # เทสต์ที่ต้องมีจอ/ตัวแปลงภาพ headless — แยกออกมาเพื่อให้ `cargo test` ปกติ
 # ไม่ต้องคอมไพล์ GPUI ทั้งก้อน (คอมไพล์เร็วขึ้นมากบนเครื่องที่ไม่มี lib จอ)
 desktop-test = [
@@ -42,7 +42,8 @@ bl1z-core = { path = "../../crates/bl1z-core" }
 bl1z = { path = "../../crates/bl1z" }
 plugin = { path = "../../crates/plugin" }
 unicode-width = "0.2"
-rust-embed = { version = "8", optional = true }
+rust-embed = "8"
+similar = "2"
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = "1"
 serde_yaml = "0.9"

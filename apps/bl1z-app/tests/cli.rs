@@ -9,6 +9,8 @@ fn bl1z(vault: &Path, args: &[&str]) -> Output {
         .arg(format!("vault={}", vault.display()))
         .args(args)
         .env("XDG_CONFIG_HOME", vault.join(".config"))
+        .env("BL1Z_PLUGINS_DIR", vault.join(".plugins"))
+        .env("BL1Z_NO_LAUNCH", "1")
         .output()
         .unwrap()
 }
@@ -145,6 +147,8 @@ fn piped_lines_run_commands_and_formulas() {
     let dir = tempfile::tempdir().unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_bl1z"))
         .arg(format!("vault={}", dir.path().display()))
+        .env("XDG_CONFIG_HOME", dir.path().join(".config"))
+        .env("BL1Z_NO_LAUNCH", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -160,5 +164,139 @@ fn piped_lines_run_commands_and_formulas() {
     assert_eq!(
         String::from_utf8(out.stdout).unwrap(),
         "My Note.md\n3\n4\nMy Note.md\n"
+    );
+}
+
+/// ชื่อคำสั่งทั้งหมดในเอกสาร CLI
+const DOCUMENTED: &str = "help version reload restart bases base:views base:create base:query \
+    bookmarks bookmark commands command hotkeys hotkey daily daily:path daily:read daily:append \
+    daily:prepend diff history history:list history:read history:restore history:open file files \
+    folder folders open create read append prepend move rename delete backlinks links unresolved \
+    orphans deadends outline plugins plugins:enabled plugins:restrict plugin plugin:enable \
+    plugin:disable plugin:install plugin:uninstall plugin:reload aliases properties property:set \
+    property:remove property:read publish:site publish:list publish:status publish:add \
+    publish:remove publish:open random random:read search search:context search:open sync \
+    sync:status sync:history sync:read sync:restore sync:open sync:deleted tags tag tasks task \
+    templates template:read template:insert themes theme theme:set theme:install theme:uninstall \
+    snippets snippets:enabled snippet:enable snippet:disable unique vault vaults vault:open web \
+    wordcount workspace workspaces workspace:save workspace:load workspace:delete tabs tab:open \
+    recents devtools dev:debug dev:cdp dev:errors dev:screenshot dev:console dev:css dev:dom \
+    dev:mobile eval";
+
+#[test]
+fn every_documented_command_is_registered() {
+    let dir = tempfile::tempdir().unwrap();
+    let help = ok(dir.path(), &["help"]);
+    let listed: Vec<&str> = help
+        .lines()
+        .filter_map(|l| l.strip_prefix("    ")?.split_whitespace().next())
+        .collect();
+    let missing: Vec<&str> = DOCUMENTED
+        .split_whitespace()
+        .filter(|name| *name != "help" && !listed.contains(name))
+        .collect();
+    assert!(missing.is_empty(), "not in help: {missing:?}");
+}
+
+#[test]
+fn history_bookmarks_formats_and_properties() {
+    let dir = tempfile::tempdir().unwrap();
+    let v = dir.path();
+    ok(v, &["create", "name=a", "content=one\\n"]);
+    ok(v, &["append", "file=a", "content=two"]);
+    assert_eq!(ok(v, &["history:list"]), "a.md\n");
+    assert_eq!(ok(v, &["history:read", "file=a"]), "one\n");
+    assert!(ok(v, &["diff", "file=a", "from=1"]).contains("+two"));
+    ok(v, &["history:restore", "file=a", "version=1"]);
+    assert_eq!(read(v, "a.md"), "one\n");
+    ok(v, &["rename", "file=a", "name=b"]);
+    assert_eq!(ok(v, &["history", "file=b"]).lines().count(), 2);
+
+    ok(v, &["bookmark", "file=b.md", "title=B"]);
+    assert_eq!(ok(v, &["bookmarks"]), "b.md\tB\n");
+    ok(
+        v,
+        &[
+            "property:set",
+            "file=b",
+            "name=aliases",
+            "value=x,y",
+            "type=list",
+        ],
+    );
+    assert_eq!(ok(v, &["aliases"]), "x\ny\n");
+    // ลำดับ key ของ JSON ขึ้นกับ feature ของ serde_json จึงไม่เทียบทั้งข้อความ
+    let json = ok(v, &["properties", "counts", "format=json"]);
+    assert!(
+        json.contains("\"name\":\"aliases\"") && json.contains("\"count\":\"1\""),
+        "{json}"
+    );
+    assert_eq!(ok(v, &["outline", "file=b", "total"]), "0\n");
+    assert_eq!(ok(v, &["eval", "code=2*21"]), "42\n");
+    assert_eq!(ok(v, &["vault", "info=files"]), "1\n");
+    assert!(ok(v, &["themes"]).lines().count() > 5);
+    ok(v, &["delete", "file=b", "permanent"]);
+    assert_eq!(ok(v, &["files", "total"]), "0\n");
+}
+
+// คำสั่งที่ยังไม่มีของรองรับต้องบอกตรง ๆ ไม่ทำเป็นสำเร็จ
+#[test]
+fn unsupported_commands_fail_loudly() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in [
+        "sync",
+        "publish:site",
+        "snippets",
+        "devtools",
+        "history:open",
+        "reload",
+    ] {
+        let out = bl1z(dir.path(), &[name]);
+        assert_eq!(out.status.code(), Some(1), "{name}");
+        assert!(out.stdout.is_empty(), "{name}");
+    }
+}
+
+// โปรโตคอลฝั่ง CLI กับแอปปลอมที่ตอบผ่าน socket
+#[cfg(unix)]
+#[test]
+fn live_commands_talk_to_the_app() {
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::net::UnixListener;
+
+    let dir = tempfile::tempdir().unwrap();
+    let v = dir.path().canonicalize().unwrap();
+    std::fs::write(v.join("a.md"), "hello\n").unwrap();
+    std::fs::create_dir_all(v.join(".config/bl1z")).unwrap();
+    let listener = UnixListener::bind(v.join(".config/bl1z/app.sock")).unwrap();
+    let vault = v.display().to_string();
+    let app = std::thread::spawn(move || {
+        let mut seen = Vec::new();
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut line = String::new();
+            BufReader::new(&stream).read_line(&mut line).unwrap();
+            let active = line.contains("\"active\"");
+            let done = line.contains("\"reload\"");
+            let out = if active {
+                format!("{vault}\\ta.md")
+            } else {
+                String::new()
+            };
+            writeln!(stream, "{{\"ok\":true,\"out\":\"{out}\"}}").unwrap();
+            seen.push(line);
+            if done {
+                break;
+            }
+        }
+        seen
+    });
+    assert_eq!(ok(&v, &["read"]), "hello\n");
+    ok(&v, &["open", "file=a", "newtab"]);
+    ok(&v, &["reload"]);
+    let seen = app.join().unwrap().concat();
+    assert!(
+        seen.contains(r#""open""#) && seen.contains(r#""newtab""#),
+        "{seen}"
     );
 }
