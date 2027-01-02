@@ -52,6 +52,7 @@ find:
   placeholder: ค้นหา…
   replace: แทนที่…
 cli:
+  enable_label: "อินเทอร์เฟซบรรทัดคำสั่ง"
   enable: "เปิดใช้อินเทอร์เฟซบรรทัดคำสั่ง"
   disable: "ปิดอินเทอร์เฟซบรรทัดคำสั่ง"
   registered: "ลงทะเบียน {path} แล้ว เปิดเทอร์มินัลใหม่"
@@ -96,6 +97,9 @@ ui:
 theme:
   restart: รีสตาร์ทเพื่อโหลดธีมใหม่
 notice:
+  rename_failed: "เปลี่ยนชื่อ {file} ไม่ได้ ดูที่ การตั้งค่า → เกี่ยวกับ → บันทึกการทำงาน"
+  delete_failed: "ย้าย {file} ลงถังขยะไม่ได้ ดูที่ การตั้งค่า → เกี่ยวกับ → บันทึกการทำงาน"
+  trashed: "ย้าย {file} ไป .trash แล้ว"
   folder_failed: "เปิดโฟลเดอร์ไม่สำเร็จ ดูรายละเอียดใน log"
   restart_failed: รีสตาร์ท Bl1z ไม่ได้ ดูรายละเอียดใน log
   markers_save_failed: บันทึกบุ๊กมาร์กไม่ได้ ดูรายละเอียดใน log
@@ -137,3 +141,43 @@ table:
   cell_errors: "คำนวณสูตรไม่ได้ {count} ช่อง ดูรายละเอียดใน log"
   summary_failed: คำนวณสรุปบางคอลัมน์ไม่ได้ ดูรายละเอียดใน log
   kanban_failed: สร้างคอลัมน์ของบอร์ดไม่ได้ ดูรายละเอียดใน log
+settings:
+  title: "การตั้งค่า"
+  back: "ย้อนกลับ"
+  search: "ค้นหาการตั้งค่า…"
+  options: "ตัวเลือกปรับแต่ง"
+  features: "ฟีเจอร์"
+  about: "เกี่ยวกับ"
+  appearance: "การแสดงผล"
+  interface: "อินเทอร์เฟซ"
+  editor: "เอดิเตอร์"
+  files: "ไฟล์และลิงก์"
+  hotkeys: "คีย์ลัด"
+  hotkeys_hint: "แก้ได้ที่ช่อง \"keymap\" ใน settings.json"
+  core_plugins: "ปลั๊กอินหลัก"
+  plugins: "ปลั๊กอินโดยชุมชน"
+  sync: "ซิงค์ (Pro)"
+  publish: "เผยแพร่ (Pro)"
+  coming_soon: "เร็ว ๆ นี้"
+  open_note_first: "เปิดโน้ตก่อน"
+  version: "เวอร์ชัน"
+  log: "บันทึกการทำงาน"
+  log_empty: "ยังไม่มีบันทึก"
+  theme: "ธีม"
+  language: "ภาษา (แอปจะเริ่มใหม่)"
+  command_line: "บรรทัดคำสั่ง"
+  autocomplete: "เติมคำอัตโนมัติ"
+  font_size: "ขนาดตัวอักษรของโน้ต"
+  vault: "vault"
+  none: "ยังไม่ได้เปิดโฟลเดอร์"
+  deleted_files: "ไฟล์ที่ลบไปอยู่ที่"
+  update_links: "อัปเดตลิงก์เมื่อเปลี่ยนชื่อ"
+  always: "เสมอ"
+  icon_packs: "ชุดไอคอน"
+  always_on: "เปิดอยู่เสมอ"
+  restricted: "โหมดจำกัด (ไม่โหลดปลั๊กอินชุมชน)"
+  installed: "ที่ติดตั้ง"
+  no_plugins: "ยังไม่ได้ติดตั้งปลั๊กอิน"
+menu_file:
+  rename: "เปลี่ยนชื่อ"
+  delete: "ย้ายลงถังขยะ"

@@ -42,10 +42,14 @@ impl EditorView {
         active: bool,
         colors: &Palette,
     ) -> Stateful<Div> {
-        let (hover, selected) = (colors.surface, colors.selection);
+        let (hover, selected, accent) = (colors.surface, colors.selection, colors.accent);
         div()
             .id(id.into())
             .cursor_pointer()
+            .tab_index(0)
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .focus_visible(move |b| b.border_color(accent))
             .flex()
             .flex_shrink_0()
             .items_center()
@@ -107,6 +111,8 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.close_panels(cx);
+        self.settings_page = None;
         self.icon_target = Some(path);
         // อ่านใหม่ทุกครั้ง ชุดที่เพิ่งติดตั้งจะได้เห็นทันที
         self.all_icons = Rc::new(plugin::icons::ids());

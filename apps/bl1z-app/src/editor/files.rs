@@ -155,6 +155,7 @@ impl EditorView {
         if let Err(error) = self.settings.save() {
             self.report_failure("notice.settings_save_failed", &[], &error);
         }
+        self.settings_page = None;
         self.dashboard = None;
         self.view_index = 0;
         if self.table_open {
@@ -188,7 +189,7 @@ impl EditorView {
     }
 
     /// เลือกโฟลเดอร์ด้วยหน้าต่างของระบบแล้วเปิดเป็น vault
-    fn choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let chosen = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -248,11 +249,16 @@ impl EditorView {
                 .border_l_1()
                 .border_color(colors.border)
         });
-        let picked = entry.path.to_string_lossy().into_owned();
+        let (picked, picked_dir) = (entry.path.clone(), entry.is_dir);
+        let accent = colors.accent;
         Some(
             div()
                 .id(SharedString::from(format!("file-{index}")))
                 .cursor_pointer()
+                .tab_index(0)
+                .border_1()
+                .border_color(gpui::transparent_black())
+                .focus_visible(move |row| row.border_color(accent))
                 .w_full()
                 .h(px(ROW))
                 .flex()
@@ -284,8 +290,14 @@ impl EditorView {
                 }))
                 .on_mouse_down(
                     MouseButton::Right,
-                    cx.listener(move |this, _ev, window, cx| {
-                        this.open_icon_picker(picked.clone(), window, cx);
+                    cx.listener(move |this, ev: &gpui::MouseDownEvent, _window, cx| {
+                        this.file_menu = Some(super::file_menu::FileMenu {
+                            path: picked.clone(),
+                            is_dir: picked_dir,
+                            at: ev.position,
+                            renaming: false,
+                        });
+                        cx.notify();
                     }),
                 )
                 .into_any_element(),

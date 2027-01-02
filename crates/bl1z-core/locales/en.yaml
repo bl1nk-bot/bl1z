@@ -52,11 +52,12 @@ find:
   placeholder: Find…
   replace: Replace…
 cli:
+  enable_label: "Command line interface"
   enable: "Enable command line interface"
   disable: "Disable command line interface"
   registered: "Registered {path}. Restart your terminal."
   removed: "Removed the bl1z command."
-  failed: "Couldn't change the bl1z command. See the log for details."
+  failed: "Couldn't change the bl1z command. See Settings → About → Log."
 recovery:
   title: "File recovery"
   empty: "No earlier versions of this note yet."
@@ -96,12 +97,15 @@ ui:
 theme:
   restart: Restart to load new themes
 notice:
-  folder_failed: "Couldn't open the folder. See the log for details."
-  restart_failed: Couldn't restart Bl1z. See the log for details.
-  markers_save_failed: Couldn't save bookmarks. See the log for details.
-  settings_save_failed: Couldn't save settings. See the log for details.
-  open_failed: "Couldn't open {file}. See the log for details."
-  save_failed: "Couldn't save {file}. See the log for details."
+  rename_failed: "Couldn't rename {file}. See Settings → About → Log."
+  delete_failed: "Couldn't move {file} to the trash. See Settings → About → Log."
+  trashed: "Moved {file} to .trash"
+  folder_failed: "Couldn't open the folder. See Settings → About → Log."
+  restart_failed: Couldn't restart Bl1z. See Settings → About → Log.
+  markers_save_failed: Couldn't save bookmarks. See Settings → About → Log.
+  settings_save_failed: Couldn't save settings. See Settings → About → Log.
+  open_failed: "Couldn't open {file}. See Settings → About → Log."
+  save_failed: "Couldn't save {file}. See Settings → About → Log."
   save_no_file: "Couldn't save: no note is open."
   link_missing: "Couldn't find the note {file}."
   save_conflict: "{file} changed on disk — not overwritten. Open it again to keep both versions."
@@ -118,22 +122,62 @@ formula:
   valid: "Valid formula"
   save: "Save"
   close: "Close"
-  save_failed: "Couldn't save the formula. See the log for details."
+  save_failed: "Couldn't save the formula. See Settings → About → Log."
 table:
   add_formula: "+ Formula"
   empty: No table yet. Set workspace.table to a .base, .csv or .tsv file.
   not_configured: Set workspace.root and workspace.table in settings to show a table.
   outside_root: workspace.table must be a path inside workspace.root.
-  root_missing: Couldn't find the workspace folder. See the log for details.
-  file_missing: Couldn't find the table file. See the log for details.
-  read_failed: Couldn't read the table file. See the log for details.
-  base_invalid: This .base file isn't valid. See the log for details.
+  root_missing: Couldn't find the workspace folder. See Settings → About → Log.
+  file_missing: Couldn't find the table file. See Settings → About → Log.
+  read_failed: Couldn't read the table file. See Settings → About → Log.
+  base_invalid: This .base file isn't valid. See Settings → About → Log.
   no_views: This .base file has no views.
   view_unsupported: "View type {kind} isn't supported."
-  vault_failed: Couldn't read the vault. See the log for details.
-  dataset_failed: Couldn't load notes for this view. See the log for details.
-  formula_failed: A formula in this .base file isn't valid. See the log for details.
-  filter_failed: A filter couldn't be applied, so no rows are shown. See the log for details.
-  cell_errors: "{count} formula cells couldn't be computed. See the log for details."
-  summary_failed: Some summaries couldn't be computed. See the log for details.
-  kanban_failed: Couldn't build the board columns. See the log for details.
+  vault_failed: Couldn't read the vault. See Settings → About → Log.
+  dataset_failed: Couldn't load notes for this view. See Settings → About → Log.
+  formula_failed: A formula in this .base file isn't valid. See Settings → About → Log.
+  filter_failed: A filter couldn't be applied, so no rows are shown. See Settings → About → Log.
+  cell_errors: "{count} formula cells couldn't be computed. See Settings → About → Log."
+  summary_failed: Some summaries couldn't be computed. See Settings → About → Log.
+  kanban_failed: Couldn't build the board columns. See Settings → About → Log.
+settings:
+  title: "Settings"
+  back: "Back"
+  search: "Search settings…"
+  options: "Options"
+  features: "Features"
+  about: "About"
+  appearance: "Appearance"
+  interface: "Interface"
+  editor: "Editor"
+  files: "Files and links"
+  hotkeys: "Hotkeys"
+  hotkeys_hint: "Change them under \"keymap\" in settings.json"
+  core_plugins: "Core plugins"
+  plugins: "Community plugins"
+  sync: "Sync (Pro)"
+  publish: "Publish (Pro)"
+  coming_soon: "Coming soon"
+  open_note_first: "Open a note first"
+  version: "Version"
+  log: "Log"
+  log_empty: "Nothing has been logged."
+  theme: "Theme"
+  language: "Language (restarts the app)"
+  command_line: "Command line"
+  autocomplete: "Autocomplete"
+  font_size: "Note font size"
+  vault: "Vault"
+  none: "No folder open"
+  deleted_files: "Deleted files go to"
+  update_links: "Update links when renaming"
+  always: "Always"
+  icon_packs: "Icon packs"
+  always_on: "Always on"
+  restricted: "Restricted mode (load no community plugins)"
+  installed: "Installed"
+  no_plugins: "No plugins installed."
+menu_file:
+  rename: "Rename"
+  delete: "Move to trash"

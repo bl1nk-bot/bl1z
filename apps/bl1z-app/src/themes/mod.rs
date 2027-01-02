@@ -212,6 +212,8 @@ pub fn names() -> Vec<String> {
             .flat_map(|set| set.themes.iter().map(|t| t.name.to_string()))
             .collect()
     });
+    // สองธีมนี้มากับชุด UI ต้องเลือกกลับได้
+    out.extend(["Default Dark".to_owned(), "Default Light".to_owned()]);
     out.sort();
     out.dedup();
     out

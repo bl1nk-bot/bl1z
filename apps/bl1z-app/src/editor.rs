@@ -33,10 +33,12 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 mod dashboard;
+mod file_menu;
 mod files;
 mod recovery;
 mod remote;
 mod screenshot;
+mod settings_page;
 mod ui;
 
 /// แผงที่เปิดจากปุ่ม sidebar (เปิดได้ทีละแผง)
@@ -63,7 +65,16 @@ pub struct EditorView {
     side_panel: SidePanel,
     /// รายการในแผงดาว ตรวจไฟล์บนดิสก์ตอนเปิดแผงและตอนติด/ถอดดาว ไม่ใช่ทุกครั้งที่วาด
     starred: Vec<PathBuf>,
-    theme_open: bool,
+    /// หน้าตั้งค่าที่เปิดอยู่ (None = หน้าทำงานปกติ)
+    settings_page: Option<settings_page::Page>,
+    settings_search: Entity<InputState>,
+    file_menu: Option<file_menu::FileMenu>,
+    rename_input: Entity<InputState>,
+    /// focus ของหน้าต่างเมื่อไม่มีช่องกรอก ให้ Esc ทำงาน
+    root_focus: FocusHandle,
+    /// ข้อความแจ้งผลสำเร็จ (คนละสีกับ error)
+    pending_info: Vec<String>,
+    _settings_subs: [Subscription; 2],
     search_open: bool,
     search_input: Entity<InputState>,
     find_open: bool,
@@ -142,6 +153,23 @@ impl EditorView {
         let find_replacement =
             cx.new(|cx| InputState::new(window, cx).placeholder(text("find.replace")));
 
+        let settings_search =
+            cx.new(|cx| InputState::new(window, cx).placeholder(text("settings.search")));
+        let settings_sub = cx.subscribe(&settings_search, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
+        let rename_input = cx.new(|cx| InputState::new(window, cx));
+        let rename_sub = cx.subscribe_in(
+            &rename_input,
+            window,
+            |this, _, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.apply_rename(window, cx);
+                }
+            },
+        );
         let icon_search =
             cx.new(|cx| InputState::new(window, cx).placeholder(text("ui.search_icons")));
         let icon_sub = cx.subscribe(&icon_search, |_, _, event: &InputEvent, cx| {
@@ -181,7 +209,13 @@ impl EditorView {
             selected: 0,
             side_panel: SidePanel::None,
             starred: Vec::new(),
-            theme_open: false,
+            settings_page: None,
+            settings_search,
+            file_menu: None,
+            rename_input,
+            root_focus: cx.focus_handle(),
+            pending_info: Vec::new(),
+            _settings_subs: [settings_sub, rename_sub],
             search_open: false,
             search_input,
             find_open: false,
@@ -228,8 +262,20 @@ impl EditorView {
         }
     }
 
+    /// คีย์เหล่านี้ผูกกับช่องกรอกทุกช่อง ทำงานเฉพาะเมื่อตัวแก้โน้ตถือ focus
+    /// ไม่งั้น Enter ในช่องค้นหาหรือช่องเปลี่ยนชื่อจะไปขึ้นบรรทัดใหม่ในโน้ต
+    fn editor_focused(&self, window: &Window, cx: &Context<Self>) -> bool {
+        gpui::Focusable::focus_handle(self.editor.read(cx), cx).is_focused(window)
+    }
+
     /// คำนวณ candidate จากข้อความ + cursor (byte offset → char index)
     fn refresh(&mut self, cx: &mut Context<Self>) {
+        if !self.settings.editor.autocomplete {
+            self.open = false;
+            self.suggest.clear();
+            cx.notify();
+            return;
+        }
         let (text, cursor) = {
             let input = self.editor.read(cx);
             (input.value().to_string(), input.cursor())
@@ -491,7 +537,6 @@ impl EditorView {
         }
         let dark = self.settings.is_dark();
         themes::apply_named(cx, &self.settings.theme, dark);
-        self.theme_open = false;
         cx.notify();
     }
 
@@ -742,7 +787,56 @@ impl EditorView {
         cx.notify();
     }
 
+    /// ปิดแผงทุกอัน (เปิดได้ทีละแผง ไม่งั้นเนื้อหาถูกดันจนหลุดจอ) คืน `true` เมื่อมีอะไรถูกปิด
+    fn close_panels(&mut self, cx: &mut Context<Self>) -> bool {
+        let open = self.search_open
+            || self.find_open
+            || self.side_panel != SidePanel::None
+            || self.icon_target.is_some()
+            || self.recovery.is_some()
+            || self.file_menu.is_some();
+        if self.find_open {
+            self.editor.update(cx, |state, cx| state.close_search(cx));
+        }
+        self.search_open = false;
+        self.find_open = false;
+        self.side_panel = SidePanel::None;
+        self.icon_target = None;
+        self.recovery = None;
+        self.file_menu = None;
+        cx.notify();
+        open
+    }
+
+    fn toggle_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let open = !self.search_open;
+        self.close_panels(cx);
+        self.settings_page = None;
+        self.search_open = open;
+        if open {
+            self.search_input
+                .update(cx, |state, cx| state.focus(window, cx));
+        }
+    }
+
+    /// `Esc`: ปิดของที่เปิดทับอยู่ทีละชั้น คืน `false` เมื่อไม่มีอะไรให้ปิด
+    fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.file_menu.take().is_some() {
+            cx.notify();
+            return true;
+        }
+        if self.settings_page.is_some() {
+            self.settings_back(window, cx);
+            return true;
+        }
+        self.close_panels(cx)
+    }
+
     fn toggle_panel(&mut self, panel: SidePanel, cx: &mut Context<Self>) {
+        let open = self.side_panel != panel;
+        self.close_panels(cx);
+        self.settings_page = None;
+        self.side_panel = if open { SidePanel::None } else { panel };
         self.side_panel = if self.side_panel == panel {
             SidePanel::None
         } else {
@@ -946,12 +1040,12 @@ impl EditorView {
             crate::register::register().map(Some)
         };
         match result {
-            Ok(Some(path)) => self.pending_notices.push(
+            Ok(Some(path)) => self.pending_info.push(
                 self.i18n
                     .format("cli.registered", &[("path", &path.display().to_string())]),
             ),
             Ok(None) => self
-                .pending_notices
+                .pending_info
                 .push(self.i18n.t("cli.removed").to_owned()),
             Err(error) => self.report_failure("cli.failed", &[], &error),
         }
@@ -997,6 +1091,7 @@ impl EditorView {
             .cloned()
             .unwrap_or_default();
         self.dashboard = None;
+        self.settings_page = None;
         self.show_tab(path);
         self.recovery = None;
         if let Some(root) = self.settings.workspace.root.as_deref() {
@@ -1034,6 +1129,14 @@ fn position_at(text: &str, byte: usize) -> Position {
 impl Render for EditorView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // notification อยู่ใน Root ของหน้าต่าง ต้องส่งหลัง render รอบนี้จบ
+        if !self.pending_info.is_empty() {
+            let notices = std::mem::take(&mut self.pending_info);
+            window.defer(cx, move |window, cx| {
+                for notice in notices {
+                    window.push_notification(Notification::success(notice), cx);
+                }
+            });
+        }
         if !self.pending_notices.is_empty() {
             let notices = std::mem::take(&mut self.pending_notices);
             window.defer(cx, move |window, cx| {
@@ -1139,82 +1242,6 @@ impl Render for EditorView {
             .gap(px(1.))
             .children(rows);
 
-        // theme picker (รายชื่อธีม)
-        let current_theme = self.settings.theme.clone();
-        let theme_rows: Vec<AnyElement> = themes::names()
-            .into_iter()
-            .enumerate()
-            .map(|(index, name)| {
-                let active = name.eq_ignore_ascii_case(&current_theme);
-                let chosen = name.clone();
-                div()
-                    .id(SharedString::from(format!("theme-{index}")))
-                    .px(px(metrics::SPACE_SM))
-                    .py(px(metrics::SPACE_XS))
-                    .rounded(px(metrics::RADIUS_SM))
-                    .text_size(px(crate::metrics::FONT_UI))
-                    .text_color(if active { accent } else { fg })
-                    .child(name)
-                    .on_click(cx.listener(move |this, _ev, _window, cx| {
-                        this.pick_theme(chosen.clone(), cx);
-                    }))
-                    .into_any_element()
-            })
-            .collect();
-
-        // ผู้ใช้วางไฟล์ธีมใหม่หลังแอปเปิด → ให้ปุ่มรีสตาร์ท
-        let restart_button = (self.theme_open && themes::needs_restart()).then(|| {
-            div()
-                .id("theme-restart")
-                .px(px(metrics::SPACE_SM))
-                .py(px(metrics::SPACE_XS))
-                .rounded(px(metrics::RADIUS_SM))
-                .text_size(px(crate::metrics::FONT_UI))
-                .text_color(accent)
-                .child(SharedString::from(self.i18n.t("theme.restart").to_owned()))
-                .on_click(cx.listener(|this, _ev, _window, cx| {
-                    if let Err(problem) = themes::restart(cx) {
-                        this.report_failure("notice.restart_failed", &[], &problem);
-                        cx.notify();
-                    }
-                }))
-        });
-
-        let theme_panel = div()
-            .mx(px(metrics::SPACE_MD))
-            .mb(px(metrics::SPACE_SM))
-            .p(px(metrics::SPACE_SM))
-            .bg(popover)
-            .text_color(popover_fg)
-            .border_1()
-            .border_color(border)
-            .rounded(px(metrics::RADIUS_MD))
-            .flex()
-            .flex_row()
-            .flex_wrap()
-            .gap(px(4.))
-            .children(theme_rows)
-            .children(restart_button)
-            .child(
-                div()
-                    .id("cli-toggle")
-                    .px(px(metrics::SPACE_SM))
-                    .py(px(metrics::SPACE_XS))
-                    .rounded(px(metrics::RADIUS_SM))
-                    .text_size(px(crate::metrics::FONT_UI))
-                    .text_color(accent)
-                    .child(SharedString::from(
-                        self.i18n
-                            .t(if crate::register::is_registered() {
-                                "cli.disable"
-                            } else {
-                                "cli.enable"
-                            })
-                            .to_owned(),
-                    ))
-                    .on_click(cx.listener(|this, _ev, _window, cx| this.toggle_cli(cx))),
-            );
-
         // ผลค้นหา
         let mut mark_rows: Vec<AnyElement> = Vec::new();
         for line in self.markers.lines(MarkerKind::Bookmark) {
@@ -1267,7 +1294,21 @@ impl Render for EditorView {
             .flex_col()
             .gap(px(4.))
             .child(Input::new(&self.search_input))
-            .children(search_rows);
+            .children(search_rows)
+            .when(
+                self.search_results.is_empty()
+                    && !self.search_input.read(cx).value().trim().is_empty(),
+                |panel| {
+                    panel.child(
+                        div()
+                            .text_size(px(crate::metrics::FONT_UI))
+                            .text_color(muted_fg)
+                            .child(SharedString::from(
+                                self.i18n.t("status.no_matches").to_owned(),
+                            )),
+                    )
+                },
+            );
 
         let body: AnyElement = if let Some(page) = self.dashboard_page(cx) {
             page
@@ -1401,7 +1442,10 @@ impl Render for EditorView {
                 .children(blocks)
                 .into_any_element()
         } else {
-            Editor::new(&self.editor).h_full().into_any_element()
+            Editor::new(&self.editor)
+                .h_full()
+                .text_size(px(self.settings.editor.font_size))
+                .into_any_element()
         };
 
         let colors = Palette::from(cx);
@@ -1518,12 +1562,17 @@ impl Render for EditorView {
                     }))
                     .into_any_element()
             }
-            None => ui::chrome(icons::AppIcon::Dashboard)
-                .size(px(20.))
-                .text_color(muted_fg)
-                .into_any_element(),
+            None => ui::chrome(if self.dashboard.is_some() {
+                icons::AppIcon::Dashboard
+            } else {
+                icons::AppIcon::Document
+            })
+            .size(px(20.))
+            .text_color(muted_fg)
+            .into_any_element(),
         };
-        let theme_tip = self.i18n.format("ui.theme", &[("name", &current_theme)]);
+        // ปุ่มติดดาวและพรีวิวใช้กับโน้ตที่แสดงอยู่เท่านั้น
+        let on_note = self.current_path.is_some() && !self.table_open && self.dashboard.is_none();
         let star_tip = self.i18n.t("starred.star").to_owned();
         let (mode_icon, mode_key) = if self.preview_open {
             (icons::AppIcon::Preview, "mode.preview")
@@ -1562,33 +1611,35 @@ impl Render for EditorView {
                             self.search_open,
                             &colors,
                         )
-                        .on_click(cx.listener(|this, _ev, _window, cx| {
-                            this.search_open = !this.search_open;
-                            cx.notify();
-                        })),
+                        .on_click(
+                            cx.listener(|this, _ev, window, cx| this.toggle_search(window, cx)),
+                        ),
                     )
                     .child(
                         self.icon_button(
-                            "theme-toggle",
-                            icons::AppIcon::Theme,
-                            theme_tip,
-                            self.theme_open,
+                            "settings-open",
+                            icons::AppIcon::Settings,
+                            self.i18n.t("settings.title").to_owned(),
+                            false,
                             &colors,
                         )
-                        .on_click(cx.listener(|this, _ev, _window, cx| {
-                            this.theme_open = !this.theme_open;
-                            cx.notify();
-                        })),
+                        .on_click(
+                            cx.listener(|this, _ev, window, cx| this.open_settings(window, cx)),
+                        ),
                     )
-                    .child(
+                    .children(on_note.then(|| {
                         div()
                             .id("star-toggle")
                             .cursor_pointer()
+                            .tab_index(0)
                             .flex()
                             .items_center()
                             .justify_center()
                             .size(px(32.))
                             .rounded(px(metrics::RADIUS_MD))
+                            .border_1()
+                            .border_color(bg)
+                            .focus_visible(move |b| b.border_color(accent))
                             .hover(|b| b.bg(colors.surface))
                             .child(star.size(px(18.)).text_color(star_color))
                             .tooltip(move |window, cx| {
@@ -1597,9 +1648,9 @@ impl Render for EditorView {
                             })
                             .on_click(cx.listener(|this, _ev, _window, cx| {
                                 this.toggle_star(cx);
-                            })),
-                    )
-                    .child(
+                            }))
+                    }))
+                    .children(on_note.then(|| {
                         self.icon_button(
                             "preview-toggle",
                             mode_icon,
@@ -1609,21 +1660,21 @@ impl Render for EditorView {
                         )
                         .on_click(cx.listener(|this, _ev, window, cx| {
                             this.toggle_preview(window, cx);
-                        })),
-                    ),
+                        }))
+                    })),
             );
 
-        let mut main_col = div()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .flex()
-            .flex_col()
-            .child(header);
-        if self.search_open {
+        let mut main_col = div().flex_1().min_w_0().h_full().flex().flex_col();
+        if let Some(page) = self.settings_view(cx) {
+            main_col = main_col.child(page);
+        } else {
+            main_col = main_col.child(header);
+        }
+        let working = self.settings_page.is_none();
+        if working && self.search_open {
             main_col = main_col.child(search_panel);
         }
-        if self.side_panel != SidePanel::None {
+        if working && self.side_panel != SidePanel::None {
             let panel_rows: Vec<AnyElement> = match self.side_panel {
                 SidePanel::Agent => vec![div()
                     .text_size(px(crate::metrics::FONT_UI))
@@ -1700,26 +1751,32 @@ impl Render for EditorView {
                     .children(panel_rows),
             );
         }
-        if self.theme_open {
-            main_col = main_col.child(theme_panel);
-        }
-        if self.find_open && !self.table_open {
+        if working && self.find_open && !self.table_open {
             main_col = main_col.child(find_bar);
         }
-        if let Some(panel) = self.icon_picker(cx) {
-            main_col = main_col.child(panel);
+        if working {
+            if let Some(panel) = self.icon_picker(cx) {
+                main_col = main_col.child(panel);
+            }
+            if let Some(panel) = self.recovery_panel(cx) {
+                main_col = main_col.child(panel);
+            }
+            if let Some(tabs) = self.tab_strip(cx) {
+                main_col = main_col.child(tabs);
+            }
+            main_col = main_col.child(editor_area);
         }
-        if let Some(panel) = self.recovery_panel(cx) {
-            main_col = main_col.child(panel);
-        }
-        if let Some(tabs) = self.tab_strip(cx) {
-            main_col = main_col.child(tabs);
-        }
-        main_col = main_col.child(editor_area);
 
         div()
             .id("editor-root")
             .key_context("Editor")
+            .track_focus(&self.root_focus)
+            .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" && this.escape(window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .children(self.file_menu_popup(cx))
             .size_full()
             .bg(bg)
             .text_color(fg)
@@ -1744,12 +1801,20 @@ impl Render for EditorView {
                 this.save_document(window, cx);
             }))
             .on_action(cx.listener(|this, _: &AcceptCompletion, window, cx| {
+                if !this.editor_focused(window, cx) {
+                    cx.propagate();
+                    return;
+                }
                 if this.open {
                     let selected = this.selected;
                     this.accept(selected, window, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &AcceptOrIndent, window, cx| {
+                if !this.editor_focused(window, cx) {
+                    cx.propagate();
+                    return;
+                }
                 if this.open {
                     let selected = this.selected;
                     this.accept(selected, window, cx);
@@ -1758,6 +1823,10 @@ impl Render for EditorView {
                 }
             }))
             .on_action(cx.listener(|this, _: &AcceptOrNewline, window, cx| {
+                if !this.editor_focused(window, cx) {
+                    cx.propagate();
+                    return;
+                }
                 if this.open {
                     let selected = this.selected;
                     this.accept(selected, window, cx);
@@ -1766,6 +1835,10 @@ impl Render for EditorView {
                 }
             }))
             .on_action(cx.listener(|this, _: &SelectNext, window, cx| {
+                if !this.editor_focused(window, cx) {
+                    cx.propagate();
+                    return;
+                }
                 if this.open {
                     this.selected =
                         cycle_index(this.selected, this.suggest.len().min(POPUP_ROWS), 1);
@@ -1775,6 +1848,10 @@ impl Render for EditorView {
                 }
             }))
             .on_action(cx.listener(|this, _: &SelectPrev, window, cx| {
+                if !this.editor_focused(window, cx) {
+                    cx.propagate();
+                    return;
+                }
                 if this.open {
                     this.selected =
                         cycle_index(this.selected, this.suggest.len().min(POPUP_ROWS), -1);
@@ -1848,10 +1925,7 @@ impl Render for EditorView {
                                     &colors,
                                 )
                                 .on_click(cx.listener(
-                                    |this, _ev, _window, cx| {
-                                        this.search_open = !this.search_open;
-                                        cx.notify();
-                                    },
+                                    |this, _ev, window, cx| this.toggle_search(window, cx),
                                 )),
                             )
                             .child(
